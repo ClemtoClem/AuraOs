@@ -20,26 +20,38 @@
 ## 1. TODO List
 
 ### Abstraction de base (HAL Commune)
-- [ ] Interface `CPU` : `Halt`, `EnableInterrupts`, `DisableInterrupts`.
-- [ ] Interface `MMU` : Pagination virtuelle (Map, Unmap, SetFlags).
-- [ ] Interface `Thread` : Sauvegarde et restauration de contexte matériel.
-- [ ] Interface `Timer` : Enregistrement de callbacks pour le multi-threading préemptif.
-- [ ] Interface `Bus/IO` : Abstraction des accès I/O (Ports x86 vs Memory-Mapped ARM).
+- [x] Interface `CPU` : `Halt`, `EnableInterrupts`, `DisableInterrupts`.
+- [x] Interface `MMU` : Pagination virtuelle (Map, Unmap, SetFlags).
+- [x] Interface `Thread` : Sauvegarde et restauration de contexte matériel.
+- [x] Interface `Timer` : Enregistrement de callbacks pour le multi-threading préemptif.
+- [x] Interface `Bus/IO` : Abstraction des accès I/O (Ports x86 vs Memory-Mapped ARM).
+- [x] Interface `Console` : Sortie de diagnostic disponible dès la première ligne de C++.
+- [x] Interface `BootInfo` : Carte mémoire normalisée, quel que soit le protocole de boot.
 
 ### Implémentation x86_64
-- [ ] En-tête Multiboot2 et stub de démarrage en assembleur 32-bits.
-- [ ] Configuration de la Pagination à 4 niveaux (PML4) et passage en Long Mode (64-bits).
-- [ ] Global Descriptor Table (GDT) 64-bits.
-- [ ] Interrupt Descriptor Table (IDT) 64-bits et Interrupt Service Routines (ISRs).
-- [ ] Programmable Interrupt Controller (PIC) / Advanced PIC (APIC).
-- [ ] Programmable Interval Timer (PIT) ou HPET.
+- [x] En-tête Multiboot2 et stub de démarrage en assembleur 32-bits.
+- [x] Configuration de la Pagination à 4 niveaux (PML4) et passage en Long Mode (64-bits).
+- [x] Global Descriptor Table (GDT) 64-bits, avec TSS et pile IST pour la double faute.
+- [x] Interrupt Descriptor Table (IDT) 64-bits et Interrupt Service Routines (ISRs).
+- [x] Programmable Interrupt Controller (PIC) 8259A, remappé sur les vecteurs 32..47.
+- [ ] Advanced PIC (APIC) et IO-APIC, préalables au multi-cœur.
+- [x] Programmable Interval Timer (PIT) 8254.
+- [ ] HPET (source de temps de meilleure résolution).
 
 ### Implémentation AArch64 (ARMv8)
-- [ ] Stub de démarrage et configuration du niveau d'exception (passage de EL2/EL3 à EL1).
-- [ ] Configuration de la MMU ARM et des tables de traduction (TTBR0/TTBR1).
-- [ ] Table des vecteurs d'exceptions (VBAR_EL1).
-- [ ] Generic Interrupt Controller (GIC v2/v3).
-- [ ] Generic Timer ARM.
+- [x] Stub de démarrage et configuration du niveau d'exception (passage de EL2/EL3 à EL1).
+- [x] En-tête d'image Linux AArch64, pour que le chargeur transmette le Device Tree.
+- [x] Configuration de la MMU ARM et des tables de traduction (TTBR0/TTBR1).
+- [x] Table des vecteurs d'exceptions (VBAR_EL1), 16 entrées.
+- [x] Generic Interrupt Controller (GIC v2).
+- [ ] Generic Interrupt Controller v3 (registres système au lieu du MMIO).
+- [x] Generic Timer ARM (CNTV_*_EL0).
+
+### Reste à faire
+- [ ] Gestionnaire de mémoire physique (PMM), pour remplacer les allocateurs de secours de la HAL.
+- [ ] Tas dynamique : `malloc`/`free` sont pour l'instant un allocateur « bump » sans recyclage.
+- [ ] Ordonnanceur préemptif au-dessus de `HAL::Thread` et `HAL::Timer`.
+- [ ] Passage en Ring 3 / EL0 et appels système.
 
 ---
 
@@ -192,7 +204,83 @@ Configure la structure de la pagination (MMU) sur ARM, qui gère deux espaces si
 ---
 
 ## 5. Description des modules
-*(À documenter au fur et à mesure du développement de la HAL et du VFS)*
+
+### Arborescence
+
+```
+kernel/
+  main.cpp                  kmain() : séquence de démarrage, identique aux deux architectures
+  include/
+    std/                    <cstdint>, <cstddef>, <cstdarg> sans extension (voir plus bas)
+    cstdint.hpp ...         remplaçants bare-metal des en-têtes standard
+    hal/                    l'interface que l'OS voit : la seule API stable
+    kernel/                 services du noyau indépendants du matériel
+    arch/<arch>/            descriptions de registres, publiques mais spécifiques
+    lib/                    conteneurs maison (String, Vector, Queue, Buffer)
+  src/
+    core/                   console formatée, panic, mémoire, chaînes, BootInfo
+    arch/<arch>/            implémentation de la HAL pour une architecture
+      boot/                 assembleur de démarrage, vecteurs, commutation de contexte
+      include/              en-têtes privés à l'architecture (GDT, IDT, PIC, GIC…)
+      arch.mk               chaîne de compilation, drapeaux, script de liens, QEMU
+      linker.ld             disposition mémoire de l'image
+os/                         couche au-dessus du noyau (point d'entrée OsMain)
+```
+
+### La HAL (`kernel/include/hal/`)
+
+| Module | Rôle | x86_64 | AArch64 |
+| --- | --- | --- | --- |
+| `cpu` | Arrêt, masquage des interruptions, identification | GDT + TSS, CPUID, `cli`/`sti` | EL1 + SCTLR_EL1, MIDR_EL1, `daifset`/`daifclr` |
+| `interrupt` | Table des vecteurs et contrôleur | IDT 64 bits + PIC 8259A | VBAR_EL1 + GICv2 |
+| `mmu` | Pagination, `Map`/`Unmap`/`SetFlags` | PML4 → PDPT → PD → PT (CR3) | L0 → L3 (TTBR0/TTBR1, MAIR, TCR) |
+| `timer` | Tick périodique et callbacks | PIT 8254 sur l'IRQ 0 | Generic Timer sur le PPI 27 |
+| `io` | Accès aux périphériques | `in`/`out` + MMIO | MMIO seul (`HasPortIo()` renvoie `false`) |
+| `thread` | Contexte matériel d'un fil | pile + rbx/rbp/r12-r15 | pile + x19-x30 |
+| `console` | Diagnostic précoce | VGA texte 80x25 + UART 16550 | UART PL011 |
+| `boot_info` | Carte mémoire normalisée | tags Multiboot2 | Device Tree aplati |
+
+`HAL::EarlyInit()` traduit les paramètres bruts du chargeur en `BootInfo` ; tout le
+reste de `kmain()` ignore alors totalement le protocole de démarrage employé.
+
+### Pourquoi des en-têtes standard maison
+
+La libstdc++ installée sur la machine de développement est compilée *pour cette
+machine* : ses en-têtes ne sont pas utilisables en cross-compilation. Le projet
+compile donc avec `-nostdinc++` et fournit ses propres `<cstdint>`, `<cstddef>`
+et `<cstdarg>`, qui se contentent de réexporter dans `std::` le `<stdint.h>`
+*freestanding* du compilateur.
+
+---
 
 ## 6. Compilation et exécution
-*(Voir le Makefile pour les commandes `make all`, `make run`, `make test`)*
+
+```bash
+make                    # x86_64 par défaut : produit build/iso/AuraOS-x86_64.iso
+make run                # démarre l'ISO sous QEMU
+
+make ARCH=aarch64       # produit build/bin/kernel-aarch64.img
+make ARCH=aarch64 run   # démarre l'image sous QEMU (machine « virt »)
+
+make kernel             # édition de liens partielle du noyau seul
+make clean / re / help
+```
+
+### Chaîne de compilation
+
+| Architecture | Compilateur | Assembleur | Éditeur de liens | Démarrage |
+| --- | --- | --- | --- | --- |
+| x86_64 | `g++` natif | `nasm` | `ld` | ISO GRUB2 (Multiboot2) |
+| aarch64 | `aarch64-*-g++` sinon `clang++ --target=aarch64-none-elf` | le compilateur (`.S`) | `ld` croisé sinon `ld.lld` | image brute `-kernel` |
+
+Aucun GCC croisé n'est nécessaire pour AArch64 : Clang cible toutes les
+architectures nativement, et `arch.mk` bascule automatiquement sur lui si aucun
+`aarch64-*-g++` n'est trouvé. La conversion en image brute demande alors
+`llvm-objcopy`, l'`objcopy` de binutils ne sachant lire que les objets de l'hôte.
+
+### Pourquoi une image brute sur AArch64
+
+Devant un fichier ELF, QEMU choisit un démarrage « bare metal » : il ne charge
+aucun Device Tree et laisse `x0` à zéro. C'est l'en-tête d'image Linux AArch64
+placée en tête de `boot/boot.S` — l'équivalent ARM de l'en-tête Multiboot2 — qui
+lui fait charger l'image à l'adresse voulue et transmettre le DTB.

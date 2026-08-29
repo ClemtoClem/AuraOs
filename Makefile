@@ -1,131 +1,168 @@
 # ============================================================================
-# Makefile - Kernel bare-metal cross-architecture C++ 
+# Makefile - Kernel bare-metal cross-architecture C++
+#
+# Tout ce qui depend de l'architecture est isole dans
+# kernel/src/arch/<ARCH>/arch.mk : compilateur, assembleur, drapeaux, script
+# d'edition de liens et facon de demarrer la machine. Ce fichier-ci ne connait
+# que la structure du projet.
+#
+#   make            construit l'image amorcable pour ARCH (x86_64 par defaut)
+#   make ARCH=aarch64
+#   make run        lance QEMU sur l'image produite
+#   make clean / re / help
 # ============================================================================
-
-AS  := nasm
-CXX := g++
-LD  := ld
 
 OSDIR     := os
 KERNELDIR := kernel
-INCDIR    := include
-BINDIR    := build/bin
-ISODIR    := build/iso
-ISOTMP    := build/isotmp
-LOGDIR    := build/log
-LINKER    := linker.ld
+BUILDDIR  := build
+BINDIR    := $(BUILDDIR)/bin
+ISODIR    := $(BUILDDIR)/iso
+ISOTMP    := $(BUILDDIR)/isotmp
 GRUBCFG   := grub.cfg
-
-KERNEL_BIN := $(BINDIR)/kernel.bin
-ISO        := $(ISODIR)/AuraOS.iso
-LOG_QEMU   := $(LOGDIR)/qemu.log
-LOG_SERIAL := $(LOGDIR)/serial.log
 
 ARCH ?= x86_64
 KERNEL_ARCH_DIR := $(KERNELDIR)/src/arch/$(ARCH)
 
-# Vérification de l'architecture
+# Verification de l'architecture
 ifeq ($(wildcard $(KERNEL_ARCH_DIR)/arch.mk),)
   $(error ARCH='$(ARCH)' inconnue : $(KERNEL_ARCH_DIR)/arch.mk introuvable)
 endif
 include $(KERNEL_ARCH_DIR)/arch.mk
 
-ASFLAGS := -f elf64 $(ARCH_ASFLAGS)
+CXX := $(ARCH_CXX)
+LD  := $(ARCH_LD)
+AS  := $(ARCH_AS)
 
-# Flags communs C++ bare-metal
-# -fno-exceptions et -fno-rtti sont obligatoires en C++ sans OS
-CXX_BASE_FLAGS := -std=c++20 -m64 -ffreestanding -fno-stack-protector -fno-pic \
-           -fno-exceptions -fno-rtti -fno-threadsafe-statics \
-           -mno-red-zone -mno-sse -mno-sse2 -mno-mmx \
-           -nostdlib -Wall -Wextra -O2 -DBAREMETAL -DARCH=$(ARCH_DEFINE) -MMD -MP
+KERNEL_BIN := $(BINDIR)/kernel-$(ARCH).bin
+KERNEL_IMG := $(BINDIR)/kernel-$(ARCH).img
+ISO        := $(ISODIR)/AuraOS-$(ARCH).iso
+LINKER     := $(ARCH_LINKER)
+
+# ----------------------------------------------------------------------------
+# Drapeaux de compilation
+# ----------------------------------------------------------------------------
+# -ffreestanding : pas de bibliotheque standard, pas d'hypothese sur main().
+# -fno-exceptions / -fno-rtti : le C++ bare-metal ne dispose d'aucun runtime.
+# -nostdinc++ : la libstdc++ de l'hote est compilee pour l'hote ; le projet
+#               fournit ses propres <cstdint>, <cstddef> et <cstdarg> dans
+#               kernel/include/std/.
+CXX_BASE_FLAGS := -std=c++20 -ffreestanding -nostdlib -nostdinc++ \
+                  -fno-stack-protector -fno-pic -fno-pie \
+                  -fno-exceptions -fno-rtti -fno-threadsafe-statics \
+                  -Wall -Wextra -O2 \
+                  -DBAREMETAL -D$(ARCH_DEFINE) -DARCH_NAME=\"$(ARCH)\" \
+                  -MMD -MP
 
 KERNEL_PUBLIC_INCLUDE_DIRS := $(shell find $(KERNELDIR)/include -type d 2>/dev/null)
 KERNEL_PUBLIC_INCLUDES     := $(addprefix -I,$(KERNEL_PUBLIC_INCLUDE_DIRS))
 
 # Chemins d'inclusion
-KERNEL_CORE_CXXFLAGS := $(CXX_BASE_FLAGS) $(KERNEL_PUBLIC_INCLUDES) -I$(KERNELDIR)/include
+KERNEL_CORE_CXXFLAGS := $(CXX_BASE_FLAGS) $(ARCH_CXXFLAGS) $(KERNEL_PUBLIC_INCLUDES)
 KERNEL_ARCH_CXXFLAGS := $(KERNEL_CORE_CXXFLAGS) -I$(KERNEL_ARCH_DIR)/include
-OS_CXXFLAGS          := $(CXX_BASE_FLAGS) -I$(OSDIR)/include $(KERNEL_PUBLIC_INCLUDES)
+OS_CXXFLAGS          := $(CXX_BASE_FLAGS) $(ARCH_CXXFLAGS) -I$(OSDIR)/include \
+                        $(KERNEL_PUBLIC_INCLUDES)
 
+ASFLAGS := $(ARCH_ASFLAGS)
+
+# ----------------------------------------------------------------------------
 # Sources
-KERNEL_ASM_SRCS := $(shell find $(KERNELDIR)/src/core $(KERNEL_ARCH_DIR) -name '*.asm')
-KERNEL_CXX_SRCS := $(shell find $(KERNELDIR)/src/core $(KERNEL_ARCH_DIR) -name '*.cpp')
-OS_ASM_SRCS     := $(shell find $(OSDIR) -name '*.asm')
-OS_CXX_SRCS     := $(shell find $(OSDIR) -name '*.cpp')
+# ----------------------------------------------------------------------------
+# Seuls les fichiers de l'architecture selectionnee sont compiles : les autres
+# arch/ ne sont jamais vus par le compilateur.
+KERNEL_ASM_SRCS := $(shell find $(KERNEL_ARCH_DIR) -name '*.$(ARCH_ASM_EXT)' 2>/dev/null)
+KERNEL_CXX_SRCS := $(KERNELDIR)/main.cpp \
+                   $(shell find $(KERNELDIR)/src/core $(KERNEL_ARCH_DIR) -name '*.cpp' 2>/dev/null)
+OS_CXX_SRCS     := $(shell find $(OSDIR) -name '*.cpp' 2>/dev/null)
 
 # Objets
-KERNEL_ASM_OBJS := $(patsubst $(KERNELDIR)/%.asm,$(BINDIR)/kernel/%.o,$(KERNEL_ASM_SRCS))
-KERNEL_CXX_OBJS := $(patsubst $(KERNELDIR)/%.cpp,$(BINDIR)/kernel/%.o,$(KERNEL_CXX_SRCS))
-OS_ASM_OBJS     := $(patsubst $(OSDIR)/%.asm,$(BINDIR)/os/%.o,$(OS_ASM_SRCS))
-OS_CXX_OBJS     := $(patsubst $(OSDIR)/%.cpp,$(BINDIR)/os/%.o,$(OS_CXX_SRCS))
+KERNEL_ASM_OBJS := $(patsubst $(KERNELDIR)/%.$(ARCH_ASM_EXT),$(BINDIR)/$(ARCH)/kernel/%.o,$(KERNEL_ASM_SRCS))
+KERNEL_CXX_OBJS := $(patsubst $(KERNELDIR)/%.cpp,$(BINDIR)/$(ARCH)/kernel/%.o,$(KERNEL_CXX_SRCS))
+OS_CXX_OBJS     := $(patsubst $(OSDIR)/%.cpp,$(BINDIR)/$(ARCH)/os/%.o,$(OS_CXX_SRCS))
 
-CXX_OBJS := $(KERNEL_CXX_OBJS) $(OS_CXX_OBJS)
-DEPS     := $(CXX_OBJS:.o=.d)
+DEPS := $(KERNEL_CXX_OBJS:.o=.d) $(OS_CXX_OBJS:.o=.d)
 
+# ----------------------------------------------------------------------------
 # Configuration QEMU
-QEMU          := qemu-system-x86_64
-QEMU_MEM      := 128
-QEMU_OPTS     ?= -display sdl
-QEMU_I2C_OPTS ?= -device i2c-echo,address=0x48
+# ----------------------------------------------------------------------------
+QEMU      := $(ARCH_QEMU)
+QEMU_OPTS ?= $(ARCH_QEMU_OPTS)
 
 KVM_AVAILABLE := $(shell [ -r /dev/kvm ] && [ -w /dev/kvm ] && echo yes || echo no)
-ifeq ($(KVM_AVAILABLE),yes)
+ifeq ($(ARCH)-$(KVM_AVAILABLE),x86_64-yes)
   QEMU_CPU_OPTS ?= -enable-kvm -cpu host
 else
   QEMU_CPU_OPTS ?=
 endif
 
-.PHONY: all kernel run test clean re help
+.PHONY: all kernel image run clean re help
 
+ifeq ($(ARCH_BOOT_MEDIA),iso)
 all: $(ISO)
+else
+all: $(KERNEL_IMG)
+endif
 
+# ----------------------------------------------------------------------------
 # Assemblage
-$(BINDIR)/kernel/%.o: $(KERNELDIR)/%.asm
+# ----------------------------------------------------------------------------
+$(BINDIR)/$(ARCH)/kernel/%.o: $(KERNELDIR)/%.$(ARCH_ASM_EXT)
 	@mkdir -p $(dir $@)
-	@echo "[NASM] $<"
+	@echo "[AS]     $<"
 	@$(AS) $(ASFLAGS) $< -o $@
 
-$(BINDIR)/os/%.o: $(OSDIR)/%.asm
-	@mkdir -p $(dir $@)
-	@echo "[NASM] $<"
-	@$(AS) $(ASFLAGS) $< -o $@
-
+# ----------------------------------------------------------------------------
 # Compilation C++
-$(BINDIR)/kernel/src/core/%.o: $(KERNELDIR)/src/core/%.cpp
-	@mkdir -p $(dir $@)
-	@echo "[CXX:K]  $<"
-	@$(CXX) $(KERNEL_CORE_CXXFLAGS) -c $< -o $@
-
-$(BINDIR)/kernel/src/arch/%.o: $(KERNELDIR)/src/arch/%.cpp
+# ----------------------------------------------------------------------------
+# Le code d'architecture voit en plus ses en-tetes prives (arch/<ARCH>/include).
+$(BINDIR)/$(ARCH)/kernel/src/arch/%.o: $(KERNELDIR)/src/arch/%.cpp
 	@mkdir -p $(dir $@)
 	@echo "[CXX:KA] $<"
 	@$(CXX) $(KERNEL_ARCH_CXXFLAGS) -c $< -o $@
 
-$(BINDIR)/os/%.o: $(OSDIR)/%.cpp
+$(BINDIR)/$(ARCH)/kernel/%.o: $(KERNELDIR)/%.cpp
+	@mkdir -p $(dir $@)
+	@echo "[CXX:K]  $<"
+	@$(CXX) $(KERNEL_CORE_CXXFLAGS) -c $< -o $@
+
+$(BINDIR)/$(ARCH)/os/%.o: $(OSDIR)/%.cpp
 	@mkdir -p $(dir $@)
 	@echo "[CXX:OS] $<"
 	@$(CXX) $(OS_CXXFLAGS) -c $< -o $@
 
-# Édition de liens partielle du noyau
-KERNEL_PART := $(BINDIR)/kernel.part.o
+# ----------------------------------------------------------------------------
+# Edition de liens
+# ----------------------------------------------------------------------------
+# Le noyau est d'abord lie partiellement : cela permet de verifier qu'il se
+# suffit a lui-meme, independamment de la couche OS.
+KERNEL_PART := $(BINDIR)/$(ARCH)/kernel.part.o
 
 $(KERNEL_PART): $(KERNEL_ASM_OBJS) $(KERNEL_CXX_OBJS)
 	@mkdir -p $(dir $@)
-	@echo "[LD -r] $@"
-	@$(LD) -r -o $@ $(KERNEL_ASM_OBJS) $(KERNEL_CXX_OBJS)
+	@echo "[LD -r]  $@"
+	@$(LD) $(ARCH_LDFLAGS) -r -o $@ $(KERNEL_ASM_OBJS) $(KERNEL_CXX_OBJS)
 
 kernel: $(KERNEL_PART)
-	@echo "[OK] Noyau compilé (ARCH=$(ARCH))."
-	@# Remarque: avec le name mangling C++, utiliser 'nm' nécessite c++filt si on veut vérifier l'isolation des symboles.
+	@echo "[OK] Noyau compile (ARCH=$(ARCH))."
 
-# Édition de liens finale
-$(KERNEL_BIN): $(KERNEL_PART) $(OS_ASM_OBJS) $(OS_CXX_OBJS) $(LINKER)
-	@echo "[LD]   $@"
-	@$(LD) -n -T $(LINKER) -o $@ $(KERNEL_PART) $(OS_ASM_OBJS) $(OS_CXX_OBJS)
+$(KERNEL_BIN): $(KERNEL_PART) $(OS_CXX_OBJS) $(LINKER)
+	@mkdir -p $(dir $@)
+	@echo "[LD]     $@"
+	@$(LD) $(ARCH_LDFLAGS) -T $(LINKER) -o $@ $(KERNEL_PART) $(OS_CXX_OBJS)
 
-# Image ISO
+image: $(KERNEL_BIN)
+
+# ----------------------------------------------------------------------------
+# Image brute (architectures sans chargeur : QEMU la depose telle quelle en RAM)
+# ----------------------------------------------------------------------------
+$(KERNEL_IMG): $(KERNEL_BIN)
+	@echo "[IMG]    $@"
+	@$(ARCH_OBJCOPY) -O binary $< $@
+
+# ----------------------------------------------------------------------------
+# Image ISO (x86_64 uniquement : AArch64 est demarre directement par QEMU)
+# ----------------------------------------------------------------------------
 $(ISO): $(KERNEL_BIN) $(GRUBCFG)
-	@echo "[ISO]  $@"
+	@echo "[ISO]    $@"
 	@mkdir -p $(ISOTMP)/boot/grub $(ISODIR)
 	@cp $(KERNEL_BIN) $(ISOTMP)/boot/kernel.bin
 	@cp $(GRUBCFG) $(ISOTMP)/boot/grub/grub.cfg
@@ -133,16 +170,33 @@ $(ISO): $(KERNEL_BIN) $(GRUBCFG)
 	@rm -rf $(ISOTMP)
 	@echo "== ISO generee : $@ =="
 
+# ----------------------------------------------------------------------------
+# Execution
+# ----------------------------------------------------------------------------
+ifeq ($(ARCH_BOOT_MEDIA),iso)
 run: $(ISO)
-	env -u GTK_PATH -u GTK_IM_MODULE_FILE $(QEMU) -cdrom $(ISO) -m $(QEMU_MEM) $(QEMU_I2C_OPTS) $(QEMU_CPU_OPTS) $(QEMU_OPTS)
+	env -u GTK_PATH -u GTK_IM_MODULE_FILE \
+	    $(QEMU) -cdrom $(ISO) $(QEMU_CPU_OPTS) $(QEMU_OPTS)
+else
+run: $(KERNEL_IMG)
+	$(QEMU) -kernel $(KERNEL_IMG) $(QEMU_CPU_OPTS) $(QEMU_OPTS)
+endif
 
 clean:
-	rm -rf build
+	rm -rf $(BUILDDIR)
 	@echo "== Repertoires generes supprimes =="
 
 re: clean all
 
 help:
-	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  %-8s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@echo "Cibles :"
+	@echo "  all     Construit l'image amorcable (ARCH=$(ARCH))"
+	@echo "  kernel  Lie partiellement le noyau seul"
+	@echo "  run     Demarre QEMU sur l'image produite"
+	@echo "  clean   Supprime $(BUILDDIR)/"
+	@echo "  re      clean puis all"
+	@echo ""
+	@echo "Architectures disponibles :"
+	@ls -1 $(KERNELDIR)/src/arch | sed 's/^/  ARCH=/'
 
 -include $(DEPS)
