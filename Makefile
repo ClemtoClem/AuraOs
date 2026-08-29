@@ -70,7 +70,7 @@ ASFLAGS := $(ARCH_ASFLAGS)
 # Seuls les fichiers de l'architecture selectionnee sont compiles : les autres
 # arch/ ne sont jamais vus par le compilateur.
 KERNEL_ASM_SRCS := $(shell find $(KERNEL_ARCH_DIR) -name '*.$(ARCH_ASM_EXT)' 2>/dev/null)
-KERNEL_CXX_SRCS := $(KERNELDIR)/main.cpp \
+KERNEL_CXX_SRCS := $(KERNELDIR)/src/main.cpp \
                    $(shell find $(KERNELDIR)/src/core $(KERNEL_ARCH_DIR) -name '*.cpp' 2>/dev/null)
 OS_CXX_SRCS     := $(shell find $(OSDIR) -name '*.cpp' 2>/dev/null)
 
