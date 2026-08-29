@@ -1,0 +1,4 @@
+#pragma once
+// Alias sans extension : permet d'ecrire #include <cstdint> comme en C++
+// standard tout en n'utilisant que le remplacant bare-metal du projet.
+#include "cstdint.hpp"
