@@ -1,0 +1,180 @@
+/**
+ * @file main.cpp
+ * @brief Point d'entrée C++ du noyau AuraOS.
+ *
+ * Les stubs de démarrage (kernel/src/arch/<arch>/boot/) sautent ici une fois le
+ * processeur amené dans un état exploitable : mode 64 bits, pile installée,
+ * .bss effacée. Tout ce qui suit est rigoureusement identique d'une
+ * architecture à l'autre : c'est la HAL qui absorbe les différences.
+ *
+ * Les deux arguments sont ceux que le stub a recueillis du chargeur :
+ *   x86_64  : arg0 = magic Multiboot2 (0x36D76289), arg1 = structure MBI2.
+ *   AArch64 : arg0 = 0, arg1 = adresse du blob Device Tree.
+ */
+
+#include "hal/hal.hpp"
+#include "kernel/console.hpp"
+#include "kernel/panic.hpp"
+
+/**
+ * @brief Point d'entree de l'OS, au-dessus du noyau.
+ *
+ * Le symbole est faible et volontairement declare hors de tout namespace
+ * anonyme : un symbole faible doit avoir une edition de liens externe. Tant que
+ * la couche OS ne le definit pas, l'editeur de liens le resout a zero et le
+ * noyau se contente de sa boucle de repos.
+ */
+extern "C" [[gnu::weak]] void OsMain(void);
+
+namespace {
+
+    using kernel::Console::Color;
+
+    /// Fréquence du tick système, en Hertz (1 ms par tick).
+    constexpr std::uint32_t TIMER_FREQUENCY_HZ = 1000;
+
+    void PrintBanner() {
+        kernel::Console::SetColor(Color::LightCyan, Color::Black);
+        kernel::Console::PrintLine("");
+        kernel::Console::PrintLine("   AuraOS - noyau bare-metal cross-architecture");
+        kernel::Console::SetColor(Color::DarkGray, Color::Black);
+        kernel::Console::PrintLine("   ------------------------------------------------");
+        kernel::Console::SetColor(Color::LightGray, Color::Black);
+
+        const HAL::BootInfo& info = HAL::GetBootInfo();
+
+        kernel::Console::Printf("Architecture : %s\n", HAL::ArchitectureName());
+        kernel::Console::Printf("Processeur   : %s (coeur %lu)\n",
+                                HAL::CPU::VendorName(),
+                                static_cast<unsigned long>(HAL::CPU::CoreId()));
+        kernel::Console::Printf("Chargeur     : %s\n", info.bootloader_name);
+        kernel::Console::Printf("Ligne de cmd : %s\n",
+                                info.command_line[0] != '\0' ? info.command_line : "(vide)");
+        kernel::Console::Printf("Image noyau  : 0x%016lx - 0x%016lx (%lu Kio)\n",
+                                static_cast<unsigned long>(info.kernel_start),
+                                static_cast<unsigned long>(info.kernel_end),
+                                static_cast<unsigned long>(
+                                    (info.kernel_end - info.kernel_start) / 1024));
+        kernel::Console::PrintLine("");
+    }
+
+    void PrintMemoryMap() {
+        const HAL::BootInfo& info = HAL::GetBootInfo();
+
+        kernel::Console::SetColor(Color::White, Color::Black);
+        kernel::Console::PrintLine("Carte memoire :");
+        kernel::Console::SetColor(Color::LightGray, Color::Black);
+
+        for (std::size_t index = 0; index < info.region_count; ++index) {
+            const HAL::MemoryRegion& region = info.regions[index];
+
+            kernel::Console::Printf("  0x%016lx - 0x%016lx  %8lu Kio  %s\n",
+                                    static_cast<unsigned long>(region.base),
+                                    static_cast<unsigned long>(region.End()),
+                                    static_cast<unsigned long>(region.length / 1024),
+                                    HAL::MemoryTypeName(region.type));
+        }
+
+        kernel::Console::Printf("  Total utilisable : %lu Mio\n\n",
+                                static_cast<unsigned long>(info.usable_memory / (1024 * 1024)));
+    }
+
+    /// Callback de tick : sert pour l'instant de preuve de vie du timer.
+    void OnTimerTick(std::uint64_t ticks) {
+        constexpr std::uint64_t TICKS_PER_SECOND = TIMER_FREQUENCY_HZ;
+
+        if (ticks % (TICKS_PER_SECOND * 10) == 0) {
+            kernel::Console::Printf("[timer] %lu s ecoulees\n",
+                                    static_cast<unsigned long>(ticks / TICKS_PER_SECOND));
+        }
+    }
+
+    /**
+     * @brief Vérifie que la MMU répond correctement après sa reprise en main.
+     *
+     * Traduire une adresse dont on connaît déjà la réponse est le moyen le plus
+     * simple de s'assurer que les tables de pages sont bien celles que le
+     * processeur utilise, et non une copie oubliée.
+     */
+    bool CheckMemoryMapping() {
+        const auto probe = reinterpret_cast<HAL::VirtAddr>(&PrintBanner);
+        return HAL::MMU::Translate(probe) != 0;
+    }
+
+} /* namespace */
+
+extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
+    // --- 1. Console de diagnostic et informations de démarrage ---
+    // Rien ne doit précéder cet appel : sans console, une erreur survenant plus
+    // bas serait parfaitement silencieuse.
+    const bool boot_protocol_ok = HAL::EarlyInit(arg0, arg1);
+
+    kernel::Console::Clear();
+    PrintBanner();
+
+    if (!boot_protocol_ok) {
+        kernel::Console::SetColor(Color::Yellow, Color::Black);
+        kernel::Console::PrintLine(
+            "Attention : protocole de demarrage non reconnu, carte memoire par defaut.");
+        kernel::Console::SetColor(Color::LightGray, Color::Black);
+    }
+
+    // --- 2. Processeur : tables de descripteurs et état de contrôle ---
+    const bool cpu_ok = HAL::CPU::Init();
+    kernel::Console::Status(cpu_ok, "Initialisation du processeur");
+    if (!cpu_ok) {
+        kernel::Panic("Le processeur n'est pas dans l'etat attendu par la HAL.");
+    }
+
+    // --- 3. Interruptions : table des vecteurs puis contrôleur ---
+    // Les interruptions restent masquées : les activer avant que le timer et le
+    // contrôleur ne soient configurés déclencherait des vecteurs non gérés.
+    const bool interrupts_ok = HAL::CPU::InitInterrupts();
+    kernel::Console::Status(interrupts_ok, "Table des vecteurs et controleur d'interruptions");
+    if (!interrupts_ok) {
+        kernel::Panic("Impossible d'installer les gestionnaires d'interruption.");
+    }
+
+    // --- 4. Pagination ---
+    const bool mmu_ok = HAL::MMU::Init() && CheckMemoryMapping();
+    kernel::Console::Status(mmu_ok, "Unite de gestion memoire (MMU)");
+    if (!mmu_ok) {
+        kernel::Panic("La MMU n'a pas pu etre reprise en main.");
+    }
+
+    // --- 5. Source de temps ---
+    const bool timer_ok = HAL::Timer::Init(TIMER_FREQUENCY_HZ);
+    kernel::Console::Status(timer_ok, "Minuterie systeme");
+    if (timer_ok) {
+        HAL::Timer::SetHandler(OnTimerTick);
+    }
+
+    // --- 6. Les interruptions peuvent enfin être acceptées ---
+    HAL::CPU::EnableInterrupts();
+    kernel::Console::Status(HAL::CPU::AreInterruptsEnabled(), "Interruptions activees");
+
+    kernel::Console::PrintLine("");
+    PrintMemoryMap();
+
+    kernel::Console::Printf("Racine des tables de pages : 0x%016lx (%lu trames utilisees)\n",
+                            static_cast<unsigned long>(HAL::MMU::RootTable()),
+                            static_cast<unsigned long>(HAL::MMU::TableFramesUsed()));
+    kernel::Console::Printf("Frequence de la minuterie  : %lu Hz\n\n",
+                            static_cast<unsigned long>(HAL::Timer::Frequency()));
+
+    kernel::Console::SetColor(Color::LightGreen, Color::Black);
+    kernel::Console::PrintLine("Noyau initialise. Passage a la couche OS.");
+    kernel::Console::SetColor(Color::LightGray, Color::Black);
+
+    // --- 7. Main à la couche OS, si elle existe ---
+    if (OsMain != nullptr) {
+        OsMain();
+    }
+
+    // --- 8. Boucle de repos ---
+    // Le noyau n'a plus rien à faire de lui-même : seules les interruptions le
+    // réveilleront désormais.
+    for (;;) {
+        HAL::CPU::Halt();
+    }
+}
