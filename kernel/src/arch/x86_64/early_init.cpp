@@ -1,0 +1,121 @@
+#include "arch/x86_64/multiboot2.hpp"
+#include "hal/hal.hpp"
+
+namespace HAL {
+
+namespace {
+
+    using namespace x86_64::Multiboot2;
+
+    MemoryType TranslateMemoryType(std::uint32_t multiboot_type) {
+        switch (multiboot_type) {
+        case MEMORY_AVAILABLE:        return MemoryType::Usable;
+        case MEMORY_ACPI_RECLAIMABLE: return MemoryType::AcpiReclaimable;
+        case MEMORY_NVS:              return MemoryType::AcpiNvs;
+        case MEMORY_BADRAM:           return MemoryType::Defective;
+        default:                      return MemoryType::Reserved;
+        }
+    }
+
+    void ParseMemoryMap(const MemoryMapTag* tag) {
+        // La taille d'une entrée est annoncée par le tag lui-même : elle peut
+        // croître dans une révision future de la spécification, il ne faut donc
+        // jamais avancer de sizeof(MemoryMapEntry).
+        const auto* cursor = reinterpret_cast<const std::uint8_t*>(tag->entries);
+        const auto* end    = reinterpret_cast<const std::uint8_t*>(tag) + tag->header.size;
+
+        while (cursor + tag->entry_size <= end) {
+            const auto* entry = reinterpret_cast<const MemoryMapEntry*>(cursor);
+
+            detail::AddMemoryRegion(entry->base_address, entry->length,
+                                    TranslateMemoryType(entry->type));
+
+            cursor += tag->entry_size;
+        }
+    }
+
+    void ParseFramebuffer(const FramebufferTag* tag) {
+        BootInfo& info = detail::MutableBootInfo();
+
+        info.framebuffer = Framebuffer{
+            .address = tag->address,
+            .width   = tag->width,
+            .height  = tag->height,
+            .pitch   = tag->pitch,
+            .bpp     = tag->bpp,
+            // Le type 2 désigne le mode texte VGA, déjà piloté par HAL::Console :
+            // seul un framebuffer graphique linéaire nous intéresse ici.
+            .valid   = tag->type != 2,
+        };
+    }
+
+    void ParseMultibootInfo(PhysAddr address) {
+        BootInfo& info = detail::MutableBootInfo();
+        info.platform_blob = address;
+
+        const auto* header = reinterpret_cast<const InfoHeader*>(address);
+        const auto* cursor = reinterpret_cast<const std::uint8_t*>(address) + sizeof(InfoHeader);
+        const auto* end    = reinterpret_cast<const std::uint8_t*>(address) + header->total_size;
+
+        while (cursor + sizeof(Tag) <= end) {
+            const auto* tag = reinterpret_cast<const Tag*>(cursor);
+
+            if (tag->type == TAG_END) {
+                break;
+            }
+
+            switch (tag->type) {
+            case TAG_COMMAND_LINE:
+                info.command_line = reinterpret_cast<const StringTag*>(tag)->string;
+                break;
+
+            case TAG_BOOTLOADER_NAME:
+                info.bootloader_name = reinterpret_cast<const StringTag*>(tag)->string;
+                break;
+
+            case TAG_MEMORY_MAP:
+                ParseMemoryMap(reinterpret_cast<const MemoryMapTag*>(tag));
+                break;
+
+            case TAG_FRAMEBUFFER:
+                ParseFramebuffer(reinterpret_cast<const FramebufferTag*>(tag));
+                break;
+
+            default:
+                break;
+            }
+
+            // Chaque tag est aligné sur 8 octets, indépendamment de sa taille réelle.
+            cursor += AlignUp(tag->size, 8);
+        }
+    }
+
+} /* namespace */
+
+bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
+    // La console vient en premier : sans elle, aucune erreur détectée ensuite ne
+    // serait rapportable.
+    Console::Init();
+
+    detail::ResetBootInfo();
+    detail::MutableBootInfo().bootloader_name = "GRUB2 (Multiboot2)";
+
+    if (arg0 != BOOT_MAGIC || arg1 == 0) {
+        // Le noyau a été chargé par autre chose qu'un chargeur Multiboot2 : la
+        // structure pointée par arg1 n'est pas exploitable.
+        return false;
+    }
+
+    ParseMultibootInfo(arg1);
+    detail::MutableBootInfo().boot_protocol_valid = true;
+
+    // L'image du noyau est marquée réservée pour que le futur gestionnaire de
+    // mémoire physique ne la distribue jamais.
+    const BootInfo& info = GetBootInfo();
+    detail::AddMemoryRegion(info.kernel_start, info.kernel_end - info.kernel_start,
+                            MemoryType::KernelImage);
+
+    return true;
+}
+
+} /* namespace HAL */
