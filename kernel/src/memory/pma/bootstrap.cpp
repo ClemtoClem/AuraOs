@@ -2,88 +2,11 @@
 
 #include "kernel/memory.hpp"
 #include "lib/contract.hpp"
+#include "memory/pma/memory_map.hpp"
 
 namespace kernel::memory {
 
 namespace {
-
-    /// Une region de la carte memoire est-elle distribuable ?
-    ///
-    /// Seul `Usable` l'est. Les zones ACPI recuperables le deviendront un jour,
-    /// mais pas avant que leurs tables n'aient ete lues : les traiter comme
-    /// libres pendant l'amorcage detruirait les informations qu'on n'a pas
-    /// encore consultees.
-    bool IsAllocatable(HAL::MemoryType type) {
-        return type == HAL::MemoryType::Usable;
-    }
-
-    /// Conversion d'une region de la HAL vers une plage typee.
-    PhysicalRange ToRange(const HAL::MemoryRegion& region) {
-        return PhysicalRange::FromLength(PhysicalAddress{region.base}, region.length);
-    }
-
-    /**
-     * @brief Plus grand fragment de `candidate` qu'aucune region reservee ne
-     *        recouvre.
-     *
-     * L'algorithme balaye le candidat de gauche a droite : a chaque tour il
-     * cherche la region reservee qui commence le plus tot apres le curseur, en
-     * retient l'ecart precedent comme fragment possible, puis saute derriere
-     * elle. Trier au prealable serait plus rapide, mais demanderait un tableau
-     * de travail — et la carte memoire ne compte jamais plus de quelques
-     * dizaines d'entrees.
-     */
-    PhysicalRange LargestGapIn(PhysicalRange candidate, const HAL::BootInfo& info) {
-        PhysicalRange   best{};
-        PhysicalAddress cursor = candidate.Start();
-
-        while (cursor < candidate.End()) {
-            // Region reservee la plus proche a droite du curseur.
-            bool            blocked = false;
-            PhysicalAddress obstacle_start = candidate.End();
-            PhysicalAddress obstacle_end   = candidate.End();
-
-            for (std::size_t index = 0; index < info.region_count; ++index) {
-                const HAL::MemoryRegion& region = info.regions[index];
-                if (IsAllocatable(region.type)) {
-                    continue;
-                }
-
-                const PhysicalRange reserved = ToRange(region);
-                if (reserved.IsEmpty() || reserved.End() <= cursor) {
-                    continue;
-                }
-
-                if (reserved.Start() < obstacle_start) {
-                    obstacle_start = (reserved.Start() > cursor) ? reserved.Start() : cursor;
-                    obstacle_end   = reserved.End();
-                    blocked        = true;
-                }
-            }
-
-            // L'espace entre le curseur et l'obstacle est un fragment libre.
-            const PhysicalAddress gap_end =
-                (obstacle_start < candidate.End()) ? obstacle_start : candidate.End();
-
-            if (cursor < gap_end) {
-                const PhysicalRange gap = PhysicalRange::FromBounds(cursor, gap_end);
-                if (gap.Length() > best.Length()) {
-                    best = gap;
-                }
-            }
-
-            if (!blocked) {
-                break;
-            }
-
-            // Sauter derriere l'obstacle. La progression est garantie :
-            // obstacle_end depasse strictement le curseur, sinon la region aurait
-            // ete ecartee plus haut.
-            cursor = (obstacle_end > cursor) ? obstacle_end : candidate.End();
-        }
-
-        return best;
-    }
 
     /// Instance globale, nulle en .bss faute de constructeur a executer.
     BootstrapAllocator g_bootstrap;
@@ -91,23 +14,16 @@ namespace {
 } /* namespace */
 
 PhysicalRange LargestFreeRange(const HAL::BootInfo& info) {
+    const ObstacleSet obstacles = ObstacleSet::FromBootInfo(info);
+
     PhysicalRange best{};
-
-    for (std::size_t index = 0; index < info.region_count; ++index) {
-        const HAL::MemoryRegion& region = info.regions[index];
-        if (!IsAllocatable(region.type)) {
-            continue;
-        }
-
-        const PhysicalRange gap = LargestGapIn(ToRange(region), info);
-
-        // Alignement vers l'interieur : on ne distribue que des pages entieres,
-        // et une page partiellement libre n'est pas libre.
-        const PhysicalRange usable = gap.AlignedInward(Page::SIZE);
-        if (usable.Length() > best.Length()) {
-            best = usable;
-        }
-    }
+    ForEachUsableRegion(info, [&](PhysicalRange usable) {
+        obstacles.ForEachGap(usable, [&](PhysicalRange gap) {
+            if (gap.Length() > best.Length()) {
+                best = gap;
+            }
+        });
+    });
 
     return best;
 }

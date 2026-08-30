@@ -29,6 +29,16 @@ namespace aarch64 {
         static constexpr unsigned LARGE_PAGE_SHIFT = 21;
         static constexpr unsigned HUGE_PAGE_SHIFT  = 30;
 
+
+        /// Aucune zone DMA basse : la RAM de la machine `virt` commence a 1 Gio,
+        /// et rien sous cette borne n'est de la memoire. La zone existe malgre
+        /// tout et se trouvera simplement vide, ce qui evite au code generique
+        /// d'avoir a savoir si l'architecture en a une.
+        static constexpr std::uint64_t DMA_LIMIT = 16ull * 1024 * 1024;
+
+        /// Certains controleurs integres restent limites a 32 bits d'adresse.
+        static constexpr std::uint64_t DMA32_LIMIT = 4ull * 1024 * 1024 * 1024;
+
         static constexpr const char* NAME = "aarch64";
     };
 

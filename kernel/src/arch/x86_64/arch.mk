@@ -49,3 +49,20 @@ ARCH_QEMU_DISPLAY := -display sdl
 # Options propres au demarrage automatise : sans -no-reboot, une triple faute
 # relancerait la machine en boucle au lieu de faire echouer le test.
 ARCH_QEMU_TEST    := -no-reboot
+
+# --- Controle apres edition de liens ---
+# GRUB ne cherche l'en-tete Multiboot2 que dans les 32768 premiers octets de
+# l'image. Il suffit d'un objet sur-aligne — un `alignas` de 128 Kio sur un
+# tableau statique, par exemple — pour que l'editeur de liens remonte
+# l'alignement du segment ELF et repousse l'en-tete au-dela : la machine ne
+# demarre alors plus du tout, sans le moindre message a l'ecran. Le controle
+# coute quelques millisecondes et transforme une panne muette en erreur claire.
+define ARCH_POSTLINK
+	@head -c 32768 $(1) | od -An -tx4 -v | grep -q 'e85250d6' || { \
+	    echo "[ERREUR] en-tete Multiboot2 absent des 32768 premiers octets de $(1)."; \
+	    echo "         GRUB ne trouvera pas le noyau et la machine restera muette."; \
+	    echo "         Cause habituelle : un objet sur-aligne a decale le segment ELF."; \
+	    echo "         Verifier avec : readelf -lW $(1)"; \
+	    exit 1; \
+	}
+endef

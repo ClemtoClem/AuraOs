@@ -27,6 +27,14 @@ namespace riscv64 {
         static constexpr unsigned LARGE_PAGE_SHIFT = 21;
         static constexpr unsigned HUGE_PAGE_SHIFT  = 30;
 
+
+        /// Comme sur AArch64, aucune memoire ne se trouve sous cette borne : la
+        /// RAM de la machine `virt` commence a 2 Gio. La zone reste declaree
+        /// pour que le code generique n'ait pas a distinguer les plateformes.
+        static constexpr std::uint64_t DMA_LIMIT = 16ull * 1024 * 1024;
+
+        static constexpr std::uint64_t DMA32_LIMIT = 4ull * 1024 * 1024 * 1024;
+
         static constexpr const char* NAME = "riscv64";
     };
 

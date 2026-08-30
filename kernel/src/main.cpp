@@ -16,6 +16,7 @@
 #include "kernel/console.hpp"
 #include "kernel/panic.hpp"
 #include "memory/pma/bootstrap.hpp"
+#include "memory/pma/zone.hpp"
 #include "test/framework.hpp"
 
 /**
@@ -154,6 +155,19 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     }
     kernel::test::Runner::RunPhase(kernel::test::Phase::Bootstrap);
 
+    // --- 3 quater. Gestionnaire de memoire physique ---
+    // Il prend le relais de l'allocateur d'amorcage, dont il absorbe le
+    // reliquat : a partir d'ici, toute trame physique passe par lui.
+    const bool physical_ok =
+        kernel::memory::PhysicalMemory()
+            .Initialise(HAL::GetBootInfo(), kernel::memory::Bootstrap())
+            .IsOk();
+    kernel::Console::Status(physical_ok, "Gestionnaire de memoire physique");
+    if (!physical_ok) {
+        kernel::Panic("Le gestionnaire de memoire physique n'a pas pu demarrer.");
+    }
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Pma);
+
     // --- 4. Pagination ---
     const bool mmu_ok = HAL::MMU::Init() && CheckMemoryMapping();
     kernel::Console::Status(mmu_ok, "Unite de gestion memoire (MMU)");
@@ -181,6 +195,16 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::Console::Printf("Racine des tables de pages : 0x%016lx (%lu trames utilisees)\n",
                             static_cast<unsigned long>(HAL::MMU::RootTable()),
                             static_cast<unsigned long>(HAL::MMU::TableFramesUsed()));
+    {
+        // Un bilan chiffre en fin de sequence : c'est la facon la plus directe
+        // de reperer une carte memoire mal interpretee.
+        const auto& physical = kernel::memory::PhysicalMemory();
+        kernel::Console::Printf(
+            "Memoire physique : %lu Mio libres sur %lu Mio (%lu Kio de metadonnees)\n",
+            static_cast<unsigned long>(physical.FreePageCount() * 4096 / (1024 * 1024)),
+            static_cast<unsigned long>(physical.TotalPageCount() * 4096 / (1024 * 1024)),
+            static_cast<unsigned long>(physical.OverheadBytes() / 1024));
+    }
     kernel::Console::Printf("Frequence de la minuterie  : %lu Hz\n\n",
                             static_cast<unsigned long>(HAL::Timer::Frequency()));
 

@@ -27,6 +27,16 @@ namespace x86_64 {
         static constexpr unsigned LARGE_PAGE_SHIFT = 21;
         static constexpr unsigned HUGE_PAGE_SHIFT  = 30;
 
+
+        /// Borne haute de la zone DMA historique : les controleurs ISA ne
+        /// savent adresser que 24 bits. Anachronique, mais le materiel emule
+        /// par QEMU comme les vraies cartes en heritent encore.
+        static constexpr std::uint64_t DMA_LIMIT = 16ull * 1024 * 1024;
+
+        /// Borne haute de la zone DMA 32 bits : beaucoup de peripheriques PCI
+        /// n'ont que 32 bits d'adresse de bus.
+        static constexpr std::uint64_t DMA32_LIMIT = 4ull * 1024 * 1024 * 1024;
+
         /// Nom lisible, pour les messages de diagnostic.
         static constexpr const char* NAME = "x86_64";
     };

@@ -112,11 +112,32 @@ Construction d'un gestionnaire mémoire modulaire, cross-architecture et SMP-saf
 
 #### Jalon 2 — Gestionnaire de mémoire physique
 
-- [ ] Concept `PhysicalAllocator`, allocateurs bitmap, free-list et buddy.
-- [ ] Zones physiques (`DMA`, `DMA32`, `Normal`) et contraintes d'allocation.
-- [ ] `PageMetadata` avec refcount SMP-safe, socle du Copy-on-Write.
-- [ ] Réservation de l'image du noyau, des tables de pages et du firmware.
-
+- [x] **1. Métadonnées par trame** (`memory/pma/page_metadata.hpp`) — seize
+  octets par trame : compteur de références atomique, chaînages, ordre, zone,
+  drapeaux. Socle du Copy-on-Write et de la fusion binaire.
+- [x] **2. Contrat commun** (`memory/pma/physical_allocator.hpp`) — Concept
+  C++20 `PhysicalAllocator` ; les couches supérieures sont paramétrées par leur
+  allocateur, sans le moindre appel indirect.
+- [x] **3. Balayage de la carte mémoire** (`memory/pma/memory_map.hpp`) —
+  `ObstacleSet` et `ForEachGap`, partagés par l'amorçage et le gestionnaire.
+- [x] **4. Allocateur à bitmap** (`memory/pma/bitmap.hpp`) — un bit par trame,
+  recherche par mots, réservation et libération de plages.
+- [x] **5. Allocateur à liste chaînée** (`memory/pma/free_list.hpp`) — temps
+  constant, trames isolées seulement ; les liens vivent dans les métadonnées et
+  non dans la page libre.
+- [x] **6. Allocateur binaire** (`memory/pma/buddy.hpp`) — découpe, fusion et
+  coalescence en temps constant, blocs jusqu'à 4 Mio, alignés sur leur taille.
+- [x] **7. Zones physiques** (`memory/pma/zone.hpp`) — `DMA`, `DMA32`, `Normal`,
+  contraintes d'allocation, repli automatique vers les zones basses.
+- [x] **8. Gestionnaire complet** — construit depuis `HAL::BootInfo`, réserve
+  l'image du noyau, le firmware et ce que l'amorçage a consommé, puis absorbe le
+  reliquat de ce dernier.
+- [x] **9. Garde-fou d'édition de liens** — contrôle que l'en-tête Multiboot2
+  reste dans les 32 Kio de tête ; un objet sur-aligné suffisait à l'en chasser et
+  à rendre la machine muette, sans aucun message.
+- [x] **10. Tests** — 16 tests en phase `Pma` ; 66 au total, verts sur les trois
+  architectures.
+- [ ] Allocateur par nœud NUMA.
 #### Jalon 3 — Backends d'architecture et mémoire virtuelle
 
 - [ ] Concept `HardwarePaging` (C++20, sans `virtual`).
@@ -421,6 +442,59 @@ x86_64, le noyau est un exécutable Multiboot2 que GRUB2 charge en mode protég�
 
 `HAL::EarlyInit()` absorbe ces trois protocoles ; le reste de `kmain()` est
 identique.
+
+### Le gestionnaire de mémoire physique (`memory/pma/`)
+
+**Rôle.** Distribuer et reprendre des trames de RAM. Il ne connaît ni processus,
+ni espaces d'adressage, ni permissions : uniquement des adresses physiques.
+
+**Trois allocateurs, trois compromis.**
+
+| | Allocation | Contiguïté | Coût mémoire |
+| --- | --- | --- | --- |
+| Bitmap | linéaire | recherche de plage | 1 bit / trame |
+| Liste chaînée | constante | impossible | 0 (dans les métadonnées) |
+| Binaire (buddy) | constante | garantie et alignée | 16 octets / trame |
+
+Le binaire est celui du noyau ; les deux autres servent à l'amorçage, aux petites
+configurations, et de référence indépendante pour vérifier le premier.
+
+**L'astuce du compagnon.** Un bloc de 2^n trames alignées a ses n bits de poids
+faible nuls : basculer le bit n donne l'autre moitié du bloc de rang supérieur.
+Fusionner devient donc aussi rapide qu'allouer — un OU exclusif — au lieu
+d'exiger une recherche.
+
+> La numérotation est **absolue**, non relative au début de la plage gérée. C'est
+> ce qui garantit qu'un bloc d'ordre n est réellement aligné sur 2^n trames dans
+> l'espace physique, ce qu'exige un contrôleur DMA. Une numérotation relative
+> n'obligerait à aligner que la plage, gaspillant jusqu'à 4 Mio à son début.
+
+**Métadonnées.** Seize octets par trame — 0,4 % de la mémoire décrite. La table
+couvre l'intervalle des trames *utilisables*, et son indexation part de la
+première d'entre elles. Ce n'est pas un détail : sur la machine x86_64 de QEMU la
+carte déclare une région réservée à `0xFD00000000`, soit 1 Tio d'étendue pour
+128 Mio de RAM ; se dimensionner sur cette borne réserverait 4 Gio de métadonnées.
+Sur ARM et RISC-V, où la RAM commence à 1 ou 2 Gio, une indexation partant de la
+trame zéro gaspillerait des mégaoctets à décrire un trou.
+
+**Zones.** Toute la mémoire n'est pas équivalente : un contrôleur ISA n'adresse
+que 24 bits, une carte PCI ancienne que 32. Les zones réservent les adresses
+basses, rares, à ceux qui n'ont pas le choix. Le repli va toujours vers le bas —
+de la mémoire ordinaire peut être servie depuis la zone DMA, jamais l'inverse.
+Il n'y a pas de zone `HighMemory` : elle n'a de sens qu'en 32 bits.
+
+**Contraintes.** Un alignement plus sévère que la taille du bloc demandé est
+satisfait en servant un bloc *plus grand*, jamais en tirant au sort jusqu'à
+tomber juste. La libération retrouve l'ordre réellement alloué dans les
+métadonnées : rendre l'ordre demandé perdrait la différence à jamais.
+
+**Amorçage.** La dépendance est circulaire — le gestionnaire physique a besoin de
+mémoire pour ses structures, le gestionnaire virtuel a besoin de trames pour ses
+tables. Le `BootstrapAllocator` la rompt : il avance un curseur dans la plus
+grande plage libre de la carte, ne recycle rien, puis se retire en rendant son
+reliquat. La part qu'il a consommée rejoint les obstacles *avant* tout versement :
+un allocateur binaire ayant déjà fusionné ses blocs, il serait impossible de l'en
+retrancher après coup.
 
 ### Le framework de tests (`test/framework.hpp`)
 

@@ -243,6 +243,7 @@ $(KERNEL_BIN): $(KERNEL_PART) $(OS_CXX_OBJS) $(LINKER)
 	@mkdir -p $(dir $@)
 	@echo "[LD]     $@"
 	@$(LD) $(ARCH_LDFLAGS) -T $(LINKER) -o $@ $(KERNEL_PART) $(OS_CXX_OBJS)
+	$(call ARCH_POSTLINK,$@)
 
 image: $(BOOT_ARTIFACT)
 
