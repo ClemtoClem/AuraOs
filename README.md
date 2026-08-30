@@ -52,32 +52,21 @@
 
 ### Implémentation Amd64
 
-### Implémentation RISC-V 64 (RV64GC)
+### Implémentation RISC-V 64 (RV64IMAC)
 
 Étapes de programmation, dans l'ordre où elles ont été menées :
 
-1. - [x] **Registres et CSR** (`arch/riscv64/arch_registers.hpp`) : macros
-     d'accès aux CSR, bits de `sstatus`/`sie`/`scause`, format `satp`, format
-     des entrées de table Sv39.
-2. - [x] **Stub de démarrage** (`boot/boot.S`) : parquage des harts secondaires,
-     chargement de `gp`, pile, effacement de `.bss`, armement de `stvec`.
-3. - [x] **Interface SBI** (`sbi.cpp`) : appels `ecall` au firmware en mode
-     machine — minuterie, identification, arrêt.
-4. - [x] **Console** (`console.cpp`) : UART NS16550A projeté en mémoire, avec
-     repli sur la console du firmware avant son initialisation.
-5. - [x] **Device Tree** : lecture de la carte mémoire et de
-     `/cpus/timebase-frequency`, via le module partagé `kernel::DeviceTree`.
-6. - [x] **Point d'entrée des trappes** (`boot/trap.S`) : sauvegarde des 31
-     registres généraux et de l'état de la trappe, appel du répartiteur C++.
-7. - [x] **Répartiteur d'interruptions** (`interrupt.cpp`) : distinction
-     interruption / exception par `scause`, réclamation auprès du PLIC.
-8. - [x] **PLIC** (`plic.cpp`) : contexte superviseur, priorités, seuil,
-     réclamation et acquittement.
-9. - [x] **Minuterie** (`timer.cpp`) : comparateur programmé par appel SBI,
-     échéance calculée sans dérive.
-10. - [x] **MMU Sv39** (`mmu.cpp`) : trois niveaux de tables, méga- et
-      gigapages, activation par `satp`.
-11. - [x] **Commutation de contexte** (`boot/context.S`) : `ra` et `s0..s11`.
+- [x] **1. Registres et CSR** (`arch/riscv64/arch_registers.hpp`) : macros d'accès aux CSR, bits de `sstatus`/`sie`/`scause`, format de `satp`, format des entrées de table Sv39.
+- [x] **2. Stub de démarrage** (`boot/boot.S`) : parquage des harts secondaires, chargement de `gp`, pile, effacement de `.bss`, armement de `stvec`.
+- [x] **3. Interface SBI** (`sbi.cpp`) : appels `ecall` au firmware en mode machine — minuterie, identification, arrêt.
+- [x] **4. Console** (`console.cpp`) : UART NS16550A projeté en mémoire, avec repli sur la console du firmware tant qu'il n'est pas initialisé.
+- [x] **5. Device Tree** : carte mémoire et `/cpus/timebase-frequency`, lues par le module partagé `kernel::DeviceTree`.
+- [x] **6. Point d'entrée des trappes** (`boot/trap.S`) : sauvegarde des 31 registres généraux et de l'état de la trappe, appel du répartiteur C++.
+- [x] **7. Répartiteur** (`interrupt.cpp`) : distinction interruption / exception par `scause`, réclamation de la source auprès du PLIC.
+- [x] **8. PLIC** (`plic.cpp`) : contexte superviseur, priorités, seuil, réclamation et acquittement.
+- [x] **9. Minuterie** (`timer.cpp`) : comparateur programmé par appel SBI, échéance calculée sans dérive.
+- [x] **10. MMU Sv39** (`mmu.cpp`) : trois niveaux de tables, méga- et gigapages, activation par `satp`.
+- [x] **11. Commutation de contexte** (`boot/context.S`) : `ra` et `s0..s11`.
 - [ ] Sv48 (quatre niveaux) pour les plateformes à grand espace d'adressage.
 - [ ] Réveil des harts secondaires par l'extension SBI HSM.
 
