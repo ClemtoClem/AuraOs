@@ -1,0 +1,79 @@
+#pragma once
+
+/**
+ * @brief Sous-ensemble freestanding de <functional> : uniquement `invoke`.
+ *
+ * Les types Option et Result appliquent des fonctions transmises par
+ * l'appelant. Les appeler directement par `fn(x)` suffirait pour une lambda ou
+ * un pointeur de fonction, mais pas pour un pointeur sur membre : `invoke`
+ * uniformise les cinq formes que la norme distingue.
+ *
+ * Ecart assume vis-a-vis de la norme : `invoke_result` est declare ici et non
+ * dans <type_traits>, ou il creerait une dependance circulaire avec `invoke`.
+ */
+
+#include <type_traits>
+#include <utility>
+
+namespace std {
+
+namespace detail {
+
+    /// Un objet est-il de la classe hote du pointeur sur membre, ou en derive ?
+    template <typename Class, typename Object>
+    inline constexpr bool IsHost =
+        is_base_of_v<Class, remove_cvref_t<Object>> || is_same_v<Class, remove_cvref_t<Object>>;
+
+} /* namespace detail */
+
+/**
+ * @brief Appelle `callable` avec les arguments donnes, quelle que soit sa forme.
+ *
+ * Formes reconnues : objet appelable (lambda, foncteur, pointeur de fonction),
+ * pointeur sur fonction membre, et pointeur sur donnee membre — ces deux
+ * derniers appliques a une reference ou a un pointeur d'objet.
+ */
+template <typename Callable, typename... Arguments>
+constexpr decltype(auto) invoke(Callable&& callable, Arguments&&... arguments) {
+    using Bare = remove_cvref_t<Callable>;
+
+    if constexpr (is_member_function_pointer_v<Bare>) {
+        static_assert(sizeof...(Arguments) >= 1,
+                      "Un pointeur sur fonction membre exige un objet");
+        return [&]<typename Object, typename... Rest>(Object&& object, Rest&&... rest)
+                   -> decltype(auto) {
+            using Class = member_pointer_class_t<Bare>;
+            if constexpr (detail::IsHost<Class, Object>) {
+                return (forward<Object>(object).*callable)(forward<Rest>(rest)...);
+            } else {
+                return ((*forward<Object>(object)).*callable)(forward<Rest>(rest)...);
+            }
+        }(forward<Arguments>(arguments)...);
+
+    } else if constexpr (is_member_object_pointer_v<Bare>) {
+        static_assert(sizeof...(Arguments) == 1,
+                      "Un pointeur sur donnee membre n'accepte qu'un objet");
+        return [&]<typename Object>(Object&& object) -> decltype(auto) {
+            using Class = member_pointer_class_t<Bare>;
+            if constexpr (detail::IsHost<Class, Object>) {
+                return forward<Object>(object).*callable;
+            } else {
+                return (*forward<Object>(object)).*callable;
+            }
+        }(forward<Arguments>(arguments)...);
+
+    } else {
+        return forward<Callable>(callable)(forward<Arguments>(arguments)...);
+    }
+}
+
+/// Type renvoye par `invoke(Callable, Arguments...)`.
+template <typename Callable, typename... Arguments>
+struct invoke_result {
+    using type = decltype(invoke(declval<Callable>(), declval<Arguments>()...));
+};
+
+template <typename Callable, typename... Arguments>
+using invoke_result_t = typename invoke_result<Callable, Arguments...>::type;
+
+} /* namespace std */

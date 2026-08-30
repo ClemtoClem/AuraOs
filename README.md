@@ -72,32 +72,30 @@
 
 ### Sous-système mémoire
 
-Construction d'un gestionnaire mémoire modulaire, cross-architecture et SMP-safe,
-en remplacement des deux replis provisoires actuels : le pool statique de 32
-trames de `HAL::MMU` et l'allocateur « bump » de `malloc`. Chaque jalon compile
-sur les trois architectures et embarque ses propres tests, exécutés au démarrage.
+Construction d'un gestionnaire mémoire modulaire, cross-architecture et SMP-safe, en remplacement des deux replis provisoires actuels : le pool statique de 32 trames de `HAL::MMU` et l'allocateur « bump » de `malloc`. Chaque jalon compile sur les trois architectures et embarque ses propres tests, exécutés au démarrage.
 
 #### Jalon 0 — Prérequis et framework de tests
 
 - [x] **1. Remplaçants freestanding de la bibliothèque standard** — `<type_traits>`,
   `<utility>`, `<new>`, `<concepts>`, `<bit>`, sous `kernel/include/std/`.
-- [x] **2. Framework de tests** (`test/framework.hpp`) — `REGISTER_TEST`, phases
-  d'exécution ordonnées, assertions `KTEST_*`, lanceur trié.
-- [x] **3. Enregistrement par section** — les descripteurs sont déposés en
-  section `ktests` par les trois scripts d'édition de liens.
-- [x] **4. Intégration au démarrage** — `Runner::RunPhase` appelé aux points
-  correspondants de `kmain`, bilan en fin de séquence.
-- [x] **5. Intégration à `make test`** — un test noyau en échec fait échouer la
-  construction ; `make TESTS=0` retire les tests de l'image.
+- [x] **2. Framework de tests** (`test/framework.hpp`) — `REGISTER_TEST`, phases d'exécution ordonnées, assertions `KTEST_*`, lanceur trié.
+- [x] **3. Enregistrement par section** — les descripteurs sont déposés en section `ktests` par les trois scripts d'édition de liens.
+- [x] **4. Intégration au démarrage** — `Runner::RunPhase` appelé aux points correspondants de `kmain`, bilan en fin de séquence.
+- [x] **5. Intégration à `make test`** — un test noyau en échec fait échouer la construction ; `make TESTS=0` retire les tests de l'image.
 - [x] **6. Tests du framework et de `<bit>`** — 10 tests en phase `Core`.
 
 #### Jalon 1 — Cœur et synchronisation
 
-- [ ] Types forts d'adresses : `PhysicalAddress`, `VirtualAddress`, `PhysicalPage`,
-  `VirtualPage`, non convertibles entre eux.
-- [ ] `PageSize` générique — aucune hypothèse `PAGE_SIZE == 4096`.
-- [ ] Attributs génériques : `MemoryPermissions`, `MemoryType`, `Privilege`.
-- [ ] `MemoryError` et `Result<T, E>`, sans exceptions.
+- [x] **1. Point de sélection d'architecture** (`arch/current.hpp`) — le seul fichier du sous-système autorisé à contenir un `#if` d'architecture ; chaque `arch/<arch>/memory.hpp` déclare ses bits d'adresse et ses tailles de page.
+- [x] **2. Types forts d'adresses** (`memory/core/address.hpp`) — `PhysicalAddress` et `VirtualAddress` non convertibles entre eux, arithmétique et alignement `constexpr`, validité et forme canonique vérifiables.
+- [x] **3. Pages** (`memory/core/page.hpp`) — `PageSize` codée en log2,  `PhysicalPage` et `VirtualPage` ; aucune hypothèse `PAGE_SIZE == 4096`.
+- [x] **4. Plages** (`memory/core/range.hpp`) — intervalles semi-ouverts, recouvrement, intersection, alignement vers l'intérieur ou l'extérieur.
+- [x] **5. Attributs génériques** (`memory/core/memory_attributes.hpp`) — `MemoryPermissions`, `MemoryType`, `Privilege` ; aucun bit matériel exposé.
+- [x] **6. `Option<T>`** (`lib/option.hpp`) — une valeur ou rien, sans pointeur nul.
+- [x] **7. `Result<T, E>`** (`lib/result.hpp`) — succès ou erreur, avec la spécialisation `Result<void, E>` ; interopère avec `Option<T>`.
+- [x] **8. `Ref<T>` et `RefMut<T>`** (`lib/ref.hpp`) — emprunts non propriétaires refusant de se lier à un temporaire.
+- [x] **9. `MemoryError`** (`memory/core/memory_error.hpp`) — erreurs du sous-système, `MemoryResult<T>` et `MemoryStatus`.
+- [x] **10. Tests** — 35 tests en phase `Core`, dont le cycle de vie des unions d'`Option` et de `Result`.
 - [ ] `Atomic<T>`, `Spinlock`, `IrqSpinlock`, `LockGuard`.
 - [ ] `BootstrapAllocator` alimenté par `HAL::BootInfo`.
 
@@ -124,6 +122,10 @@ sur les trois architectures et embarque ses propres tests, exécutés au démarr
 
 - [ ] Allocateur physiquement contigu, allocateur DMA, abstraction IOMMU.
 - [ ] Mappings MMIO en `MemoryType::Device`, gestion de cohérence de cache.
+- [ ] `WriteOnly<T>` : accesseur interdisant la lecture *à la compilation*.
+  Aucune des trois architectures ne sait exprimer l'écriture seule dans une
+  entrée de table de pages — x86_64 n'a aucun bit pour interdire la lecture,
+  RISC-V réserve l'encodage `R=0, W=1`, et les bits AP d'AArch64 en étage 1 ne couvrent que RO et RW. L'intention est donc portée par l'accesseur, là où elle protège réellement : registre d'émission d'un UART dont la lecture dépile la FIFO, sonnette d'interruption inter-cœurs, framebuffer jamais relu.
 - [ ] Caches per-CPU, TLB shootdown inter-cœurs.
 
 #### Jalon 6 — Mémoire virtuelle avancée
@@ -360,8 +362,7 @@ ce qui s'est produit.
 | 13 | — | Faute de page (lecture) |
 | 15 | — | Faute de page (écriture) |
 
-Les registres compagnons sont `sepc` (adresse de reprise), `stval` (adresse ou
-instruction fautive) et `sscratch` (brouillon réservé au noyau).
+Les registres compagnons sont `sepc` (adresse de reprise), `stval` (adresse ou instruction fautive) et `sscratch` (brouillon réservé au noyau).
 
 ---
 
@@ -405,42 +406,23 @@ os/                         couche au-dessus du noyau (point d'entrée OsMain)
 | `boot_info` | Carte mémoire normalisée | tags Multiboot2 | Device Tree aplati | Device Tree aplati |
 
 Trois façons très différentes de recevoir la main s'y trouvent réunies : sur
-x86_64, le noyau est un exécutable Multiboot2 que GRUB2 charge en mode protégé
-32 bits, à charge pour lui de passer en Long Mode ; sur AArch64, le firmware
-saute directement sur l'image, éventuellement à un niveau d'exception trop
-élevé ; sur RISC-V, un firmware en mode machine (OpenSBI) reste résident et
-continue de rendre des services au noyau, qui s'exécute en mode superviseur.
+x86_64, le noyau est un exécutable Multiboot2 que GRUB2 charge en mode protégé 32 bits, à charge pour lui de passer en Long Mode ; sur AArch64, le firmware saute directement sur l'image, éventuellement à un niveau d'exception trop élevé ; sur RISC-V, un firmware en mode machine (OpenSBI) reste résident et continue de rendre des services au noyau, qui s'exécute en mode superviseur.
 
 `HAL::EarlyInit()` absorbe ces trois protocoles ; le reste de `kmain()` est
 identique.
 
 ### Le framework de tests (`test/framework.hpp`)
 
-Chaque composant livré embarque ses tests, exécutés **au démarrage du noyau**, sur
-les trois architectures.
+Chaque composant livré embarque ses tests, exécutés **au démarrage du noyau**, sur les trois architectures.
 
-**Rôle.** Vérifier un composant dans les conditions réelles de son
-fonctionnement — même processeur, même MMU, même contrôleur d'interruptions —
-plutôt que sur une machine hôte au comportement différent.
+**Rôle.** Vérifier un composant dans les conditions réelles de son fonctionnement — même processeur, même MMU, même contrôleur d'interruptions — plutôt que sur une machine hôte au comportement différent.
 
-**Enregistrement.** Les scripts d'édition de liens du projet ne contiennent pas
-de `.init_array` : aucun constructeur statique n'est exécuté, et un objet global
-auto-inscrit ne fonctionnerait donc pas. `REGISTER_TEST` dépose à la place un
-descripteur constant dans une section dédiée `ktests`, que l'éditeur de liens
-concatène et borne par `__ktests_start` / `__ktests_end`. Le lanceur parcourt ce
-tableau : rien n'est alloué, rien n'est construit avant `kmain`.
+**Enregistrement.** Les scripts d'édition de liens du projet ne contiennent pas de `.init_array` : aucun constructeur statique n'est exécuté, et un objet global auto-inscrit ne fonctionnerait donc pas. `REGISTER_TEST` dépose à la place un descripteur constant dans une section dédiée `ktests`, que l'éditeur de liens concatène et borne par `__ktests_start` / `__ktests_end`. Le lanceur parcourt ce tableau : rien n'est alloué, rien n'est construit avant `kmain`.
 
-> L'alignement des descripteurs est forcé à 8 octets. Sans cela, le compilateur
-> aligne la section sur 32 octets et l'éditeur de liens insère du bourrage entre
-> les fragments issus de deux unités de compilation : le tableau serait alors
-> parcouru de travers. Le lanceur vérifie d'ailleurs à l'exécution que la taille
-> de la section est un multiple exact de celle d'un descripteur.
+> L'alignement des descripteurs est forcé à 8 octets. Sans cela, le compilateur aligne la section sur 32 octets et l'éditeur de liens insère du bourrage entre les fragments issus de deux unités de compilation : le tableau serait alors parcouru de travers. Le lanceur vérifie d'ailleurs à l'exécution que la taille de la section est un multiple exact de celle d'un descripteur.
 
 **Ordre d'exécution.** Un test appartient à une `Phase`, qui correspond à un
-point précis de la séquence de démarrage — un test du gestionnaire physique ne
-peut pas s'exécuter avant que celui-ci n'existe. À l'intérieur d'une phase, le
-champ `order` départage. Le tri porte sur `(phase, order, suite, name)` : l'ordre
-est donc déterministe et indépendant de l'ordre d'édition de liens des objets.
+point précis de la séquence de démarrage — un test du gestionnaire physique ne peut pas s'exécuter avant que celui-ci n'existe. À l'intérieur d'une phase, le champ `order` départage. Le tri porte sur `(phase, order, suite, name)` : l'ordre est donc déterministe et indépendant de l'ordre d'édition de liens des objets.
 
 | Phase | Point de la séquence |
 | --- | --- |
@@ -458,14 +440,10 @@ REGISTER_TEST(bitmap, allocation_simple, kernel::test::Phase::Pma, 10) {
 ```
 
 `KTEST_ASSERT_*` interrompt le test dès que la suite n'aurait plus de sens ;
-`KTEST_EXPECT_*` poursuit, ce qui permet de récolter plusieurs erreurs d'un coup.
-Les comparaisons affichent les deux valeurs quand elles sont représentables sur
-64 bits. Attention : la vérification est comptabilisée *avant* l'évaluation des
-opérandes, ce qui se remarque uniquement si le test lit lui-même `ctx.Checks()`.
+`KTEST_EXPECT_*` poursuit, ce qui permet de récolter plusieurs erreurs d'un coup. Les comparaisons affichent les deux valeurs quand elles sont représentables sur 64 bits. Attention : la vérification est comptabilisée *avant* l'évaluation des opérandes, ce qui se remarque uniquement si le test lit lui-même `ctx.Checks()`.
 
-**Sortie et intégration.** Un échec s'annonce par `[FAILED]`, le mot que la cible
-`make test` recherche déjà : un test noyau en échec fait donc échouer la
-construction, sans aucune modification du Makefile.
+**Sortie et intégration.** Un échec s'annonce par `[FAILED]`, le mot que la cible `make test` recherche déjà : un test noyau en échec fait donc échouer la construction, sans aucune modification du Makefile.
+ construction, sans aucune modification du Makefile.
 
 ```
 Tests -- phase Core (10) :
@@ -476,24 +454,14 @@ Tests -- phase Core (10) :
 ```
 
 `make TESTS=0` retire les tests de l'image : le corps de chaque test reste
-compilé — donc vérifié par le compilateur — mais n'est ni enregistré ni exécuté,
-et la section `ktests` est vide.
+compilé — donc vérifié par le compilateur — mais n'est ni enregistré ni exécuté, et la section `ktests` est vide.
 
 ### Pourquoi des en-têtes standard maison
 
-La libstdc++ installée sur la machine de développement est compilée *pour cette
-machine* : ses en-têtes ne sont pas utilisables en cross-compilation. Le projet
-compile donc avec `-nostdinc++` et fournit ses propres remplaçants sous
-`kernel/include/std/` : `<cstdint>`, `<cstddef>`, `<cstdarg>`, `<type_traits>`,
-`<utility>`, `<new>`, `<concepts>` et `<bit>`. Ils réexportent dans `std::` ce
-que le compilateur fournit déjà en *freestanding*, et s'appuient sur ses builtins
-pour ce que le langage seul ne permet pas d'exprimer.
+La libstdc++ installée sur la machine de développement est compilée *pour cette machine* : ses en-têtes ne sont pas utilisables en cross-compilation. Le projet compile donc avec `-nostdinc++` et fournit ses propres remplaçants sous `kernel/include/std/` : `<cstdint>`, `<cstddef>`, `<cstdarg>`, `<type_traits>`, `<utility>`, `<new>`, `<concepts>` et `<bit>`. Ils réexportent dans `std::` ce que le compilateur fournit déjà en *freestanding*, et s'appuient sur ses builtins pour ce que le langage seul ne permet pas d'exprimer.
 
 Ce répertoire est le seul, avec `kernel/include/`, à figurer dans les chemins
-d'inclusion : tout en-tête du noyau s'inclut par son chemin complet
-(`memory/pma/buddy.hpp`), ce qui évite qu'un fichier homonyme d'une autre
-architecture — trois `arch/<arch>/paging.hpp`, par exemple — ne soit résolu au
-hasard de l'ordre des `-I`.
+d'inclusion : tout en-tête du noyau s'inclut par son chemin complet (`memory/pma/buddy.hpp`), ce qui évite qu'un fichier homonyme d'une autre architecture — trois `arch/<arch>/paging.hpp`, par exemple — ne soit résolu au hasard de l'ordre des `-I`.
 
 ---
 
@@ -513,19 +481,13 @@ make TESTS=0             # construit sans les tests noyau embarqués
 make clean / re / help
 ```
 
-L'architecture par défaut est celle de l'hôte quand elle est supportée : c'est
-la seule qui puisse bénéficier de l'accélération matérielle (`-enable-kvm`), et
-celle qu'on relance le plus souvent. Préciser `ARCH=` en ligne de commande
-exprime une intention : seule cette architecture est alors construite.
+L'architecture par défaut est celle de l'hôte quand elle est supportée : c'est la seule qui puisse bénéficier de l'accélération matérielle (`-enable-kvm`), et celle qu'on relance le plus souvent. Préciser `ARCH=` en ligne de commande exprime une intention : seule cette architecture est alors construite.
 
 ### Ajouter une architecture
 
 Les architectures sont **découvertes automatiquement** : est une architecture
 tout répertoire de `kernel/src/arch/` pourvu d'un `arch.mk`. En déposer un
-nouveau suffit à l'ajouter partout — construction, exécution, tests, aide — sans
-toucher au Makefile. Ce fichier décrit la chaîne de compilation, le script
-d'édition de liens, le média d'amorçage et l'invocation de QEMU ; le reste du
-Makefile ne connaît que la structure du projet.
+nouveau suffit à l'ajouter partout — construction, exécution, tests, aide — sans toucher au Makefile. Ce fichier décrit la chaîne de compilation, le script d'édition de liens, le média d'amorçage et l'invocation de QEMU ; le reste du Makefile ne connaît que la structure du projet.
 
 ### Chaîne de compilation
 
@@ -536,15 +498,10 @@ Makefile ne connaît que la structure du projet.
 | riscv64 | `riscv64-*-g++` sinon `clang++ --target=riscv64-unknown-elf` | le compilateur (`.S`) | `ld` croisé sinon `ld.lld` | ELF `-kernel`, relayé par OpenSBI |
 
 Aucun GCC croisé n'est indispensable : Clang cible toutes les architectures
-nativement, et chaque `arch.mk` bascule automatiquement sur lui si le GCC croisé
-correspondant est absent. La conversion en image brute demande alors
+nativement, et chaque `arch.mk` bascule automatiquement sur lui si le GCC croisé correspondant est absent. La conversion en image brute demande alors
 `llvm-objcopy`, l'`objcopy` de binutils ne sachant lire que les objets de l'hôte.
 
-Le jeu d'instructions RISC-V retenu est `rv64imac_zicsr_zifencei`. `zicsr` doit
-être demandé explicitement : depuis la version 2.2 de la spécification, l'accès
-aux CSR ne fait plus partie du jeu de base, et sans lui la moindre instruction
-`csrr` est refusée à l'assemblage. Le flottant est volontairement exclu, le
-noyau ne sauvegardant pas l'état FPU lors d'un changement de contexte.
+Le jeu d'instructions RISC-V retenu est `rv64imac_zicsr_zifencei`. `zicsr` doit être demandé explicitement : depuis la version 2.2 de la spécification, l'accès aux CSR ne fait plus partie du jeu de base, et sans lui la moindre instruction `csrr` est refusée à l'assemblage. Le flottant est volontairement exclu, le noyau ne sauvegardant pas l'état FPU lors d'un changement de contexte.
 
 ### Pourquoi un média de démarrage différent par architecture
 
@@ -554,29 +511,16 @@ noyau ne sauvegardant pas l'état FPU lors d'un changement de contexte.
 | aarch64 | binaire brut | voir ci-dessous |
 | riscv64 | ELF | OpenSBI lit l'ELF et transmet le Device Tree dans tous les cas |
 
-Une ISO n'est amorçable que si un couple firmware + chargeur sait la lire. Sur
-la machine `virt` de QEMU, en AArch64 comme en RISC-V, cela suppose une chaîne
-UEFI complète et les modules GRUB `arm64-efi` / `riscv64-efi` — que ces
-architectures n'ont de toute façon aucune raison d'exiger, QEMU sachant charger
-directement une image en mémoire. Chaque architecture utilise donc le média que
-sa plateforme attend réellement.
+Une ISO n'est amorçable que si un couple firmware + chargeur sait la lire. Sur la machine `virt` de QEMU, en AArch64 comme en RISC-V, cela suppose une chaîne UEFI complète et les modules GRUB `arm64-efi` / `riscv64-efi` — que ces architectures n'ont de toute façon aucune raison d'exiger, QEMU sachant charger directement une image en mémoire. Chaque architecture utilise donc le média que sa plateforme attend réellement.
 
 ### Pourquoi une image brute sur AArch64
 
-Devant un fichier ELF, QEMU choisit un démarrage « bare metal » : il ne charge
-aucun Device Tree et laisse `x0` à zéro. C'est l'en-tête d'image Linux AArch64
-placée en tête de `boot/boot.S` — l'équivalent ARM de l'en-tête Multiboot2 — qui
-lui fait charger l'image à l'adresse voulue et transmettre le DTB.
+Devant un fichier ELF, QEMU choisit un démarrage « bare metal » : il ne charge aucun Device Tree et laisse `x0` à zéro. C'est l'en-tête d'image Linux AArch64 placée en tête de `boot/boot.S` — l'équivalent ARM de l'en-tête Multiboot2 — qui lui fait charger l'image à l'adresse voulue et transmettre le DTB.
 
 ### Ce que vérifie `make test`
 
 Le test démarre le noyau sans interface, journalise le port série et contrôle
-deux choses : que le marqueur de fin de `kmain()` apparaît, et qu'aucune étape
-d'initialisation n'a rapporté `[FAILED]`. Un seul démarrage couvre ainsi le
-chargeur, la console, les tables de descripteurs, le contrôleur d'interruptions,
-la MMU et la minuterie. En cas d'échec, la fin du journal est affichée et le
-code de retour est non nul, ce qui rend la cible utilisable en intégration
-continue.
+deux choses : que le marqueur de fin de `kmain()` apparaît, et qu'aucune étape d'initialisation n'a rapporté `[FAILED]`. Un seul démarrage couvre ainsi le chargeur, la console, les tables de descripteurs, le contrôleur d'interruptions, la MMU et la minuterie. En cas d'échec, la fin du journal est affichée et le code de retour est non nul, ce qui rend la cible utilisable en intégration continue.
 
 ```
 $ make test-all
