@@ -157,7 +157,16 @@ Construction d'un gestionnaire mémoire modulaire, cross-architecture et SMP-saf
   vérifié une fois pour toutes.
 - [x] **7. Tests** — 8 tests en phase `Vmm`, dont la lecture des tables réelles
   bâties par l'assembleur d'amorçage ; 74 au total.
-- [ ] `AddressSpace`, `VirtualMemoryArea`, `TlbManager`, gestion des fautes de page.
+- [x] **8. Zones de mémoire virtuelle** (`memory/vmm/vma.hpp`) —
+  `VirtualMemoryArea`, `MemoryBacking`, table triée à recherche dichotomique ;
+  le conteneur est un paramètre de type, remplaçable par un arbre d'intervalles.
+- [x] **9. Espaces d'adressage** (`memory/vmm/address_space.hpp`) — zones
+  anonymes, à support physique et de garde ; placement automatique ; protection ;
+  destruction rendant tables et trames possédées, jamais les autres.
+- [x] **10. Gestion du TLB** (`memory/vmm/tlb.hpp`) — invalidation locale, par
+  plage, par contexte ; point d'extension pour le *shootdown* inter-cœurs.
+- [x] **11. Tests** — 12 tests de plus en phase `Vmm` ; 86 au total.
+- [ ] Décodage générique des fautes de page depuis `HAL::Interrupt::Frame`.
 - [ ] Bascule de `kmain` sur le VMM et suppression de `HAL::MMU`.
 - [ ] Sv48 sur RISC-V, LA57 sur x86_64.
 #### Jalon 4 — Tas du noyau
@@ -551,6 +560,40 @@ les tables *actives*, bâties par l'assembleur d'amorçage et non par le backend
 Lire correctement un format qu'on n'a pas écrit soi-même prouve que le décodage
 est juste, et pas seulement symétrique de l'encodage — une erreur miroir
 passerait inaperçue à travers un simple aller-retour.
+
+### Les espaces d'adressage (`memory/vmm/`)
+
+**Ce qu'ils ajoutent au backend.** Le backend sait poser une traduction ; il ne
+sait pas ce que *représente* une plage, ni où en trouver une de libre, ni qui
+possède les trames qu'elle utilise. L'espace d'adressage tient ce registre — les
+VMA — et offre une interface où l'appelant ne fournit plus d'adresse physique.
+
+**Une VMA n'est pas une traduction.** Elle décrit une plage *logique* : ses
+bornes, ses droits, et d'où vient son contenu. Les tables, elles, ne décrivent
+que ce qui est mappé à l'instant présent. Cette différence porte tout le reste :
+c'est parce qu'une zone existe sans que ses pages soient mappées qu'on pourra
+réserver sans consommer, et parce qu'elle sait d'où vient son contenu qu'une
+faute de page pourra le fabriquer.
+
+**Qui possède quoi** — la question la plus facile à se tromper :
+
+| | Démappées | Libérées |
+| --- | --- | --- |
+| Tables de traduction | — | oui, à la destruction |
+| Zone anonyme | oui | oui : les trames viennent du gestionnaire |
+| Zone à support physique | oui | **non** : MMIO, framebuffer, tampon fourni |
+| Zone de garde | rien à démapper | rien à libérer |
+
+Rendre les trames d'une zone à support physique remettrait en circulation des
+adresses qui ne viennent pas du gestionnaire — un framebuffer, par exemple. Ne
+pas rendre celles d'une zone anonyme les perdrait. Chaque test d'espace
+d'adressage vérifie donc le compte de trames libres avant et après : c'est ainsi
+qu'une fuite ou une double libération se manifeste, et rien d'autre ne les
+révélerait.
+
+**Pages de garde.** Une zone marquée `Guard` réserve la plage sans rien y
+mapper : toute référence faute. Placée sous une pile, elle transforme un
+débordement silencieux — qui corromprait la structure voisine — en faute franche.
 
 ### Le framework de tests (`test/framework.hpp`)
 
