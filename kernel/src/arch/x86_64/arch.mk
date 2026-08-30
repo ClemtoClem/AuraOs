@@ -40,4 +40,11 @@ ARCH_LINKER  := $(KERNEL_ARCH_DIR)/linker.ld
 # Sur x86_64 le noyau est demarre depuis une image ISO amorcable par GRUB2.
 ARCH_BOOT_MEDIA := iso
 ARCH_QEMU       := qemu-system-x86_64
-ARCH_QEMU_OPTS  := -m 128
+
+# Options communes a `make run` et `make test` : machine et memoire.
+ARCH_QEMU_MACHINE := -m 128
+# Options propres a la session interactive.
+ARCH_QEMU_DISPLAY := -display sdl
+# Options propres au demarrage automatise : sans -no-reboot, une triple faute
+# relancerait la machine en boucle au lieu de faire echouer le test.
+ARCH_QEMU_TEST    := -no-reboot

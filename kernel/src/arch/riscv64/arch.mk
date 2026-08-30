@@ -57,4 +57,12 @@ ARCH_LINKER  := $(KERNEL_ARCH_DIR)/linker.ld
 # transmet le Device Tree, ce qu'il fait dans tous les cas.
 ARCH_BOOT_MEDIA := elf
 ARCH_QEMU       := qemu-system-riscv64
-ARCH_QEMU_OPTS  := -machine virt -cpu rv64 -m 128 -nographic -bios default
+
+# Options communes a `make run` et `make test`. -bios default charge OpenSBI,
+# qui saute ensuite sur notre image.
+ARCH_QEMU_MACHINE := -machine virt -cpu rv64 -m 128 -bios default
+ARCH_QEMU_DISPLAY := -nographic
+# OpenSBI affiche sa propre banniere avant de nous passer la main : le demarrage
+# automatise a besoin de plus de temps que sur les autres architectures.
+ARCH_QEMU_TEST    :=
+ARCH_TEST_TIMEOUT := 30

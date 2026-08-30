@@ -367,22 +367,34 @@ et `<cstdarg>`, qui se contentent de réexporter dans `std::` le `<stdint.h>`
 ## 6. Compilation et exécution
 
 ```bash
-make                    # x86_64 par défaut : produit build/iso/AuraOS-x86_64.iso
-make run                # démarre l'ISO sous QEMU
+make                     # construit TOUTES les architectures présentes
+make ARCH=riscv64        # n'en construit qu'une   (ou : make build-riscv64)
 
-make ARCH=aarch64       # produit build/bin/kernel-aarch64.img
-make ARCH=aarch64 run   # démarre l'image sous QEMU (machine « virt »)
+make run ARCH=aarch64    # démarre QEMU sur l'image choisie (ou : make run-aarch64)
 
-make ARCH=riscv64       # produit build/bin/kernel-riscv64.bin
-make ARCH=riscv64 run   # démarre sous QEMU, via le firmware OpenSBI
+make test-all            # démarre chaque architecture sans interface et vérifie
+make test ARCH=x86_64    # qu'elle atteint bien la couche OS
 
-make kernel             # édition de liens partielle du noyau seul
+make archs               # inventaire : média, compilateur, image produite
 make clean / re / help
 ```
 
+L'architecture par défaut est celle de l'hôte quand elle est supportée : c'est
+la seule qui puisse bénéficier de l'accélération matérielle (`-enable-kvm`), et
+celle qu'on relance le plus souvent.
+
+### Ajouter une architecture
+
+Les architectures sont **découvertes automatiquement** : est une architecture
+tout répertoire de `kernel/src/arch/` pourvu d'un `arch.mk`. En déposer un
+nouveau suffit à l'ajouter partout — construction, exécution, tests, aide — sans
+toucher au Makefile. Ce fichier décrit la chaîne de compilation, le script
+d'édition de liens, le média d'amorçage et l'invocation de QEMU ; le reste du
+Makefile ne connaît que la structure du projet.
+
 ### Chaîne de compilation
 
-| Architecture | Compilateur | Assembleur | Éditeur de liens | Démarrage |
+| Architecture | Compilateur | Assembleur | Éditeur de liens | Média d'amorçage |
 | --- | --- | --- | --- | --- |
 | x86_64 | `g++` natif | `nasm` | `ld` | ISO GRUB2 (Multiboot2) |
 | aarch64 | `aarch64-*-g++` sinon `clang++ --target=aarch64-none-elf` | le compilateur (`.S`) | `ld` croisé sinon `ld.lld` | image brute `-kernel` |
@@ -407,9 +419,35 @@ noyau ne sauvegardant pas l'état FPU lors d'un changement de contexte.
 | aarch64 | binaire brut | voir ci-dessous |
 | riscv64 | ELF | OpenSBI lit l'ELF et transmet le Device Tree dans tous les cas |
 
+Une ISO n'est amorçable que si un couple firmware + chargeur sait la lire. Sur
+la machine `virt` de QEMU, en AArch64 comme en RISC-V, cela suppose une chaîne
+UEFI complète et les modules GRUB `arm64-efi` / `riscv64-efi` — que ces
+architectures n'ont de toute façon aucune raison d'exiger, QEMU sachant charger
+directement une image en mémoire. Chaque architecture utilise donc le média que
+sa plateforme attend réellement.
+
 ### Pourquoi une image brute sur AArch64
 
 Devant un fichier ELF, QEMU choisit un démarrage « bare metal » : il ne charge
 aucun Device Tree et laisse `x0` à zéro. C'est l'en-tête d'image Linux AArch64
 placée en tête de `boot/boot.S` — l'équivalent ARM de l'en-tête Multiboot2 — qui
 lui fait charger l'image à l'adresse voulue et transmettre le DTB.
+
+### Ce que vérifie `make test`
+
+Le test démarre le noyau sans interface, journalise le port série et contrôle
+deux choses : que le marqueur de fin de `kmain()` apparaît, et qu'aucune étape
+d'initialisation n'a rapporté `[FAILED]`. Un seul démarrage couvre ainsi le
+chargeur, la console, les tables de descripteurs, le contrôleur d'interruptions,
+la MMU et la minuterie. En cas d'échec, la fin du journal est affichée et le
+code de retour est non nul, ce qui rend la cible utilisable en intégration
+continue.
+
+```
+$ make test-all
+[TEST]   aarch64  demarrage sous QEMU (20s max)... OK
+[TEST]   riscv64  demarrage sous QEMU (30s max)... OK
+[TEST]   x86_64   demarrage sous QEMU (20s max)... OK
+
+== Les 3 architectures demarrent correctement ==
+```

@@ -47,4 +47,9 @@ ARCH_LINKER  := $(KERNEL_ARCH_DIR)/linker.ld
 # alors aucun Device Tree.
 ARCH_BOOT_MEDIA := raw
 ARCH_QEMU       := qemu-system-aarch64
-ARCH_QEMU_OPTS  := -machine virt -cpu cortex-a72 -m 128 -nographic
+
+# Options communes a `make run` et `make test`.
+ARCH_QEMU_MACHINE := -machine virt -cpu cortex-a72 -m 128
+# La machine `virt` n'a pas de sortie graphique : la console est le port serie.
+ARCH_QEMU_DISPLAY := -nographic
+ARCH_QEMU_TEST    :=

@@ -3,13 +3,18 @@
 #
 # Tout ce qui depend de l'architecture est isole dans
 # kernel/src/arch/<ARCH>/arch.mk : compilateur, assembleur, drapeaux, script
-# d'edition de liens et facon de demarrer la machine. Ce fichier-ci ne connait
-# que la structure du projet.
+# d'edition de liens, media d'amorcage et invocation de QEMU. Ce fichier-ci ne
+# connait que la structure du projet.
 #
-#   make            construit l'image amorcable pour ARCH (x86_64 par defaut)
-#   make ARCH=aarch64
-#   make run        lance QEMU sur l'image produite
-#   make clean / re / help
+# Les architectures sont decouvertes automatiquement : deposer un nouveau
+# repertoire kernel/src/arch/<nom>/ contenant un arch.mk suffit a l'ajouter
+# partout (construction, execution, tests, aide).
+#
+#   make                construit toutes les architectures presentes
+#   make ARCH=aarch64   construit une seule architecture
+#   make run ARCH=...   demarre QEMU sur l'image choisie (ou : make run-aarch64)
+#   make test           demarre chaque architecture sans interface et verifie
+#                       que le noyau atteint bien la couche OS
 # ============================================================================
 
 OSDIR     := os
@@ -18,14 +23,28 @@ BUILDDIR  := build
 BINDIR    := $(BUILDDIR)/bin
 ISODIR    := $(BUILDDIR)/iso
 ISOTMP    := $(BUILDDIR)/isotmp
+LOGDIR    := $(BUILDDIR)/log
 GRUBCFG   := grub.cfg
 
-ARCH ?= x86_64
+# ----------------------------------------------------------------------------
+# Decouverte des architectures
+# ----------------------------------------------------------------------------
+# Est une architecture tout repertoire de kernel/src/arch/ pourvu d'un arch.mk.
+ARCHS := $(sort $(notdir $(patsubst %/arch.mk,%,$(wildcard $(KERNELDIR)/src/arch/*/arch.mk))))
+
+ifeq ($(ARCHS),)
+  $(error Aucune architecture trouvee dans $(KERNELDIR)/src/arch/)
+endif
+
+# Architecture construite par les cibles qui n'en visent qu'une seule. Par
+# defaut celle de l'hote quand elle est supportee : c'est la seule qui puisse
+# beneficier de l'acceleration materielle, et celle qu'on teste le plus souvent.
+HOST_ARCH := $(shell uname -m)
+ARCH ?= $(if $(filter $(HOST_ARCH),$(ARCHS)),$(HOST_ARCH),$(firstword $(ARCHS)))
 KERNEL_ARCH_DIR := $(KERNELDIR)/src/arch/$(ARCH)
 
-# Verification de l'architecture
-ifeq ($(wildcard $(KERNEL_ARCH_DIR)/arch.mk),)
-  $(error ARCH='$(ARCH)' inconnue : $(KERNEL_ARCH_DIR)/arch.mk introuvable)
+ifeq ($(filter $(ARCH),$(ARCHS)),)
+  $(error ARCH='$(ARCH)' inconnue. Architectures disponibles : $(ARCHS))
 endif
 include $(KERNEL_ARCH_DIR)/arch.mk
 
@@ -37,6 +56,25 @@ KERNEL_BIN := $(BINDIR)/kernel-$(ARCH).bin
 KERNEL_IMG := $(BINDIR)/kernel-$(ARCH).img
 ISO        := $(ISODIR)/AuraOS-$(ARCH).iso
 LINKER     := $(ARCH_LINKER)
+
+# ----------------------------------------------------------------------------
+# Media d'amorcage
+# ----------------------------------------------------------------------------
+# Chaque architecture recoit la main d'une facon qui lui est propre :
+#   iso : image ISO amorcable, chargee par GRUB2 (x86_64 / Multiboot2)
+#   raw : binaire brut depose tel quel en RAM par QEMU (aarch64)
+#   elf : ELF confie au firmware, qui le relaie (riscv64 / OpenSBI)
+# BOOT_ARTIFACT designe le fichier a produire, QEMU_BOOT la facon de le lancer.
+ifeq ($(ARCH_BOOT_MEDIA),iso)
+  BOOT_ARTIFACT := $(ISO)
+  QEMU_BOOT     := -cdrom $(ISO)
+else ifeq ($(ARCH_BOOT_MEDIA),raw)
+  BOOT_ARTIFACT := $(KERNEL_IMG)
+  QEMU_BOOT     := -kernel $(KERNEL_IMG)
+else
+  BOOT_ARTIFACT := $(KERNEL_BIN)
+  QEMU_BOOT     := -kernel $(KERNEL_BIN)
+endif
 
 # ----------------------------------------------------------------------------
 # Drapeaux de compilation
@@ -56,7 +94,6 @@ CXX_BASE_FLAGS := -std=c++20 -ffreestanding -nostdlib -nostdinc++ \
 KERNEL_PUBLIC_INCLUDE_DIRS := $(shell find $(KERNELDIR)/include -type d 2>/dev/null)
 KERNEL_PUBLIC_INCLUDES     := $(addprefix -I,$(KERNEL_PUBLIC_INCLUDE_DIRS))
 
-# Chemins d'inclusion
 KERNEL_CORE_CXXFLAGS := $(CXX_BASE_FLAGS) $(ARCH_CXXFLAGS) $(KERNEL_PUBLIC_INCLUDES)
 KERNEL_ARCH_CXXFLAGS := $(KERNEL_CORE_CXXFLAGS) -I$(KERNEL_ARCH_DIR)/include
 OS_CXXFLAGS          := $(CXX_BASE_FLAGS) $(ARCH_CXXFLAGS) -I$(OSDIR)/include \
@@ -70,11 +107,11 @@ ASFLAGS := $(ARCH_ASFLAGS)
 # Seuls les fichiers de l'architecture selectionnee sont compiles : les autres
 # arch/ ne sont jamais vus par le compilateur.
 KERNEL_ASM_SRCS := $(shell find $(KERNEL_ARCH_DIR) -name '*.$(ARCH_ASM_EXT)' 2>/dev/null)
-KERNEL_CXX_SRCS := $(KERNELDIR)/src/main.cpp \
-                   $(shell find $(KERNELDIR)/src/core $(KERNEL_ARCH_DIR) -name '*.cpp' 2>/dev/null)
+KERNEL_CXX_SRCS := $(shell find $(KERNELDIR)/src/core $(KERNELDIR)/src/lib $(KERNEL_ARCH_DIR) \
+                                -name '*.cpp' 2>/dev/null) \
+                   $(wildcard $(KERNELDIR)/src/main.cpp)
 OS_CXX_SRCS     := $(shell find $(OSDIR) -name '*.cpp' 2>/dev/null)
 
-# Objets
 KERNEL_ASM_OBJS := $(patsubst $(KERNELDIR)/%.$(ARCH_ASM_EXT),$(BINDIR)/$(ARCH)/kernel/%.o,$(KERNEL_ASM_SRCS))
 KERNEL_CXX_OBJS := $(patsubst $(KERNELDIR)/%.cpp,$(BINDIR)/$(ARCH)/kernel/%.o,$(KERNEL_CXX_SRCS))
 OS_CXX_OBJS     := $(patsubst $(OSDIR)/%.cpp,$(BINDIR)/$(ARCH)/os/%.o,$(OS_CXX_SRCS))
@@ -84,29 +121,56 @@ DEPS := $(KERNEL_CXX_OBJS:.o=.d) $(OS_CXX_OBJS:.o=.d)
 # ----------------------------------------------------------------------------
 # Configuration QEMU
 # ----------------------------------------------------------------------------
-QEMU      := $(ARCH_QEMU)
-QEMU_OPTS ?= $(ARCH_QEMU_OPTS)
+QEMU := $(ARCH_QEMU)
 
+# QEMU_OPTS reste surchargeable en ligne de commande pour une session ponctuelle.
+QEMU_OPTS ?= $(ARCH_QEMU_MACHINE) $(ARCH_QEMU_DISPLAY)
+
+# L'acceleration materielle n'a de sens que si la machine emulee est celle de
+# l'hote : elle est donc reservee au x86_64 sur un hote x86_64.
 KVM_AVAILABLE := $(shell [ -r /dev/kvm ] && [ -w /dev/kvm ] && echo yes || echo no)
-ifeq ($(ARCH)-$(KVM_AVAILABLE),x86_64-yes)
+ifeq ($(ARCH)-$(HOST_ARCH)-$(KVM_AVAILABLE),x86_64-x86_64-yes)
   QEMU_CPU_OPTS ?= -enable-kvm -cpu host
 else
   QEMU_CPU_OPTS ?=
 endif
 
-.PHONY: all kernel image run clean re help
+# --- Demarrage automatise ---
+# Le test consiste a demarrer le noyau sans interface et a verifier qu'il
+# atteint la derniere etape de kmain : cela couvre d'un coup le chargeur, la
+# console, la GDT/les vecteurs, le controleur d'interruptions, la MMU et la
+# minuterie.
+TEST_MARKER   := Noyau initialise
+FAILURE_MARK  := FAILED
+TEST_TIMEOUT  ?= $(or $(ARCH_TEST_TIMEOUT),20)
+TEST_LOG       = $(LOGDIR)/$(ARCH)-serial.log
 
-# Trois façons de démarrer selon l'architecture :
-#   iso : image amorçable GRUB2 (x86_64)
-#   raw : binaire brut chargé tel quel par QEMU (aarch64)
-#   elf : ELF confié au firmware, qui le relaie (riscv64/OpenSBI)
-ifeq ($(ARCH_BOOT_MEDIA),iso)
-all: $(ISO)
-else ifeq ($(ARCH_BOOT_MEDIA),raw)
-all: $(KERNEL_IMG)
-else
-all: $(KERNEL_BIN)
-endif
+.PHONY: all world kernel image run test test-all clean re help archs \
+        $(addprefix run-,$(ARCHS)) $(addprefix test-,$(ARCHS)) \
+        $(addprefix build-,$(ARCHS))
+
+# La cible par defaut construit *toutes* les architectures presentes.
+.DEFAULT_GOAL := world
+
+# ----------------------------------------------------------------------------
+# Construction multi-architecture
+# ----------------------------------------------------------------------------
+# Chaque architecture est construite dans un sous-make : les variables issues
+# d'arch.mk sont fixees a l'inclusion et ne peuvent pas changer en cours de route.
+world:
+	@for arch in $(ARCHS); do \
+	    echo ""; \
+	    echo "===== $$arch ====="; \
+	    $(MAKE) --no-print-directory ARCH=$$arch all || exit 1; \
+	 done
+	@echo ""
+	@echo "== Toutes les architectures sont construites =="
+	@$(MAKE) --no-print-directory archs
+
+$(addprefix build-,$(ARCHS)):
+	@$(MAKE) --no-print-directory ARCH=$(patsubst build-%,%,$@) all
+
+all: $(BOOT_ARTIFACT)
 
 # ----------------------------------------------------------------------------
 # Assemblage
@@ -155,7 +219,7 @@ $(KERNEL_BIN): $(KERNEL_PART) $(OS_CXX_OBJS) $(LINKER)
 	@echo "[LD]     $@"
 	@$(LD) $(ARCH_LDFLAGS) -T $(LINKER) -o $@ $(KERNEL_PART) $(OS_CXX_OBJS)
 
-image: $(KERNEL_BIN)
+image: $(BOOT_ARTIFACT)
 
 # ----------------------------------------------------------------------------
 # Image brute (architectures sans chargeur : QEMU la depose telle quelle en RAM)
@@ -165,7 +229,7 @@ $(KERNEL_IMG): $(KERNEL_BIN)
 	@$(ARCH_OBJCOPY) -O binary $< $@
 
 # ----------------------------------------------------------------------------
-# Image ISO (x86_64 uniquement : AArch64 est demarre directement par QEMU)
+# Image ISO amorcable (architectures dotees d'un chargeur GRUB2)
 # ----------------------------------------------------------------------------
 $(ISO): $(KERNEL_BIN) $(GRUBCFG)
 	@echo "[ISO]    $@"
@@ -174,38 +238,105 @@ $(ISO): $(KERNEL_BIN) $(GRUBCFG)
 	@cp $(GRUBCFG) $(ISOTMP)/boot/grub/grub.cfg
 	@grub-mkrescue -o $@ $(ISOTMP) >/dev/null 2>&1
 	@rm -rf $(ISOTMP)
-	@echo "== ISO generee : $@ =="
 
 # ----------------------------------------------------------------------------
-# Execution
+# Execution interactive
 # ----------------------------------------------------------------------------
-ifeq ($(ARCH_BOOT_MEDIA),iso)
-run: $(ISO)
+run: $(BOOT_ARTIFACT)
+	@echo "== Demarrage de $(ARCH) sous $(QEMU) =="
 	env -u GTK_PATH -u GTK_IM_MODULE_FILE \
-	    $(QEMU) -cdrom $(ISO) $(QEMU_CPU_OPTS) $(QEMU_OPTS)
-else ifeq ($(ARCH_BOOT_MEDIA),raw)
-run: $(KERNEL_IMG)
-	$(QEMU) -kernel $(KERNEL_IMG) $(QEMU_CPU_OPTS) $(QEMU_OPTS)
-else
-run: $(KERNEL_BIN)
-	$(QEMU) -kernel $(KERNEL_BIN) $(QEMU_CPU_OPTS) $(QEMU_OPTS)
-endif
+	    $(QEMU) $(QEMU_BOOT) $(QEMU_CPU_OPTS) $(QEMU_OPTS)
+
+# Raccourcis : make run-aarch64, make run-riscv64, ...
+$(addprefix run-,$(ARCHS)):
+	@$(MAKE) --no-print-directory ARCH=$(patsubst run-%,%,$@) run
+
+# ----------------------------------------------------------------------------
+# Demarrage automatise
+# ----------------------------------------------------------------------------
+test: $(BOOT_ARTIFACT)
+	@mkdir -p $(LOGDIR)
+	@rm -f $(TEST_LOG)
+	@printf '[TEST]   %-8s demarrage sous QEMU (%ss max)... ' '$(ARCH)' '$(TEST_TIMEOUT)'
+	@timeout $(TEST_TIMEOUT) $(QEMU) $(QEMU_BOOT) $(ARCH_QEMU_MACHINE) \
+	    $(ARCH_QEMU_TEST) -display none -serial file:$(TEST_LOG) \
+	    >/dev/null 2>&1 || true
+	@if ! grep -aq '$(TEST_MARKER)' $(TEST_LOG) 2>/dev/null; then \
+	    echo "ECHEC"; \
+	    echo "  Le noyau n'a pas atteint la couche OS. Fin du journal :"; \
+	    sed -e 's/\x1b\[[0-9;]*m//g' $(TEST_LOG) 2>/dev/null | tail -20 | sed 's/^/  | /'; \
+	    echo "  Journal complet : $(TEST_LOG)"; \
+	    exit 1; \
+	 elif grep -aq '$(FAILURE_MARK)' $(TEST_LOG) 2>/dev/null; then \
+	    echo "ECHEC"; \
+	    echo "  Une etape d'initialisation a echoue :"; \
+	    sed -e 's/\x1b\[[0-9;]*m//g' $(TEST_LOG) | grep -a '$(FAILURE_MARK)' | sed 's/^/  | /'; \
+	    exit 1; \
+	 else \
+	    echo "OK"; \
+	 fi
+
+# Raccourcis : make test-aarch64, make test-riscv64, ...
+$(addprefix test-,$(ARCHS)):
+	@$(MAKE) --no-print-directory ARCH=$(patsubst test-%,%,$@) test
+
+# Chaque architecture est testee, meme si l'une d'elles echoue : le bilan final
+# est plus utile qu'un arret au premier probleme.
+test-all:
+	@failed=""; \
+	 for arch in $(ARCHS); do \
+	    $(MAKE) --no-print-directory ARCH=$$arch test || failed="$$failed $$arch"; \
+	 done; \
+	 echo ""; \
+	 if [ -n "$$failed" ]; then \
+	    echo "== Echec sur :$$failed =="; \
+	    exit 1; \
+	 fi; \
+	 echo "== Les $(words $(ARCHS)) architectures demarrent correctement =="
+
+# ----------------------------------------------------------------------------
+# Utilitaires
+# ----------------------------------------------------------------------------
+# Inventaire de ce qui est construit et de la chaine utilisee, architecture par
+# architecture. Sert aussi de diagnostic quand un compilateur croise manque.
+archs:
+	@printf '%-10s %-12s %-34s %s\n' ARCH MEDIA COMPILATEUR IMAGE
+	@for arch in $(ARCHS); do \
+	    $(MAKE) --no-print-directory ARCH=$$arch arch-line; \
+	 done
+
+arch-line:
+	@printf '%-10s %-12s %-34s %s\n' '$(ARCH)' '$(ARCH_BOOT_MEDIA)' \
+	    '$(if $(ARCH_CXX),$(ARCH_CXX),(introuvable))' \
+	    '$(if $(wildcard $(BOOT_ARTIFACT)),$(BOOT_ARTIFACT),- non construit -)'
 
 clean:
 	rm -rf $(BUILDDIR)
 	@echo "== Repertoires generes supprimes =="
 
-re: clean all
+re: clean world
 
 help:
-	@echo "Cibles :"
-	@echo "  all     Construit l'image amorcable (ARCH=$(ARCH))"
-	@echo "  kernel  Lie partiellement le noyau seul"
-	@echo "  run     Demarre QEMU sur l'image produite"
-	@echo "  clean   Supprime $(BUILDDIR)/"
-	@echo "  re      clean puis all"
+	@echo "Construction :"
+	@echo "  make                 Toutes les architectures presentes"
+	@echo "  make ARCH=<arch>     Une seule architecture"
+	@echo "  make build-<arch>    Idem, en raccourci"
+	@echo "  make kernel          Edition de liens partielle du noyau seul"
 	@echo ""
-	@echo "Architectures disponibles :"
-	@ls -1 $(KERNELDIR)/src/arch | sed 's/^/  ARCH=/'
+	@echo "Execution :"
+	@echo "  make run ARCH=<arch> Demarre QEMU sur l'image choisie"
+	@echo "  make run-<arch>      Idem, en raccourci"
+	@echo ""
+	@echo "Tests :"
+	@echo "  make test ARCH=<arch> Demarre sans interface et verifie l'amorcage"
+	@echo "  make test-<arch>      Idem, en raccourci"
+	@echo "  make test-all         Teste toutes les architectures"
+	@echo ""
+	@echo "Divers :"
+	@echo "  make archs           Inventaire des architectures et des images"
+	@echo "  make clean / re      Nettoyage / reconstruction complete"
+	@echo ""
+	@echo "Architectures disponibles : $(ARCHS)"
+	@echo "Architecture par defaut   : $(ARCH)"
 
 -include $(DEPS)
