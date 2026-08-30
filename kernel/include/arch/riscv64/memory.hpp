@@ -35,6 +35,13 @@ namespace riscv64 {
 
         static constexpr std::uint64_t DMA32_LIMIT = 4ull * 1024 * 1024 * 1024;
 
+
+        /// Decalage entre une adresse physique et l'adresse virtuelle par
+        /// laquelle le noyau y accede. Nul tant que le noyau s'execute en
+        /// identity mapping ; le jour ou il sera relogé en adressage haut, seule
+        /// cette constante changera.
+        static constexpr std::uint64_t DIRECT_MAP_BASE = 0;
+
         static constexpr const char* NAME = "riscv64";
     };
 

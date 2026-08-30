@@ -140,11 +140,26 @@ Construction d'un gestionnaire mémoire modulaire, cross-architecture et SMP-saf
 - [ ] Allocateur par nœud NUMA.
 #### Jalon 3 — Backends d'architecture et mémoire virtuelle
 
-- [ ] Concept `HardwarePaging` (C++20, sans `virtual`).
-- [ ] Backends `arch/{x86_64,aarch64,riscv64}/paging.hpp`, absorbant les trois
-  `mmu.cpp` actuels ; `HAL::MMU` disparaît.
-- [ ] `AddressSpace`, `PageTable`, `VirtualMemoryArea`, `TlbManager`, page faults.
-
+- [x] **1. Contrat `HardwarePaging`** (`memory/vmm/hardware_paging.hpp`) —
+  Concept C++20, sans `virtual` : le choix d'architecture est connu à la
+  compilation et ne mérite aucune indirection sur le chemin le plus chaud.
+- [x] **2. Parcours générique** (`memory/vmm/page_table_walker.hpp`) — descente,
+  création des tables intermédiaires, choix de la plus grande page utilisable,
+  mappage, démappage, protection, traduction. Toute la logique, une seule fois.
+- [x] **3. Backend x86_64** (`arch/x86_64/paging.hpp`) — PML4 sur quatre
+  niveaux, bit NX actif bas, PS pour les blocs, CR3.
+- [x] **4. Backend AArch64** (`arch/aarch64/paging.hpp`) — champ AP, UXN/PXN
+  indépendants, index MAIR, TTBR0_EL1, TLBI.
+- [x] **5. Backend RISC-V** (`arch/riscv64/paging.hpp`) — Sv39 sur trois
+  niveaux, R/W/X indépendants, PPN décalé de dix bits, `satp`, `sfence.vma`.
+- [x] **6. Sélection unique** (`arch/current_paging.hpp`) — le seul fichier,
+  avec `arch/current.hpp`, où une architecture est nommée ; le contrat y est
+  vérifié une fois pour toutes.
+- [x] **7. Tests** — 8 tests en phase `Vmm`, dont la lecture des tables réelles
+  bâties par l'assembleur d'amorçage ; 74 au total.
+- [ ] `AddressSpace`, `VirtualMemoryArea`, `TlbManager`, gestion des fautes de page.
+- [ ] Bascule de `kmain` sur le VMM et suppression de `HAL::MMU`.
+- [ ] Sv48 sur RISC-V, LA57 sur x86_64.
 #### Jalon 4 — Tas du noyau
 
 - [ ] Classes de tailles, allocateur slab, SLUB, `KernelHeap` composé par policies.
@@ -495,6 +510,47 @@ grande plage libre de la carte, ne recycle rien, puis se retire en rendant son
 reliquat. La part qu'il a consommée rejoint les obstacles *avant* tout versement :
 un allocateur binaire ayant déjà fusionné ses blocs, il serait impossible de l'en
 retrancher après coup.
+
+### Les backends de pagination (`arch/<arch>/paging.hpp`)
+
+**Ce que les trois architectures partagent.** Beaucoup plus qu'il n'y paraît :
+toutes découpent l'adresse virtuelle en tranches de neuf bits indexant des
+tables de 512 entrées, toutes autorisent une entrée à désigner soit la table du
+niveau inférieur, soit directement un bloc de mémoire.
+
+Ce qui diffère tient entièrement dans **l'encodage d'une entrée**. La logique de
+parcours vit donc une seule fois, dans `PageTableWalker`, et chaque backend ne
+fournit qu'un descripteur de format d'une centaine de lignes.
+
+| | x86_64 | AArch64 | RISC-V Sv39 |
+| --- | --- | --- | --- |
+| Niveaux | 4 | 4 | 3 |
+| Table ou bloc | bit PS (7) | bit 1, **de sens inversé au dernier niveau** | R/W/X tous nuls = table |
+| Lecture | implicite, non désactivable | champ AP | bit R |
+| Non-exécution | NX (63), **actif bas** | UXN et PXN, indépendants | bit X |
+| Type de mémoire | PCD / PWT | index vers MAIR_EL1 | **aucun encodage** |
+| Adresse | bits 12-51 | bits 12-47 | PPN aux bits 10-53 |
+| Racine | CR3 | TTBR0_EL1 | `satp` |
+| Invalidation | `invlpg` | `tlbi vaae1is` | `sfence.vma` |
+
+Trois de ces différences méritent d'être signalées, car elles interdisent toute
+généralisation hâtive :
+
+- **Sur AArch64, le bit 1 change de sens selon le niveau.** À 1 il désigne une
+  table aux niveaux 0 à 2, et une page au niveau 3 ; une entrée de dernier niveau
+  qui l'aurait à zéro est simplement invalide.
+- **Sur RISC-V, aucun bit ne distingue table et feuille.** C'est l'absence de
+  permission qui le fait. Une page de garde — sans aucun droit — n'est donc pas
+  représentable : elle doit rester absente.
+- **Sur RISC-V, le type de mémoire n'est pas dans l'entrée.** Il découle du plan
+  d'adressage physique de la plateforme. `MemoryType::Device` n'y a pas
+  d'équivalent, et une relecture d'attributs ne peut pas le restituer.
+
+**Vérification par lecture croisée.** Le test `paging.tables_reelles` interroge
+les tables *actives*, bâties par l'assembleur d'amorçage et non par le backend.
+Lire correctement un format qu'on n'a pas écrit soi-même prouve que le décodage
+est juste, et pas seulement symétrique de l'encodage — une erreur miroir
+passerait inaperçue à travers un simple aller-retour.
 
 ### Le framework de tests (`test/framework.hpp`)
 

@@ -36,6 +36,22 @@
 
 namespace kernel::memory {
 
+    // --- Alignement d'entiers ---
+    //
+    // Les types d'adresse offrent AlignUp et AlignDown en methodes ; ces deux
+    // fonctions servent aux *longueurs*, qui ne sont pas des adresses.
+    // `alignment` doit etre une puissance de deux.
+
+    [[nodiscard]] constexpr std::uint64_t AlignDown(std::uint64_t value,
+                                                    std::uint64_t alignment) {
+        return value & ~(alignment - 1);
+    }
+
+    [[nodiscard]] constexpr std::uint64_t AlignUp(std::uint64_t value,
+                                                  std::uint64_t alignment) {
+        return AlignDown(value + alignment - 1, alignment);
+    }
+
     /**
      * @brief Operations communes a toutes les familles d'adresses (CRTP).
      *

@@ -188,6 +188,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
 
     // --- 6 bis. Tests exigeant les interruptions actives ---
     kernel::test::Runner::RunPhase(kernel::test::Phase::Sync);
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Vmm);
 
     kernel::Console::PrintLine("");
     PrintMemoryMap();

@@ -1,0 +1,262 @@
+#pragma once
+
+/**
+ * @brief Backend de pagination x86_64 : PML4 -> PDPT -> PD -> PT.
+ *
+ * Ne contient que ce qui touche a l'encodage des entrees et aux registres du
+ * processeur ; toute la logique de parcours vit dans PageTableWalker.
+ *
+ * ## Particularites du format
+ *
+ * - La lecture est *implicite* : une page presente est toujours lisible, et
+ *   aucun bit ne permet de l'interdire. C'est la raison pour laquelle
+ *   MemoryPermissions ne propose pas l'ecriture seule.
+ * - Le bit NX est actif *bas* : il faut le poser pour *interdire* l'execution,
+ *   l'inverse de l'intuition et de ce que font les deux autres architectures.
+ * - Le bit qui distingue un bloc d'une table (PS, bit 7) n'existe qu'aux niveaux
+ *   intermediaires : au dernier, toute entree valide est une page.
+ */
+
+#include <cstdint>
+
+#include "arch/x86_64/arch_registers.hpp"
+#include "memory/core/memory_attributes.hpp"
+#include "memory/vmm/page_table.hpp"
+#include "memory/vmm/page_table_walker.hpp"
+
+namespace x86_64 {
+
+    /// Encodage d'une entree de table x86_64, identique aux quatre niveaux.
+    struct PagingFormat {
+        using Entry = std::uint64_t;
+
+        static constexpr unsigned LEVELS = 4;
+
+        static constexpr Entry PRESENT       = 1ull << 0;
+        static constexpr Entry WRITABLE      = 1ull << 1;
+        static constexpr Entry USER          = 1ull << 2;
+        static constexpr Entry WRITE_THROUGH = 1ull << 3;
+        static constexpr Entry CACHE_DISABLE = 1ull << 4;
+        static constexpr Entry ACCESSED      = 1ull << 5;
+        static constexpr Entry DIRTY         = 1ull << 6;
+        /// Page Size : l'entree designe un bloc et non une table.
+        static constexpr Entry HUGE          = 1ull << 7;
+        static constexpr Entry GLOBAL        = 1ull << 8;
+        static constexpr Entry NO_EXECUTE    = 1ull << 63;
+
+        /// Bits 12..51 : l'adresse physique portee par l'entree.
+        static constexpr Entry ADDRESS_MASK = 0x000F'FFFF'FFFF'F000ull;
+
+        static constexpr Entry EmptyEntry() { return 0; }
+
+        static constexpr bool IsValid(Entry entry) { return (entry & PRESENT) != 0; }
+
+        static constexpr bool IsLeaf(Entry entry, unsigned level) {
+            // Au dernier niveau il n'y a plus de table possible : toute entree
+            // valide est une page, et le bit HUGE y a un autre sens (PAT).
+            return (level + 1 == LEVELS) || (entry & HUGE) != 0;
+        }
+
+        /// Les blocs existent aux niveaux 2 (2 Mio) et 1 (1 Gio), pas a la racine.
+        static constexpr bool SupportsLeafAt(unsigned level) {
+            return level == 1 || level == 2;
+        }
+
+        static constexpr kernel::memory::PhysicalAddress AddressOf(Entry entry, unsigned) {
+            return kernel::memory::PhysicalAddress{entry & ADDRESS_MASK};
+        }
+
+        static constexpr Entry MakeTable(kernel::memory::PhysicalAddress physical) {
+            // Une table intermediaire reste permissive : les restrictions se
+            // posent sur la feuille, et le processeur intersecte les deux.
+            return (physical.Value() & ADDRESS_MASK) | PRESENT | WRITABLE | USER;
+        }
+
+        static constexpr bool Accepts(kernel::memory::MemoryAttributes attributes) {
+            // Toute combinaison exprimable par MemoryPermissions l'est ici.
+            (void)attributes;
+            return true;
+        }
+
+        static Entry MakeLeaf(kernel::memory::PhysicalAddress physical,
+                              kernel::memory::MemoryAttributes attributes,
+                              unsigned level) {
+            using namespace kernel::memory;
+
+            Entry entry = (physical.Value() & ADDRESS_MASK) | PRESENT;
+
+            // Accessed et Dirty sont poses d'emblee : le processeur les
+            // ecrirait de toute facon au premier acces, et lui epargner cette
+            // ecriture evite une invalidation de ligne de cache partagee.
+            entry |= ACCESSED | DIRTY;
+
+            if (IsWritable(attributes.permissions)) {
+                entry |= WRITABLE;
+            }
+            if (!IsExecutable(attributes.permissions)) {
+                // Actif bas, et seulement si EFER.NXE a ete arme par boot.asm.
+                entry |= NO_EXECUTE;
+            }
+            if (attributes.privilege == Privilege::User) {
+                entry |= USER;
+            }
+            if (attributes.global) {
+                entry |= GLOBAL;
+            }
+
+            switch (attributes.type) {
+            case MemoryType::Device:
+            case MemoryType::Uncached:
+                entry |= CACHE_DISABLE;
+                break;
+            case MemoryType::WriteThrough:
+                entry |= WRITE_THROUGH;
+                break;
+            case MemoryType::WriteCombining:
+                // Sans reprogrammation du PAT, le plus proche disponible est le
+                // write-through : il regroupe moins bien mais ne se comporte
+                // jamais de facon incorrecte.
+                entry |= WRITE_THROUGH;
+                break;
+            case MemoryType::Normal:
+            case MemoryType::WriteBack:
+                break;
+            }
+
+            if (level + 1 != LEVELS) {
+                entry |= HUGE;
+            }
+            return entry;
+        }
+
+        static kernel::memory::MemoryAttributes AttributesOf(Entry entry, unsigned) {
+            using namespace kernel::memory;
+
+            MemoryAttributes attributes{};
+
+            const bool writable   = (entry & WRITABLE) != 0;
+            const bool executable = (entry & NO_EXECUTE) == 0;
+
+            if (writable && executable) {
+                attributes.permissions = MemoryPermissions::ReadWriteExecute;
+            } else if (writable) {
+                attributes.permissions = MemoryPermissions::ReadWrite;
+            } else if (executable) {
+                attributes.permissions = MemoryPermissions::ReadExecute;
+            } else {
+                attributes.permissions = MemoryPermissions::Read;
+            }
+
+            attributes.privilege = ((entry & USER) != 0) ? Privilege::User
+                                                         : Privilege::Kernel;
+            attributes.global = (entry & GLOBAL) != 0;
+
+            if ((entry & CACHE_DISABLE) != 0) {
+                attributes.type = MemoryType::Device;
+            } else if ((entry & WRITE_THROUGH) != 0) {
+                attributes.type = MemoryType::WriteThrough;
+            } else {
+                attributes.type = MemoryType::Normal;
+            }
+
+            return attributes;
+        }
+
+        static void InvalidatePage(kernel::memory::VirtualAddress address) {
+            asm volatile("invlpg (%0)" : : "r"(address.Value()) : "memory");
+        }
+
+        static void Barrier() {
+            // Les ecritures de tables sont des ecritures memoire ordinaires ; le
+            // processeur les voit dans l'ordre, mais le compilateur doit etre
+            // empeche de les deplacer au-dela de l'invalidation.
+            asm volatile("" : : : "memory");
+        }
+    };
+
+    /**
+     * @brief Backend x86_64 satisfaisant le concept HardwarePaging.
+     */
+    struct Paging {
+        using Walker = kernel::memory::PageTableWalker<PagingFormat>;
+
+        static constexpr unsigned LEVELS = PagingFormat::LEVELS;
+
+        static bool Supports(kernel::memory::PageSize size) {
+            return Walker::LevelFor(size).Match(
+                [](unsigned level) {
+                    return PagingFormat::SupportsLeafAt(level) || level + 1 == LEVELS;
+                },
+                [] { return false; });
+        }
+
+        static kernel::memory::MemoryResult<kernel::memory::PageTableRoot> CreateRoot(
+            kernel::memory::PhysicalMemoryManager& frames) {
+            return Walker::CreateRoot(frames);
+        }
+
+        static void DestroyRoot(kernel::memory::PageTableRoot root,
+                                kernel::memory::PhysicalMemoryManager& frames) {
+            Walker::DestroyRoot(root, frames);
+        }
+
+        static kernel::memory::PageTableRoot CurrentRoot() {
+            return kernel::memory::PageTableRoot{
+                kernel::memory::PhysicalAddress{ReadCr3() & PagingFormat::ADDRESS_MASK}, 0};
+        }
+
+        static void Activate(kernel::memory::PageTableRoot root) {
+            // Ecrire CR3 vide integralement le TLB des entrees non globales :
+            // aucune invalidation supplementaire n'est necessaire.
+            WriteCr3(root.physical.Value());
+        }
+
+        static kernel::memory::MemoryStatus Map(
+            kernel::memory::PageTableRoot root, kernel::memory::VirtualAddress virtual_address,
+            kernel::memory::PhysicalAddress physical_address, std::uint64_t length,
+            kernel::memory::MemoryAttributes attributes,
+            kernel::memory::PhysicalMemoryManager& frames) {
+            return Walker::Map(root, virtual_address, physical_address, length,
+                               attributes, frames);
+        }
+
+        static kernel::memory::MemoryStatus Unmap(
+            kernel::memory::PageTableRoot root,
+            kernel::memory::VirtualAddress virtual_address, std::uint64_t length) {
+            return Walker::Unmap(root, virtual_address, length);
+        }
+
+        static kernel::memory::MemoryStatus Protect(
+            kernel::memory::PageTableRoot root,
+            kernel::memory::VirtualAddress virtual_address, std::uint64_t length,
+            kernel::memory::MemoryAttributes attributes) {
+            return Walker::Protect(root, virtual_address, length, attributes);
+        }
+
+        static kernel::lib::Option<kernel::memory::PhysicalAddress> Translate(
+            kernel::memory::PageTableRoot root,
+            kernel::memory::VirtualAddress virtual_address) {
+            return Walker::Translate(root, virtual_address);
+        }
+
+        static kernel::lib::Option<kernel::memory::MemoryAttributes> Query(
+            kernel::memory::PageTableRoot root,
+            kernel::memory::VirtualAddress virtual_address) {
+            return Walker::Query(root, virtual_address);
+        }
+
+        static void InvalidatePage(kernel::memory::VirtualAddress address) {
+            PagingFormat::InvalidatePage(address);
+        }
+
+        static void InvalidateAll() {
+            // Recharger CR3 avec sa propre valeur purge tout ce qui n'est pas
+            // global. Les entrees globales survivraient : les chasser demande de
+            // basculer CR4.PGE, ce que ne fait aucun chemin courant.
+            WriteCr3(ReadCr3());
+        }
+
+        static void Barrier() { PagingFormat::Barrier(); }
+    };
+
+} // namespace x86_64

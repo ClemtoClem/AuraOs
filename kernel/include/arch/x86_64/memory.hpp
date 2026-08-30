@@ -37,6 +37,13 @@ namespace x86_64 {
         /// n'ont que 32 bits d'adresse de bus.
         static constexpr std::uint64_t DMA32_LIMIT = 4ull * 1024 * 1024 * 1024;
 
+
+        /// Decalage entre une adresse physique et l'adresse virtuelle par
+        /// laquelle le noyau y accede. Nul tant que le noyau s'execute en
+        /// identity mapping ; le jour ou il sera relogé en adressage haut, seule
+        /// cette constante changera.
+        static constexpr std::uint64_t DIRECT_MAP_BASE = 0;
+
         /// Nom lisible, pour les messages de diagnostic.
         static constexpr const char* NAME = "x86_64";
     };

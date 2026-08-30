@@ -1,0 +1,234 @@
+#pragma once
+
+/**
+ * @brief Backend de pagination RISC-V 64 : Sv39, trois niveaux.
+ *
+ * ## Particularites du format
+ *
+ * - C'est le seul des trois formats ou l'*absence* de permission distingue une
+ *   table d'une feuille : une entree dont R, W et X sont tous nuls designe la
+ *   table du niveau inferieur. Il n'existe donc pas de bit dedie.
+ * - Les trois permissions sont independantes, mais l'encodage R=0, W=1 est
+ *   reserve par la specification et faute sur le materiel — d'ou l'absence
+ *   d'ecriture seule dans MemoryPermissions.
+ * - L'adresse n'est pas a sa place naturelle : le numero de page occupe les bits
+ *   10 a 53, et non 12 a 55. Un masque d'adresse ne suffit pas, il faut decaler.
+ * - Aucun attribut de cache dans l'entree : le type de memoire est fixe par le
+ *   plan d'adressage physique de la plateforme. FLAG_DEVICE n'a donc pas
+ *   d'equivalent ici, et c'est une difference de fond avec les deux autres.
+ * - Trois niveaux et non quatre : l'espace virtuel n'a que 39 bits.
+ */
+
+#include <cstdint>
+
+#include "arch/riscv64/arch_registers.hpp"
+#include "memory/core/memory_attributes.hpp"
+#include "memory/vmm/page_table.hpp"
+#include "memory/vmm/page_table_walker.hpp"
+
+namespace riscv64 {
+
+    struct PagingFormat {
+        using Entry = std::uint64_t;
+
+        /// Sv39. Sv48 en ajouterait un quatrieme, sans rien changer d'autre.
+        static constexpr unsigned LEVELS = 3;
+
+        static constexpr Entry VALID    = 1ull << 0;
+        static constexpr Entry READ     = 1ull << 1;
+        static constexpr Entry WRITE    = 1ull << 2;
+        static constexpr Entry EXECUTE  = 1ull << 3;
+        static constexpr Entry USER     = 1ull << 4;
+        static constexpr Entry GLOBAL   = 1ull << 5;
+        static constexpr Entry ACCESSED = 1ull << 6;
+        static constexpr Entry DIRTY    = 1ull << 7;
+
+        static constexpr Entry PERMISSIONS = READ | WRITE | EXECUTE;
+        static constexpr unsigned PPN_SHIFT = 10;
+
+        static constexpr Entry EmptyEntry() { return 0; }
+
+        static constexpr bool IsValid(Entry entry) { return (entry & VALID) != 0; }
+
+        /// Une entree sans aucune permission designe une table, pas une page.
+        static constexpr bool IsLeaf(Entry entry, unsigned) {
+            return (entry & PERMISSIONS) != 0;
+        }
+
+        /// Megapages de 2 Mio au niveau 1, gigapages de 1 Gio au niveau 0.
+        static constexpr bool SupportsLeafAt(unsigned level) {
+            return level == 0 || level == 1;
+        }
+
+        static constexpr kernel::memory::PhysicalAddress AddressOf(Entry entry, unsigned) {
+            return kernel::memory::PhysicalAddress{
+                ((entry >> PPN_SHIFT) & ((1ull << 44) - 1)) << 12};
+        }
+
+        static constexpr Entry Encode(kernel::memory::PhysicalAddress physical) {
+            return (physical.Value() >> 12) << PPN_SHIFT;
+        }
+
+        static constexpr Entry MakeTable(kernel::memory::PhysicalAddress physical) {
+            // Valide, sans aucune permission : c'est exactement ce qui la
+            // distingue d'une feuille.
+            return Encode(physical) | VALID;
+        }
+
+        static constexpr bool Accepts(kernel::memory::MemoryAttributes attributes) {
+            // Une feuille sans aucune permission serait relue comme une table :
+            // une page de garde ne peut donc pas etre mappee, elle doit
+            // simplement rester absente.
+            return attributes.permissions != kernel::memory::MemoryPermissions::None;
+        }
+
+        static Entry MakeLeaf(kernel::memory::PhysicalAddress physical,
+                              kernel::memory::MemoryAttributes attributes,
+                              unsigned) {
+            using namespace kernel::memory;
+
+            // A et D poses d'emblee : certaines implementations levent une faute
+            // au lieu de les mettre a jour elles-memes, et ce noyau ne saurait
+            // pas encore la traiter.
+            Entry entry = Encode(physical) | VALID | ACCESSED | DIRTY;
+
+            // Toute feuille doit porter au moins une permission, sans quoi elle
+            // serait relue comme une table. Accepts() l'a deja garanti.
+            if (IsReadable(attributes.permissions)) {
+                entry |= READ;
+            }
+            if (IsWritable(attributes.permissions)) {
+                entry |= WRITE;
+            }
+            if (IsExecutable(attributes.permissions)) {
+                entry |= EXECUTE;
+            }
+
+            if (attributes.privilege == Privilege::User) {
+                entry |= USER;
+            }
+            if (attributes.global) {
+                entry |= GLOBAL;
+            }
+
+            // Le type de memoire n'a pas d'encodage : il decoule du plan
+            // d'adressage physique. Rien a poser ici.
+            return entry;
+        }
+
+        static kernel::memory::MemoryAttributes AttributesOf(Entry entry, unsigned) {
+            using namespace kernel::memory;
+
+            MemoryAttributes attributes{};
+
+            const bool writable   = (entry & WRITE) != 0;
+            const bool executable = (entry & EXECUTE) != 0;
+
+            if (writable && executable) {
+                attributes.permissions = MemoryPermissions::ReadWriteExecute;
+            } else if (writable) {
+                attributes.permissions = MemoryPermissions::ReadWrite;
+            } else if (executable) {
+                attributes.permissions = MemoryPermissions::ReadExecute;
+            } else {
+                attributes.permissions = MemoryPermissions::Read;
+            }
+
+            attributes.privilege = ((entry & USER) != 0) ? Privilege::User
+                                                         : Privilege::Kernel;
+            attributes.global = (entry & GLOBAL) != 0;
+
+            // Faute d'encodage, le type ne peut pas etre relu depuis l'entree.
+            attributes.type = MemoryType::Normal;
+            return attributes;
+        }
+
+        static void InvalidatePage(kernel::memory::VirtualAddress address) {
+            asm volatile("sfence.vma %0, zero" : : "r"(address.Value()) : "memory");
+        }
+
+        static void Barrier() {
+            asm volatile("fence w, w" : : : "memory");
+        }
+    };
+
+    struct Paging {
+        using Walker = kernel::memory::PageTableWalker<PagingFormat>;
+
+        static constexpr unsigned LEVELS = PagingFormat::LEVELS;
+
+        static bool Supports(kernel::memory::PageSize size) {
+            return Walker::LevelFor(size).Match(
+                [](unsigned level) {
+                    return PagingFormat::SupportsLeafAt(level) || level + 1 == LEVELS;
+                },
+                [] { return false; });
+        }
+
+        static kernel::memory::MemoryResult<kernel::memory::PageTableRoot> CreateRoot(
+            kernel::memory::PhysicalMemoryManager& frames) {
+            return Walker::CreateRoot(frames);
+        }
+
+        static void DestroyRoot(kernel::memory::PageTableRoot root,
+                                kernel::memory::PhysicalMemoryManager& frames) {
+            Walker::DestroyRoot(root, frames);
+        }
+
+        static kernel::memory::PageTableRoot CurrentRoot() {
+            const std::uint64_t satp = RISCV_READ_CSR("satp");
+            return kernel::memory::PageTableRoot{
+                kernel::memory::PhysicalAddress{(satp & SATP_PPN_MASK) << 12}, 0};
+        }
+
+        static void Activate(kernel::memory::PageTableRoot root) {
+            RISCV_WRITE_CSR("satp", MakeSatp(SATP_MODE_SV39, root.physical.Value()));
+            InvalidateAll();
+        }
+
+        static kernel::memory::MemoryStatus Map(
+            kernel::memory::PageTableRoot root, kernel::memory::VirtualAddress virtual_address,
+            kernel::memory::PhysicalAddress physical_address, std::uint64_t length,
+            kernel::memory::MemoryAttributes attributes,
+            kernel::memory::PhysicalMemoryManager& frames) {
+            return Walker::Map(root, virtual_address, physical_address, length,
+                               attributes, frames);
+        }
+
+        static kernel::memory::MemoryStatus Unmap(
+            kernel::memory::PageTableRoot root,
+            kernel::memory::VirtualAddress virtual_address, std::uint64_t length) {
+            return Walker::Unmap(root, virtual_address, length);
+        }
+
+        static kernel::memory::MemoryStatus Protect(
+            kernel::memory::PageTableRoot root,
+            kernel::memory::VirtualAddress virtual_address, std::uint64_t length,
+            kernel::memory::MemoryAttributes attributes) {
+            return Walker::Protect(root, virtual_address, length, attributes);
+        }
+
+        static kernel::lib::Option<kernel::memory::PhysicalAddress> Translate(
+            kernel::memory::PageTableRoot root,
+            kernel::memory::VirtualAddress virtual_address) {
+            return Walker::Translate(root, virtual_address);
+        }
+
+        static kernel::lib::Option<kernel::memory::MemoryAttributes> Query(
+            kernel::memory::PageTableRoot root,
+            kernel::memory::VirtualAddress virtual_address) {
+            return Walker::Query(root, virtual_address);
+        }
+
+        static void InvalidatePage(kernel::memory::VirtualAddress address) {
+            PagingFormat::InvalidatePage(address);
+        }
+
+        static void InvalidateAll() {
+            asm volatile("sfence.vma zero, zero" : : : "memory");
+        }
+
+        static void Barrier() { PagingFormat::Barrier(); }
+    };
+
+} // namespace riscv64
