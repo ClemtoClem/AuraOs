@@ -17,6 +17,7 @@
 #include "kernel/panic.hpp"
 #include "memory/pma/bootstrap.hpp"
 #include "memory/pma/zone.hpp"
+#include "memory/heap/kernel_heap.hpp"
 #include "memory/vmm/kernel_space.hpp"
 #include "test/framework.hpp"
 
@@ -171,6 +172,16 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
 
     kernel::Console::Status(kernel::memory::InstallPageFaultHandler(),
                             "Gestionnaire de fautes de page");
+
+    // --- 4 bis. Tas du noyau ---
+    // A partir d'ici, malloc, free, new et delete fonctionnent reellement.
+    const bool heap_ok =
+        kernel::memory::InitialiseHeap(kernel::memory::PhysicalMemory()).IsOk();
+    kernel::Console::Status(heap_ok, "Tas du noyau");
+    if (!heap_ok) {
+        kernel::Panic("Le tas du noyau n'a pas pu etre mis en service.");
+    }
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Heap);
 
     // --- 5. Source de temps ---
     const bool timer_ok = HAL::Timer::Init(TIMER_FREQUENCY_HZ);

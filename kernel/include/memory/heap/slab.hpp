@@ -68,13 +68,13 @@ namespace kernel::memory {
 
         /// Cache d'origine, verifie a la liberation.
         void* owner;
-
-        /// Premier octet utile de la page.
-        std::uint16_t first_offset;
-        std::uint16_t reserved[3];
     };
 
-    static_assert(sizeof(SlabHeader) == 40, "L'en-tete se paie sur l'espace utile");
+    // L'en-tete est retranche de l'espace utile de chaque page : quarante octets
+    // coutent cinq objets de huit sur une page de quatre kilooctets. La borne
+    // n'a rien d'arbitraire — elle empeche qu'un champ ajoute a la legere ne se
+    // paie sur toutes les pages du tas.
+    static_assert(sizeof(SlabHeader) <= 48, "L'en-tete se paie sur l'espace utile");
 
     /**
      * @brief Cache d'objets d'une taille donnee.
@@ -287,15 +287,14 @@ namespace kernel::memory {
 
             auto* slab = static_cast<SlabHeader*>(page.Unwrap());
 
-            slab->magic        = SlabHeader::MAGIC;
-            slab->object_size  = static_cast<std::uint16_t>(m_object_size);
-            slab->total        = m_capacity;
-            slab->free_count   = m_capacity;
-            slab->free_head    = 0;
-            slab->next         = nullptr;
-            slab->previous     = nullptr;
-            slab->owner        = this;
-            slab->first_offset = static_cast<std::uint16_t>(m_first);
+            slab->magic       = SlabHeader::MAGIC;
+            slab->object_size = static_cast<std::uint16_t>(m_object_size);
+            slab->total       = m_capacity;
+            slab->free_count  = m_capacity;
+            slab->free_head   = 0;
+            slab->next        = nullptr;
+            slab->previous    = nullptr;
+            slab->owner       = this;
 
             // Chainer tous les objets d'emblee : le cout est paye une fois par
             // page, et l'allocation devient un simple depilage.

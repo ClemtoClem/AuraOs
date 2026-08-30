@@ -86,13 +86,37 @@ endif
 # ----------------------------------------------------------------------------
 # -ffreestanding : pas de bibliotheque standard, pas d'hypothese sur main().
 # -fno-exceptions / -fno-rtti : le C++ bare-metal ne dispose d'aucun runtime.
+# -fcheck-new : sans exceptions, operator new signale l'echec en renvoyant
+#               nullptr. Ce drapeau fait verifier ce retour par le compilateur
+#               avant qu'il n'appelle le constructeur, ce qui evite d'ecrire a
+#               l'adresse zero quand la memoire manque.
 # -nostdinc++ : la libstdc++ de l'hote est compilee pour l'hote ; le projet
 #               fournit ses propres <cstdint>, <cstddef> et <cstdarg> dans
 #               kernel/include/std/.
+# -Wnull-dereference : Demande au compilateur de détecter les déréférencements
+#               de pointeurs nuls via l'analyse de flux (particulièrement utile
+#               puisqu'en bare-metal, la page 0 n'est pas toujours protégée).
+# -Wcast-align : Avertit si un cast de pointeur augmente les exigences
+#               d'alignement (ex: passer d'un char* à un int*). Très critique si
+#               le binaire tournes sur ARM ou RISC-V, où les accès désalignés
+#               causent des exceptions matérielles.
+# -Wold-style-cast : Interdit les casts à la mode C (ex: (uint32_t*)ptr).
+#               En C++, forcer l'usage de reinterpret_cast ou static_cast rend les
+#               manipulations mémoire dangereuses beaucoup plus visibles et traçables.
+# -Wvla (Variable Length Arrays) : Avertit si le programme déclares un tableau dont
+#               la taille est définie à l'exécution (ex: int buffer[size];).
+#               En développement kernel, cela peut provoquer des Stack Overflows
+#               silencieux.
 CXX_BASE_FLAGS := -std=c++$(ARCH_CXX_VERSION) -ffreestanding -nostdlib -nostdinc++ \
                   -fno-stack-protector -fno-pic -fno-pie \
                   -fno-exceptions -fno-rtti -fno-threadsafe-statics \
-                  -Wall -Wextra -O2 \
+                  -fcheck-new \
+                  -Wall -Wextra -Wpedantic \
+                  -Wshadow -Wcast-align -Wnull-dereference \
+                  -Wconversion -Wsign-conversion \
+                  -Wold-style-cast -Wvla \
+                  -Wlogical-op -Wdouble-promotion -Wformat=2 \
+                  -O2 \
                   -DBAREMETAL -D$(ARCH_DEFINE) -DARCH_NAME=\"$(ARCH)\" \
                   -DKERNEL_TESTS=$(TESTS) \
                   -MMD -MP

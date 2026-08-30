@@ -27,7 +27,11 @@ else
   # AArch64 ; celui de LLVM accepte toutes les architectures.
   ARCH_OBJCOPY  := $(shell command -v llvm-objcopy || command -v llvm-objcopy-18 \
                         || echo /usr/lib/llvm-18/bin/llvm-objcopy)
-  ARCH_CXXFLAGS := -mgeneral-regs-only -mstrict-align
+  # -Wno-new-returns-null : sans exceptions, operator new ne peut signaler
+  # l'echec qu'en renvoyant nullptr. C'est deliberé, et -fcheck-new fait deja
+  # verifier ce retour par le compilateur avant tout appel de constructeur.
+  # GCC se contente de -fcheck-new ; clang emet en plus ce diagnostic.
+  ARCH_CXXFLAGS := -mgeneral-regs-only -mstrict-align -Wno-new-returns-null
 endif
 
 # --- Assembleur ---

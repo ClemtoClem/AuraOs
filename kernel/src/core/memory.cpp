@@ -1,5 +1,7 @@
 #include "kernel/memory.hpp"
 
+#include "memory/heap/kernel_heap.hpp"
+
 extern "C" {
 
 void* memset(void* destination, int value, std::size_t count) {
@@ -106,40 +108,29 @@ int memcmp(const void* left, const void* right, std::size_t count) {
 }
 
 // ====================================================================
-// ALLOCATEUR DE DEMARRAGE
+// ALLOCATION DYNAMIQUE
 // ====================================================================
-// En attendant un vrai tas (liste de blocs libres au-dessus du gestionnaire de
-// memoire physique), on se contente d'un allocateur « bump » : il avance un
-// curseur dans une reserve statique et ne recycle rien. C'est suffisant pour
-// les quelques allocations faites pendant l'amorcage, et cela evite que
-// `operator new` ne renvoie silencieusement nullptr.
+//
+// Ces fonctions ne font que rediriger vers le tas du noyau. Elles restent ici,
+// dans le coeur, parce que le compilateur les reclame par ces noms precis — et
+// parce que rien ne garantit qu'elles ne soient appelees avant que le tas
+// n'existe : le repli explicite vaut mieux qu'une faute silencieuse.
 
 void* malloc(std::size_t size) {
-    // Reserve taillee pour l'amorcage uniquement (voir commentaire ci-dessus).
-    constexpr std::size_t HEAP_SIZE = 256 * 1024;
-    constexpr std::size_t ALIGNMENT = 16;
-
-    alignas(ALIGNMENT) static std::uint8_t heap[HEAP_SIZE];
-    static std::size_t used = 0;
-
-    if (size == 0) {
-        size = 1;
-    }
-    size = (size + ALIGNMENT - 1) & ~(ALIGNMENT - 1);
-
-    if (size > HEAP_SIZE - used) {
+    if (!kernel::memory::IsHeapReady()) {
+        // Avant la mise en service du tas — donc avant meme le gestionnaire de
+        // memoire physique — il n'y a rien a distribuer. Renvoyer nullptr est la
+        // seule reponse honnete ; l'appelant doit le verifier.
         return nullptr;
     }
-
-    void* block = &heap[used];
-    used += size;
-    return block;
+    return kernel::memory::Heap().Allocate(size);
 }
 
 void free(void* pointer) {
-    // L'allocateur « bump » ne sait pas rendre la memoire : la liberation est
-    // volontairement sans effet tant que le tas definitif n'existe pas.
-    (void)pointer;
+    if (pointer == nullptr || !kernel::memory::IsHeapReady()) {
+        return;
+    }
+    kernel::memory::Heap().Deallocate(pointer);
 }
 
 } /* extern "C" */
@@ -150,12 +141,24 @@ void free(void* pointer) {
 
 void* operator new(std::size_t size) {
     // Une allocation de taille nulle doit tout de meme renvoyer une adresse
-    // unique : la norme interdit de renvoyer deux fois le meme pointeur.
+    // unique : la norme interdit de renvoyer deux fois la meme.
     return malloc(size == 0 ? 1 : size);
 }
 
 void* operator new[](std::size_t size) {
     return malloc(size == 0 ? 1 : size);
+}
+
+void* operator new(std::size_t size, std::align_val_t alignment) {
+    if (!kernel::memory::IsHeapReady()) {
+        return nullptr;
+    }
+    return kernel::memory::Heap().Allocate(size == 0 ? 1 : size,
+                                           static_cast<std::size_t>(alignment));
+}
+
+void* operator new[](std::size_t size, std::align_val_t alignment) {
+    return operator new(size, alignment);
 }
 
 void operator delete(void* pointer) noexcept {
@@ -167,13 +170,30 @@ void operator delete[](void* pointer) noexcept {
 }
 
 void operator delete(void* pointer, std::size_t size) noexcept {
-    // La taille permettrait a un allocateur segrege de choisir la bonne liste ;
-    // le « bump » n'en a aucun usage.
+    // Le tas retrouve lui-meme la taille par les metadonnees de la trame : la
+    // valeur transmise ici serait une seconde source de verite, donc une
+    // occasion de divergence.
     (void)size;
     free(pointer);
 }
 
 void operator delete[](void* pointer, std::size_t size) noexcept {
     (void)size;
+    free(pointer);
+}
+
+void operator delete(void* pointer, std::align_val_t) noexcept {
+    free(pointer);
+}
+
+void operator delete[](void* pointer, std::align_val_t) noexcept {
+    free(pointer);
+}
+
+void operator delete(void* pointer, std::size_t, std::align_val_t) noexcept {
+    free(pointer);
+}
+
+void operator delete[](void* pointer, std::size_t, std::align_val_t) noexcept {
     free(pointer);
 }

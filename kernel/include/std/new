@@ -12,6 +12,15 @@
 
 #include <cstddef>
 
+namespace std {
+
+/// Type fort de l'alignement, employe par les surcharges alignees de new et
+/// delete. Le compilateur le fabrique lui-meme des qu'un type sur-aligne est
+/// alloue dynamiquement.
+enum class align_val_t : size_t {};
+
+} /* namespace std */
+
 [[nodiscard]] inline void* operator new(std::size_t, void* pointer) noexcept {
     return pointer;
 }

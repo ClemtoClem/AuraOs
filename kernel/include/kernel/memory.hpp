@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <new>   // std::align_val_t, et le placement new
 
 extern "C" {
 
@@ -35,6 +36,11 @@ void free(void* ptr);
 void* operator new(std::size_t size);
 void* operator new[](std::size_t size);
 
+// Surcharges alignees, employees par le compilateur des qu'un type demande plus
+// que l'alignement fondamental.
+void* operator new(std::size_t size, std::align_val_t alignment);
+void* operator new[](std::size_t size, std::align_val_t alignment);
+
 void operator delete(void* pointer) noexcept;
 void operator delete[](void* pointer) noexcept;
 
@@ -43,10 +49,19 @@ void operator delete[](void* pointer) noexcept;
 void operator delete(void* pointer, std::size_t size) noexcept;
 void operator delete[](void* pointer, std::size_t size) noexcept;
 
+void operator delete(void* pointer, std::align_val_t alignment) noexcept;
+void operator delete[](void* pointer, std::align_val_t alignment) noexcept;
+
+// Forme a la fois dimensionnee et alignee : c'est celle que le compilateur emet
+// pour detruire un objet sur-aligne dont il connait la taille. L'oublier ne se
+// voit qu'a l'edition de liens, et seulement si un tel type est employe.
+void operator delete(void* pointer, std::size_t size,
+                     std::align_val_t alignment) noexcept;
+void operator delete[](void* pointer, std::size_t size,
+                       std::align_val_t alignment) noexcept;
+
 // ====================================================================
 // PLACEMENT NEW
 // ====================================================================
-// Fourni par <new>, le remplacant freestanding du projet : le definir ici aussi
-// le dupliquerait dans toute unite incluant les deux en-tetes.
-
-#include <new>
+// Fourni par <new>, inclus en tete de ce fichier : le definir ici aussi le
+// dupliquerait dans toute unite incluant les deux en-tetes.

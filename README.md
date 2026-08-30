@@ -65,7 +65,7 @@
 - [x] **7. Répartiteur** (`interrupt.cpp`) : distinction interruption / exception par `scause`, réclamation de la source auprès du PLIC.
 - [x] **8. PLIC** (`plic.cpp`) : contexte superviseur, priorités, seuil, réclamation et acquittement.
 - [x] **9. Minuterie** (`timer.cpp`) : comparateur programmé par appel SBI, échéance calculée sans dérive.
-- [x] **10. MMU Sv39** (`mmu.cpp`) : trois niveaux de tables, méga- et gigapages, activation par `satp`.
+- [x] **10. MMU Sv39** (`mmu.cpp`) : trois niveaux de tables, méga- et giga-pages, activation par `satp`.
 - [x] **11. Commutation de contexte** (`boot/context.S`) : `ra` et `s0..s11`.
 - [ ] Sv48 (quatre niveaux) pour les plateformes à grand espace d'adressage.
 - [ ] Réveil des harts secondaires par l'extension SBI HSM.
@@ -178,8 +178,24 @@ Construction d'un gestionnaire mémoire modulaire, cross-architecture et SMP-saf
 - [ ] Sv48 sur RISC-V, LA57 sur x86_64.
 #### Jalon 4 — Tas du noyau
 
-- [ ] Classes de tailles, allocateur slab, SLUB, `KernelHeap` composé par policies.
-- [ ] `malloc`/`free`/`new`/`delete` rebranchés ; l'allocateur « bump » disparaît.
+- [x] **1. Classes de tailles** (`memory/heap/size_classes.hpp`) — dix-sept
+  paliers de 8 à 2048 octets, resserrés sous 128 où se concentrent les objets
+  d'un noyau ; au-delà, la demande court-circuite les slabs.
+- [x] **2. Source de pages** (`memory/heap/page_source.hpp`) — Concept
+  `PageSource` et implémentation physique ; c'est le point où se branchera le
+  cache par cœur.
+- [x] **3. Allocateur slab** (`memory/heap/slab.hpp`) — chaînage libre dans les
+  objets eux-mêmes, listes vide / partiel / plein, rétention d'un slab vide.
+- [x] **4. Tas du noyau** (`memory/heap/kernel_heap.hpp`) — deux chemins selon
+  la taille, provenance retrouvée par les métadonnées de trame.
+- [x] **5. Rebranchement** — `malloc`, `free`, `new`, `delete` et leurs
+  surcharges dimensionnées et alignées passent par le tas ; l'allocateur
+  « bump » sur réserve statique a disparu.
+- [x] **6. Tests** — 9 tests en phase `Heap` ; 95 au total.
+- [ ] SLUB : cache par cœur au-dessus de `SlabCache`, avec repli sur la source
+  globale. Ce qui distingue SLUB du slab est précisément ce cache local ;
+  l'écrire avant le support multi-cœur dupliquerait l'allocateur sans rien
+  apporter, il est donc rattaché au jalon 5.
 
 #### Jalon 5 — DMA, MMIO et SMP
 
@@ -630,6 +646,36 @@ machine redémarre en boucle — écran muet. Les nouvelles tables sont donc
 éprouvées **avant** d'être activées, sur les adresses dont dépend la survie du
 noyau : le code courant, ses données, la pile, la table des métadonnées. Une
 seule sonde manquante annule la bascule et rapporte laquelle.
+
+### Le tas du noyau (`memory/heap/`)
+
+**Deux chemins.** Sous 2 Kio, la demande passe par le cache de slabs de sa
+classe : allocation et libération en temps constant. Au-delà — ou si
+l'alignement dépasse celui d'un objet — elle va droit au gestionnaire de pages.
+
+**Le chaînage vit dans les objets libres.** Un bloc libre n'a pas de contenu à
+préserver : autant y ranger l'index du suivant. Allouer devient un dépilage,
+libérer un empilage, sans structure annexe.
+
+**Retrouver le slab depuis l'objet.** À la libération, l'appelant ne fournit
+qu'un pointeur. Un slab occupant exactement une page alignée, masquer les douze
+bits de poids faible donne l'en-tête. C'est toute la raison pour laquelle un
+slab ne fait qu'une page.
+
+**Retrouver la taille sans en-tête.** `operator delete(void*)` existe sans
+taille. Plutôt qu'un préfixe devant chaque bloc — seize octets perdus par
+allocation, et une occasion de corruption de plus — le tas consulte les
+métadonnées de la trame : le drapeau `Slab` distingue les deux chemins, et
+l'ordre du bloc y était déjà enregistré par l'allocateur binaire.
+
+**Rétention d'un slab vide.** Chaque cache garde un slab entièrement libre au
+lieu de le rendre. Sans cela, une charge oscillant autour d'un seuil relâcherait
+et reprendrait une page à chaque aller-retour. `Trim()` force la restitution.
+
+> Ce comportement a fait échouer un de mes tests : la ligne de base était relevée
+> avant que les slabs retenus par les tests précédents ne soient rendus. Le test
+> avait tort, pas le tas — mais il aura fallu la vérification du compte de trames
+> pour le voir.
 
 ### Le framework de tests (`test/framework.hpp`)
 
