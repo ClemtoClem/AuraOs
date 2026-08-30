@@ -70,7 +70,17 @@ private:
      * @brief Reallocates the internal buffer.
      * @param new_capacity The new capacity to allocate.
      */
-    void reallocate(size_t new_capacity); // Implementation omitted here for brevity, similar to Vector
+    void reallocate(size_t new_capacity) {
+        char* new_data = new char[new_capacity];
+        
+        for (size_t i = 0; i < m_length; i++) {
+            new_data[i] = m_data[i]; // In a real kernel, prefer move semantics here
+        }
+
+        delete[] m_data;
+        m_data = new_data;
+        m_capacity = new_capacity;
+    }
 
     /**
      * @brief Internal helper to calculate string length.

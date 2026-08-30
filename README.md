@@ -216,7 +216,6 @@ kernel/
     hal/                    l'interface que l'OS voit : la seule API stable
     kernel/                 services du noyau indépendants du matériel
     arch/<arch>/            descriptions de registres, publiques mais spécifiques
-    lib/                    conteneurs maison (String, Vector, Queue, Buffer)
   src/
     core/                   console formatée, panic, mémoire, chaînes, BootInfo
     arch/<arch>/            implémentation de la HAL pour une architecture

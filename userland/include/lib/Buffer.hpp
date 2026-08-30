@@ -1,6 +1,6 @@
 #pragma once
 
-#include "cstdint.hpp"
+#include <cstdint>
 #include "kernel/memory.hpp"
 
 namespace kernel::lib {
