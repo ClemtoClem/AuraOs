@@ -9,6 +9,10 @@
 
 #include <cstdint>
 
+// EXCEPTION_VECTOR_BASE y est defini : le decalage des vecteurs fait partie du
+// contrat public de l'architecture, que le backend de pagination doit connaitre.
+#include "arch/aarch64/arch_registers.hpp"
+
 namespace aarch64 {
 
     /// Index des 16 entrées de la table des vecteurs, tel que stocké par vectors.S.
@@ -33,18 +37,6 @@ namespace aarch64 {
         LowerA32Fiq,
         LowerA32SError,
     };
-
-    /**
-     * @brief Base des numéros de vecteur attribués aux exceptions synchrones.
-     *
-     * La table de gestionnaires de HAL::Interrupt est indexée par INTID du GIC ;
-     * les classes d'exception ESR_EL1 (0..0x3F) partageraient donc les mêmes
-     * index que les SGI et PPI. On les décale au-delà des INTID réellement
-     * utilisés par la plateforme (SPI 32..63 sur la machine `virt`) : un
-     * gestionnaire d'appel système s'enregistre ainsi sur
-     * EXCEPTION_VECTOR_BASE + EC_SVC_A64.
-     */
-    constexpr std::uint32_t EXCEPTION_VECTOR_BASE = 192;
 
     struct [[gnu::packed]] Registers {
         std::uint64_t x[31];       ///< x0..x30 (x30 = LR), offsets 0x00..0xF0

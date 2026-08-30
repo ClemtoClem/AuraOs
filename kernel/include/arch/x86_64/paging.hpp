@@ -20,6 +20,7 @@
 #include <cstdint>
 
 #include "arch/x86_64/arch_registers.hpp"
+#include "hal/interrupt.hpp"
 #include "memory/core/memory_attributes.hpp"
 #include "memory/vmm/page_table.hpp"
 #include "memory/vmm/page_table_walker.hpp"
@@ -257,6 +258,60 @@ namespace x86_64 {
         }
 
         static void Barrier() { PagingFormat::Barrier(); }
+
+        static kernel::memory::MemoryStatus PrepareTranslation() {
+            // Rien a programmer : le format des entrees est fige par
+            // l'architecture. CR4.PGE autorise les pages globales, qui
+            // survivent aux rechargements de CR3 et rendent peu couteux un
+            // futur changement d'espace utilisateur.
+            WriteCr4(ReadCr4() | CR4_PGE);
+            return {};
+        }
+
+        // Vecteur de l'exception #PF.
+        static constexpr std::uint32_t PAGE_FAULT_VECTOR = 14;
+
+        /// Bits du code d'erreur empile par le processeur.
+        static constexpr std::uint64_t ERROR_PRESENT     = 1ull << 0;
+        static constexpr std::uint64_t ERROR_WRITE       = 1ull << 1;
+        static constexpr std::uint64_t ERROR_USER        = 1ull << 2;
+        static constexpr std::uint64_t ERROR_RESERVED    = 1ull << 3;
+        static constexpr std::uint64_t ERROR_INSTRUCTION = 1ull << 4;
+
+        static kernel::memory::PageFault DecodeFault(const HAL::Interrupt::Frame& frame) {
+            using namespace kernel::memory;
+
+            PageFault fault{};
+            // CR2 a ete lu par le repartiteur : le relire ici donnerait l'adresse
+            // d'une faute survenue depuis.
+            fault.address     = VirtualAddress{frame.fault_address};
+            fault.instruction = frame.instruction;
+            fault.user        = (frame.error_code & ERROR_USER) != 0;
+
+            if ((frame.error_code & ERROR_INSTRUCTION) != 0) {
+                fault.access = AccessType::Execute;
+            } else if ((frame.error_code & ERROR_WRITE) != 0) {
+                fault.access = AccessType::Write;
+            } else {
+                fault.access = AccessType::Read;
+            }
+
+            if ((frame.error_code & ERROR_RESERVED) != 0) {
+                fault.reason = FaultReason::MalformedEntry;
+            } else if ((frame.error_code & ERROR_PRESENT) != 0) {
+                // Le bit est arme quand la page *etait* presente : la faute vient
+                // donc des droits, non de son absence.
+                fault.reason = FaultReason::ProtectionViolation;
+            } else {
+                fault.reason = FaultReason::NotPresent;
+            }
+
+            return fault;
+        }
+
+        static bool InstallFaultHandler(HAL::Interrupt::Handler handler) {
+            return HAL::Interrupt::Register(PAGE_FAULT_VECTOR, handler);
+        }
     };
 
 } // namespace x86_64

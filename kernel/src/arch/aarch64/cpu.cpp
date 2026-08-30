@@ -92,7 +92,7 @@ bool Init(void) {
     }
 
     // Caches et vérifications d'alignement de pile actifs, MMU encore éteinte :
-    // c'est HAL::MMU::Init qui positionnera le bit M.
+    // c'est InitialiseKernelSpace qui positionnera le bit M.
     std::uint64_t sctlr = AARCH64_READ_SYSREG("sctlr_el1");
     sctlr |= aarch64::SCTLR_EL1_RES1 | aarch64::SCTLR_I | aarch64::SCTLR_SA;
     sctlr &= ~aarch64::SCTLR_EE;  // Little-endian

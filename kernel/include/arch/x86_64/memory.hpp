@@ -44,6 +44,12 @@ namespace x86_64 {
         /// cette constante changera.
         static constexpr std::uint64_t DIRECT_MAP_BASE = 0;
 
+
+        /// Sous cette borne se trouvent les peripheriques projetes en memoire :
+        /// tampon VGA a 0xB8000, zone BIOS, tables du firmware. La memoire
+        /// utilisable au-dela est decrite par la carte du chargeur.
+        static constexpr std::uint64_t DEVICE_LIMIT = 0x0010'0000;
+
         /// Nom lisible, pour les messages de diagnostic.
         static constexpr const char* NAME = "x86_64";
     };

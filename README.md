@@ -166,8 +166,15 @@ Construction d'un gestionnaire mémoire modulaire, cross-architecture et SMP-saf
 - [x] **10. Gestion du TLB** (`memory/vmm/tlb.hpp`) — invalidation locale, par
   plage, par contexte ; point d'extension pour le *shootdown* inter-cœurs.
 - [x] **11. Tests** — 12 tests de plus en phase `Vmm` ; 86 au total.
-- [ ] Décodage générique des fautes de page depuis `HAL::Interrupt::Frame`.
-- [ ] Bascule de `kmain` sur le VMM et suppression de `HAL::MMU`.
+- [x] **12. Fautes de page** (`memory/vmm/page_fault.hpp`) — `PageFault`
+  générique, décodé par chaque backend depuis le code d'erreur x86, `ESR_EL1`
+  ou `scause` ; gestionnaire nommant la zone concernée.
+- [x] **13. Espace d'adressage du noyau** (`memory/vmm/kernel_space.hpp`) —
+  bâtit les tables, les éprouve sur les adresses critiques, puis les active.
+- [x] **14. Suppression de `HAL::MMU`** — `hal/mmu.hpp` et les trois `mmu.cpp`
+  supprimés ; `kmain` passe par le VMM sur les trois architectures.
+- [ ] Durcissement : code en lecture-exécution, données sans exécution — exige
+  un mappage en pages de 4 Kio par section du script d'édition de liens.
 - [ ] Sv48 sur RISC-V, LA57 sur x86_64.
 #### Jalon 4 — Tas du noyau
 
@@ -594,6 +601,35 @@ révélerait.
 **Pages de garde.** Une zone marquée `Guard` réserve la plage sans rien y
 mapper : toute référence faute. Placée sous une pile, elle transforme un
 débordement silencieux — qui corromprait la structure voisine — en faute franche.
+
+### Les fautes de page
+
+Trois architectures, trois mécanismes sans rien de commun — et un seul
+diagnostic :
+
+| | Adresse | Nature de l'accès | Absence ou refus |
+| --- | --- | --- | --- |
+| x86_64 | `CR2` | bits 1 et 4 du code d'erreur | bit 0 : la page *était* présente |
+| AArch64 | `FAR_EL1` | classe d'exception et bit WnR | champ DFSC : `0b0001xx` ou `0b0011xx` |
+| RISC-V | `stval` | `scause` 12, 13 ou 15 | **indiscernable** |
+
+Le dernier cas mérite une note : `scause` vaut « faute de page » aussi bien pour
+une traduction absente que pour un refus de droits. La seule façon de trancher
+est de consulter les tables — ce que fait le backend, et qui est exact puisque la
+faute vient d'être prise et que l'espace d'adressage n'a pas pu changer depuis.
+
+Le gestionnaire nomme la **zone** concernée quand il y en a une, ce qui dit
+beaucoup plus qu'une adresse : `pile-garde [0x…] --- (garde)` désigne un
+débordement de pile, là où l'adresse seule n'aurait rien appris.
+
+### Bascule des tables : une opération sans filet
+
+Activer des tables incomplètes ne produit aucun message. Le processeur faute sur
+l'instruction suivante, faute à nouveau en tentant de traiter cette faute, et la
+machine redémarre en boucle — écran muet. Les nouvelles tables sont donc
+éprouvées **avant** d'être activées, sur les adresses dont dépend la survie du
+noyau : le code courant, ses données, la pile, la table des métadonnées. Une
+seule sonde manquante annule la bascule et rapporte laquelle.
 
 ### Le framework de tests (`test/framework.hpp`)
 

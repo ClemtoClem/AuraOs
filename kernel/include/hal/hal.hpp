@@ -12,7 +12,7 @@
  *   1. HAL::EarlyInit()   - console de diagnostic + carte memoire
  *   2. HAL::CPU::Init()   - GDT/TSS (x86_64) ou verification d'EL (AArch64)
  *   3. HAL::CPU::InitInterrupts() - IDT / table des vecteurs + controleur
- *   4. HAL::MMU::Init()   - reprise en main des tables de pages du boot
+ *   4. kernel::memory::InitialiseKernelSpace() - tables de traduction
  *   5. HAL::Timer::Init() - source de temps periodique
  */
 
@@ -22,7 +22,6 @@
 #include "cpu.hpp"
 #include "interrupt.hpp"
 #include "io.hpp"
-#include "mmu.hpp"
 #include "thread.hpp"
 #include "timer.hpp"
 

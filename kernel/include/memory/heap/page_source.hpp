@@ -1,0 +1,92 @@
+#pragma once
+
+/**
+ * @brief Source de pages pour les allocateurs de haut niveau.
+ *
+ * ## Pourquoi une abstraction
+ *
+ * Un slab a besoin de pages, sans avoir a savoir d'ou elles viennent. Les faire
+ * venir directement du gestionnaire physique convient tant que le noyau
+ * s'execute en adressage direct ; le jour ou il faudra les prendre dans une
+ * plage virtuelle dediee — pour isoler le tas, ou le faire grandir sans
+ * contiguite physique — seule cette couche changera.
+ *
+ * C'est aussi le point ou se branchera le cache par coeur du jalon 5 : une
+ * source qui sert depuis une reserve locale avant de retomber sur la source
+ * globale, sans que le slab ne s'en apercoive.
+ */
+
+#include <concepts>
+#include <cstddef>
+
+#include "lib/option.hpp"
+#include "memory/core/page.hpp"
+#include "memory/pma/zone.hpp"
+#include "memory/vmm/page_table.hpp"
+
+namespace kernel::memory {
+
+    /**
+     * @brief Ce que tout fournisseur de pages doit savoir faire.
+     *
+     * Les pages rendues sont alignees sur PAGE_SIZE et directement
+     * dereferencables. La liberation exige de rendre le meme nombre de pages
+     * que celui obtenu.
+     */
+    template <typename T>
+    concept PageSource = requires(T& source, void* pointer, std::size_t pages) {
+        { source.AllocatePages(pages) } -> std::same_as<lib::Option<void*>>;
+        { source.FreePages(pointer, pages) } -> std::same_as<void>;
+    };
+
+    /**
+     * @brief Source servant depuis le gestionnaire de memoire physique.
+     *
+     * Les trames sont converties en pointeurs par le mappage direct. Tant que le
+     * noyau est en adressage identite, la conversion ne coute rien.
+     */
+    class PhysicalPageSource {
+    public:
+        constexpr PhysicalPageSource() = default;
+
+        explicit PhysicalPageSource(PhysicalMemoryManager& frames) : m_frames(&frames) {}
+
+        void Bind(PhysicalMemoryManager& frames) { m_frames = &frames; }
+        [[nodiscard]] bool IsReady() const { return m_frames != nullptr; }
+
+        [[nodiscard]] lib::Option<void*> AllocatePages(std::size_t pages) {
+            if (m_frames == nullptr || pages == 0) {
+                return lib::NONE;
+            }
+
+            const auto frame = m_frames->AllocatePages(pages);
+            if (frame.IsError()) {
+                return lib::NONE;
+            }
+            return lib::Some{DirectPointer<void>(frame.Value().Address())};
+        }
+
+        void FreePages(void* pointer, std::size_t pages) {
+            if (m_frames == nullptr || pointer == nullptr) {
+                return;
+            }
+            m_frames->FreePages(PointerToPage(pointer), pages);
+        }
+
+        /// Trame physique correspondant a un pointeur du mappage direct.
+        [[nodiscard]] static PhysicalPage PointerToPage(const void* pointer) {
+            const auto address = reinterpret_cast<std::uint64_t>(pointer);
+            return PhysicalPage::Containing(
+                PhysicalAddress{address - arch::Memory::DIRECT_MAP_BASE});
+        }
+
+        [[nodiscard]] PhysicalMemoryManager& Frames() { return *m_frames; }
+
+    private:
+        PhysicalMemoryManager* m_frames = nullptr;
+    };
+
+    static_assert(PageSource<PhysicalPageSource>,
+                  "PhysicalPageSource doit satisfaire le contrat PageSource");
+
+} /* namespace kernel::memory */

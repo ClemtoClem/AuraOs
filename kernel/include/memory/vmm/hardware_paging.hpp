@@ -31,6 +31,8 @@
 #include "memory/core/memory_error.hpp"
 #include "memory/core/page.hpp"
 #include "memory/pma/zone.hpp"
+#include "hal/interrupt.hpp"
+#include "memory/vmm/page_fault.hpp"
 #include "memory/vmm/page_table.hpp"
 
 namespace kernel::memory {
@@ -39,7 +41,9 @@ namespace kernel::memory {
     concept HardwarePaging = requires(PageTableRoot root, VirtualAddress virtual_address,
                                       PhysicalAddress physical_address,
                                       std::uint64_t length, MemoryAttributes attributes,
-                                      PhysicalMemoryManager& frames, PageSize size) {
+                                      PhysicalMemoryManager& frames, PageSize size,
+                                      const HAL::Interrupt::Frame& frame,
+                                      HAL::Interrupt::Handler handler) {
         // --- Capacites, connues a la compilation ---
 
         /// Nombre de niveaux de traduction. Trois en Sv39, quatre ailleurs.
@@ -47,6 +51,13 @@ namespace kernel::memory {
 
         /// L'architecture sait-elle mapper une page de cette taille d'un seul bloc ?
         { T::Supports(size) } -> std::same_as<bool>;
+
+        /**
+         * Programme les registres de controle de la traduction — MAIR et TCR sur
+         * AArch64, rien sur les deux autres — sans encore activer quoi que ce
+         * soit. Doit preceder toute activation.
+         */
+        { T::PrepareTranslation() } -> std::same_as<MemoryStatus>;
 
         // --- Cycle de vie d'un espace de traduction ---
 
@@ -71,6 +82,14 @@ namespace kernel::memory {
 
         { T::InvalidatePage(virtual_address) } -> std::same_as<void>;
         { T::InvalidateAll() } -> std::same_as<void>;
+
+        // --- Fautes de page ---
+
+        /// Traduit l'etat materiel de la faute vers sa description generique.
+        { T::DecodeFault(frame) } -> std::same_as<PageFault>;
+
+        /// Enregistre le gestionnaire sur les vecteurs de faute de page.
+        { T::InstallFaultHandler(handler) } -> std::same_as<bool>;
 
         // --- Ordonnancement memoire ---
 

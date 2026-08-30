@@ -9,6 +9,11 @@
 
 #include <cstdint>
 
+// LOCAL_VECTOR_BASE et EXCEPTION_VECTOR_BASE y sont definis : le decalage des
+// vecteurs fait partie du contrat public de l'architecture, que le backend de
+// pagination doit connaitre.
+#include "arch/riscv64/arch_registers.hpp"
+
 namespace riscv64 {
 
     struct [[gnu::packed]] Registers {
@@ -30,18 +35,6 @@ namespace riscv64 {
     constexpr std::size_t REG_RA = 0;
     constexpr std::size_t REG_SP = 1;
     constexpr std::size_t REG_A0 = 9;
-
-    /**
-     * @brief Base des numéros de vecteur attribués aux causes locales.
-     *
-     * La table de gestionnaires de HAL::Interrupt est indexée par source PLIC ;
-     * les causes locales (minuterie, logicielle, externe) n'y ont pas de numéro
-     * naturel et sont décalées au-delà des sources réellement câblées.
-     */
-    constexpr std::uint32_t LOCAL_VECTOR_BASE = 128;
-
-    /// Base des numéros de vecteur attribués aux exceptions synchrones.
-    constexpr std::uint32_t EXCEPTION_VECTOR_BASE = 192;
 
 } // namespace riscv64
 

@@ -17,6 +17,7 @@
 #include "kernel/panic.hpp"
 #include "memory/pma/bootstrap.hpp"
 #include "memory/pma/zone.hpp"
+#include "memory/vmm/kernel_space.hpp"
 #include "test/framework.hpp"
 
 /**
@@ -92,18 +93,6 @@ namespace {
         }
     }
 
-    /**
-     * @brief Vérifie que la MMU répond correctement après sa reprise en main.
-     *
-     * Traduire une adresse dont on connaît déjà la réponse est le moyen le plus
-     * simple de s'assurer que les tables de pages sont bien celles que le
-     * processeur utilise, et non une copie oubliée.
-     */
-    bool CheckMemoryMapping() {
-        const auto probe = reinterpret_cast<HAL::VirtAddr>(&PrintBanner);
-        return HAL::MMU::Translate(probe) != 0;
-    }
-
 } /* namespace */
 
 extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
@@ -169,11 +158,19 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::test::Runner::RunPhase(kernel::test::Phase::Pma);
 
     // --- 4. Pagination ---
-    const bool mmu_ok = HAL::MMU::Init() && CheckMemoryMapping();
-    kernel::Console::Status(mmu_ok, "Unite de gestion memoire (MMU)");
+    // Les tables baties par le code d'amorcage sont remplacees par celles du
+    // gestionnaire virtuel, verifiees avant d'etre activees.
+    const bool mmu_ok =
+        kernel::memory::InitialiseKernelSpace(HAL::GetBootInfo(),
+                                              kernel::memory::PhysicalMemory())
+            .IsOk();
+    kernel::Console::Status(mmu_ok, "Espace d'adressage du noyau");
     if (!mmu_ok) {
-        kernel::Panic("La MMU n'a pas pu etre reprise en main.");
+        kernel::Panic("Les tables de traduction du noyau n'ont pas pu etre etablies.");
     }
+
+    kernel::Console::Status(kernel::memory::InstallPageFaultHandler(),
+                            "Gestionnaire de fautes de page");
 
     // --- 5. Source de temps ---
     const bool timer_ok = HAL::Timer::Init(TIMER_FREQUENCY_HZ);
@@ -193,9 +190,11 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::Console::PrintLine("");
     PrintMemoryMap();
 
-    kernel::Console::Printf("Racine des tables de pages : 0x%016lx (%lu trames utilisees)\n",
-                            static_cast<unsigned long>(HAL::MMU::RootTable()),
-                            static_cast<unsigned long>(HAL::MMU::TableFramesUsed()));
+    kernel::Console::Printf("Racine des tables de pages : 0x%016lx (%lu zones declarees)\n",
+                            static_cast<unsigned long>(
+                                kernel::memory::KernelSpace().Root().physical.Value()),
+                            static_cast<unsigned long>(
+                                kernel::memory::KernelSpace().AreaCount()));
     {
         // Un bilan chiffre en fin de sequence : c'est la facon la plus directe
         // de reperer une carte memoire mal interpretee.

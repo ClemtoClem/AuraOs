@@ -23,6 +23,7 @@
 #include <cstdint>
 
 #include "arch/aarch64/arch_registers.hpp"
+#include "hal/interrupt.hpp"
 #include "memory/core/memory_attributes.hpp"
 #include "memory/vmm/page_table.hpp"
 #include "memory/vmm/page_table_walker.hpp"
@@ -223,7 +224,21 @@ namespace aarch64 {
         }
 
         static void Activate(kernel::memory::PageTableRoot root) {
+            // Les deux registres recoivent la meme racine : TTBR0 couvre la
+            // moitie basse, TTBR1 la moitie haute. Tant que le noyau vit dans la
+            // moitie basse, laisser TTBR1 pendant ferait fauter le moindre acces
+            // a une adresse haute au lieu de le refuser proprement.
             AARCH64_WRITE_SYSREG("ttbr0_el1", root.physical.Value());
+            AARCH64_WRITE_SYSREG("ttbr1_el1", root.physical.Value());
+
+            // Ecrire la racine ne suffit pas : contrairement au x86 ou la
+            // pagination est deja active, et au RISC-V ou satp porte le mode,
+            // ARM exige d'armer separement le bit M de SCTLR_EL1. C'est cette
+            // ecriture qui met la traduction en service.
+            std::uint64_t control = AARCH64_READ_SYSREG("sctlr_el1");
+            control |= SCTLR_M | SCTLR_C | SCTLR_I;
+            AARCH64_WRITE_SYSREG("sctlr_el1", control);
+
             InvalidateAll();
         }
 
@@ -275,6 +290,94 @@ namespace aarch64 {
         }
 
         static void Barrier() { PagingFormat::Barrier(); }
+
+        static kernel::memory::MemoryStatus PrepareTranslation() {
+            using namespace kernel::memory;
+
+            // MAIR decrit les types de memoire ; les entrees de table n'en
+            // portent qu'un index de trois bits. Sans lui, cet index designerait
+            // n'importe quoi.
+            AARCH64_WRITE_SYSREG("mair_el1", MAIR_VALUE);
+
+            // TCR fixe la taille de l'espace virtuel, la granularite et la
+            // politique de cache des tables elles-memes.
+            constexpr std::uint64_t ADDRESS_SIZE = 64 - VirtualAddress::BITS;
+
+            const std::uint64_t tcr =
+                (ADDRESS_SIZE << TCR_T0SZ_SHIFT) | (ADDRESS_SIZE << TCR_T1SZ_SHIFT) |
+                TCR_TG0_4K | TCR_TG1_4K |
+                TCR_IRGN0_WBWA | TCR_ORGN0_WBWA | TCR_SH0_INNER |
+                TCR_IRGN1_WBWA | TCR_ORGN1_WBWA | TCR_SH1_INNER |
+                (1ull << TCR_IPS_SHIFT);  // 36 bits d'adresse physique
+            AARCH64_WRITE_SYSREG("tcr_el1", tcr);
+
+            return {};
+        }
+
+        /// Classes d'exception d'ESR_EL1 correspondant a une faute de traduction.
+        static constexpr std::uint64_t EC_INSTRUCTION_LOWER = 0x20;
+        static constexpr std::uint64_t EC_INSTRUCTION_SAME  = 0x21;
+        static constexpr std::uint64_t EC_DATA_LOWER        = 0x24;
+        static constexpr std::uint64_t EC_DATA_SAME         = 0x25;
+
+        static kernel::memory::PageFault DecodeFault(const HAL::Interrupt::Frame& frame) {
+            using namespace kernel::memory;
+
+            PageFault fault{};
+            fault.address     = VirtualAddress{frame.fault_address};
+            fault.instruction = frame.instruction;
+
+            const std::uint64_t syndrome = frame.error_code;  // ESR_EL1
+            const std::uint64_t exception_class = EsrExceptionClass(syndrome);
+
+            // Les classes « lower » designent une faute venue d'EL0.
+            fault.user = (exception_class == EC_INSTRUCTION_LOWER) ||
+                         (exception_class == EC_DATA_LOWER);
+
+            if (exception_class == EC_INSTRUCTION_LOWER ||
+                exception_class == EC_INSTRUCTION_SAME) {
+                fault.access = AccessType::Execute;
+            } else {
+                // Bit WnR du syndrome : 1 pour une ecriture.
+                fault.access = ((syndrome & (1ull << 6)) != 0) ? AccessType::Write
+                                                               : AccessType::Read;
+            }
+
+            // DFSC, bits 0 a 5 : 0b0001xx est une faute de traduction, 0b0011xx
+            // une faute de permission. Les deux se distinguent au bit 4.
+            const std::uint64_t status = syndrome & 0x3F;
+            const std::uint64_t family = status >> 2;
+
+            if (family == 0b0001) {
+                fault.reason = FaultReason::NotPresent;
+            } else if (family == 0b0011) {
+                fault.reason = FaultReason::ProtectionViolation;
+            } else if (family == 0b0000) {
+                // Faute d'adressage : l'adresse sort de l'espace traduisible.
+                fault.reason = FaultReason::MalformedEntry;
+            } else {
+                fault.reason = FaultReason::Unknown;
+            }
+
+            return fault;
+        }
+
+        static bool InstallFaultHandler(HAL::Interrupt::Handler handler) {
+            // Le repartiteur AArch64 indexe les exceptions synchrones par leur
+            // classe, decalee au-dela des INTID du GIC.
+            static constexpr std::uint64_t CLASSES[] = {
+                EC_INSTRUCTION_LOWER, EC_INSTRUCTION_SAME,
+                EC_DATA_LOWER, EC_DATA_SAME,
+            };
+
+            bool installed = true;
+            for (const std::uint64_t exception_class : CLASSES) {
+                installed &= HAL::Interrupt::Register(
+                    static_cast<std::uint32_t>(EXCEPTION_VECTOR_BASE + exception_class),
+                    handler);
+            }
+            return installed;
+        }
     };
 
 } // namespace aarch64

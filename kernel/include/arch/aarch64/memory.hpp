@@ -46,6 +46,11 @@ namespace aarch64 {
         /// cette constante changera.
         static constexpr std::uint64_t DIRECT_MAP_BASE = 0;
 
+
+        /// Sur la machine `virt`, tout ce qui est sous 1 Gio est du peripherique
+        /// projete — GIC, PL011, contoleur PCI — et la RAM commence juste apres.
+        static constexpr std::uint64_t DEVICE_LIMIT = 0x4000'0000;
+
         static constexpr const char* NAME = "aarch64";
     };
 

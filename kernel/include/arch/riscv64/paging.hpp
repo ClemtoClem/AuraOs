@@ -22,6 +22,7 @@
 #include <cstdint>
 
 #include "arch/riscv64/arch_registers.hpp"
+#include "hal/interrupt.hpp"
 #include "memory/core/memory_attributes.hpp"
 #include "memory/vmm/page_table.hpp"
 #include "memory/vmm/page_table_walker.hpp"
@@ -229,6 +230,65 @@ namespace riscv64 {
         }
 
         static void Barrier() { PagingFormat::Barrier(); }
+
+        static kernel::memory::MemoryStatus PrepareTranslation() {
+            // Rien a programmer : satp porte a lui seul le mode de traduction et
+            // la racine, et il n'est ecrit qu'a l'activation. Le type de memoire
+            // n'etant pas encode dans les entrees, il n'y a pas non plus
+            // d'equivalent de MAIR a preparer.
+            return {};
+        }
+
+        static kernel::memory::PageFault DecodeFault(const HAL::Interrupt::Frame& frame) {
+            using namespace kernel::memory;
+
+            PageFault fault{};
+            // stval porte l'adresse fautive, transmise par le repartiteur.
+            fault.address     = VirtualAddress{frame.fault_address};
+            fault.instruction = frame.instruction;
+
+            // SPSS : le bit SPP de sstatus vaut 0 si la trappe vient du mode
+            // utilisateur. Le repartiteur a range sstatus dans `flags`.
+            fault.user = (frame.flags & SSTATUS_SPP) == 0;
+
+            switch (CauseCode(frame.error_code)) {
+            case EXCEPTION_INSTRUCTION_PAGE_FAULT:
+                fault.access = AccessType::Execute;
+                break;
+            case EXCEPTION_STORE_PAGE_FAULT:
+                fault.access = AccessType::Write;
+                break;
+            default:
+                fault.access = AccessType::Read;
+                break;
+            }
+
+            // Contrairement aux deux autres architectures, scause ne distingue
+            // pas l'absence de traduction d'un refus de droits : la cause vaut
+            // « faute de page » dans les deux cas. La seule facon de trancher est
+            // de consulter les tables — ce qui est exact, la faute venant d'etre
+            // prise et l'espace d'adressage n'ayant pas pu changer depuis.
+            fault.reason = Translate(CurrentRoot(), fault.address).IsSome()
+                               ? FaultReason::ProtectionViolation
+                               : FaultReason::NotPresent;
+
+            return fault;
+        }
+
+        static bool InstallFaultHandler(HAL::Interrupt::Handler handler) {
+            static constexpr std::uint64_t CAUSES[] = {
+                EXCEPTION_INSTRUCTION_PAGE_FAULT,
+                EXCEPTION_LOAD_PAGE_FAULT,
+                EXCEPTION_STORE_PAGE_FAULT,
+            };
+
+            bool installed = true;
+            for (const std::uint64_t cause : CAUSES) {
+                installed &= HAL::Interrupt::Register(
+                    static_cast<std::uint32_t>(EXCEPTION_VECTOR_BASE + cause), handler);
+            }
+            return installed;
+        }
     };
 
 } // namespace riscv64

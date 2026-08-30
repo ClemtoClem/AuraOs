@@ -119,6 +119,18 @@ namespace aarch64 {
     /// Masque des bits 12..47 : adresse physique portée par le descripteur.
     constexpr std::uint64_t DESC_ADDRESS_MASK = 0x0000'FFFF'FFFF'F000ull;
 
+    /**
+     * @brief Base des numéros de vecteur attribués aux exceptions synchrones.
+     *
+     * La table de gestionnaires de HAL::Interrupt est indexée par INTID du GIC ;
+     * les classes d'exception ESR_EL1 (0..0x3F) partageraient donc les mêmes
+     * index que les SGI et PPI. On les décale au-delà des INTID réellement
+     * utilisés par la plateforme (SPI 32..63 sur la machine `virt`) : un
+     * gestionnaire d'appel système s'enregistre ainsi sur
+     * EXCEPTION_VECTOR_BASE + EC_SVC_A64.
+     */
+    constexpr std::uint32_t EXCEPTION_VECTOR_BASE = 192;
+
     // ====================================================
     // ESR_EL1 — Exception Syndrome Register
     // ====================================================
