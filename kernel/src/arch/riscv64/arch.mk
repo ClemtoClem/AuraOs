@@ -1,0 +1,60 @@
+# ============================================================================
+# Architecture RISC-V 64 bits — machine « virt » de QEMU, sous firmware OpenSBI
+# ============================================================================
+
+ARCH_DEFINE    := ARCH_RISCV64
+ARCH_SUPPORTED := yes
+
+# --- Jeu d'instructions ---
+#   i        entiers de base          m  multiplication et division
+#   a        operations atomiques     c  instructions compressees (16 bits)
+#   zicsr    acces aux CSR — indispensable a tout code systeme, et separe du
+#            jeu de base depuis la version 2.2 de la specification
+#   zifencei fence.i, synchronisation du cache d'instructions
+# Le flottant (f/d) est volontairement exclu : le noyau ne sauvegarde pas l'etat
+# FPU lors d'un changement de contexte.
+ARCH_ISA := rv64imac_zicsr_zifencei
+
+# mcmodel=medany : le code est adressable n'importe ou dans un intervalle de
+# +/-2 Gio autour du compteur de programme, sans supposer qu'il reside dans les
+# 2 premiers gigaoctets. C'est necessaire ici, le noyau etant charge a
+# 0x8020_0000.
+
+# --- Chaine de compilation croisee ---
+# On privilegie un GCC croise s'il est installe ; a defaut, Clang fait office de
+# compilateur croise universel (il embarque toutes les cibles) avec LLD.
+RISCV64_GCC := $(shell command -v riscv64-unknown-elf-g++ || command -v riscv64-elf-g++ \
+                    || command -v riscv64-linux-gnu-g++ 2>/dev/null)
+
+ifneq ($(RISCV64_GCC),)
+  ARCH_CXX      := $(RISCV64_GCC)
+  ARCH_LD       := $(patsubst %g++,%ld,$(RISCV64_GCC))
+  ARCH_AS       := $(RISCV64_GCC)
+  ARCH_OBJCOPY  := $(patsubst %g++,%objcopy,$(RISCV64_GCC))
+  ARCH_CXXFLAGS := -march=$(ARCH_ISA) -mabi=lp64 -mcmodel=medany
+else
+  ARCH_CXX      := clang++ --target=riscv64-unknown-elf
+  ARCH_LD       := ld.lld
+  ARCH_AS       := clang --target=riscv64-unknown-elf
+  ARCH_OBJCOPY  := $(shell command -v llvm-objcopy || command -v llvm-objcopy-18 \
+                        || echo /usr/lib/llvm-18/bin/llvm-objcopy)
+  ARCH_CXXFLAGS := -march=$(ARCH_ISA) -mabi=lp64 -mcmodel=medany
+endif
+
+# --- Assembleur ---
+# Comme sur ARM, on passe par le compilateur, qui preprocesse les .S avant de
+# les assembler.
+ARCH_ASM_EXT := S
+ARCH_ASFLAGS := -c -x assembler-with-cpp -ffreestanding -march=$(ARCH_ISA) -mabi=lp64
+
+# --- Edition de liens ---
+ARCH_LDFLAGS := -m elf64lriscv
+ARCH_LINKER  := $(KERNEL_ARCH_DIR)/linker.ld
+
+# --- Emulation ---
+# QEMU charge d'abord OpenSBI, qui saute ensuite sur notre image a 0x8020_0000.
+# Contrairement a AArch64, l'ELF convient : c'est le firmware, et non QEMU, qui
+# transmet le Device Tree, ce qu'il fait dans tous les cas.
+ARCH_BOOT_MEDIA := elf
+ARCH_QEMU       := qemu-system-riscv64
+ARCH_QEMU_OPTS  := -machine virt -cpu rv64 -m 128 -nographic -bios default

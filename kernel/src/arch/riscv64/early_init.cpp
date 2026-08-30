@@ -1,0 +1,112 @@
+#include "hal/hal.hpp"
+#include "kernel/device_tree.hpp"
+#include "platform.hpp"
+#include "sbi.hpp"
+
+namespace HAL {
+
+namespace {
+
+    using kernel::DeviceTree::Node;
+    using kernel::DeviceTree::Property;
+
+    /// Cadence par défaut du compteur `time` sur la machine `virt` de QEMU.
+    constexpr std::uint64_t DEFAULT_TIMEBASE_HZ = 10'000'000;
+
+    struct Collected {
+        bool memory = false;
+    };
+
+    /**
+     * @brief Extrait de l'arbre la carte mémoire, la ligne de commande et la
+     *        cadence du compteur temps réel.
+     */
+    void CollectBootInfo(const Node& node, const Property& property, void* user) {
+        auto& collected = *static_cast<Collected*>(user);
+
+        if (node.depth != kernel::DeviceTree::CHILD_DEPTH) {
+            return;
+        }
+
+        if (kernel::DeviceTree::NodeNameMatches(node.name, "memory") &&
+            kernel::DeviceTree::PropertyNameIs(property, "reg")) {
+            // `reg` est une suite de couples (adresse, taille), chacun codé sur
+            // le nombre de cellules déclaré par la racine.
+            const std::uint32_t pair_size = (node.address_cells + node.size_cells) * 4;
+            if (pair_size == 0) {
+                return;
+            }
+
+            for (std::uint32_t offset = 0; offset + pair_size <= property.length;
+                 offset += pair_size) {
+                const std::uint64_t base = kernel::DeviceTree::ReadCells(
+                    property.value + offset, node.address_cells);
+                const std::uint64_t size = kernel::DeviceTree::ReadCells(
+                    property.value + offset + node.address_cells * 4, node.size_cells);
+
+                if (detail::AddMemoryRegion(base, size, MemoryType::Usable)) {
+                    collected.memory = true;
+                }
+            }
+            return;
+        }
+
+        // La cadence du compteur `time` n'est pas normalisée par l'architecture :
+        // elle dépend de la carte et n'est connaissable que par cette propriété.
+        if (kernel::DeviceTree::NodeNameMatches(node.name, "cpus") &&
+            kernel::DeviceTree::PropertyNameIs(property, "timebase-frequency") &&
+            property.length >= 4) {
+            riscv64::SetTimebaseFrequency(kernel::DeviceTree::ReadBe32(property.value));
+            return;
+        }
+
+        if (kernel::DeviceTree::NodeNameMatches(node.name, "chosen") &&
+            kernel::DeviceTree::PropertyNameIs(property, "bootargs") &&
+            property.length > 0) {
+            detail::MutableBootInfo().command_line =
+                reinterpret_cast<const char*>(property.value);
+        }
+    }
+
+} /* namespace */
+
+bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
+    // arg0 porte le magic Multiboot2 sur x86_64 et n'a pas d'équivalent ici ;
+    // la signature reste commune à toutes les architectures.
+    (void)arg0;
+
+    // La console vient en premier : sans elle, aucune erreur détectée ensuite ne
+    // serait rapportable.
+    Console::Init();
+
+    detail::ResetBootInfo();
+    detail::MutableBootInfo().bootloader_name = riscv64::SBI::ImplementationName();
+    detail::MutableBootInfo().platform_blob   = arg1;
+
+    riscv64::SetTimebaseFrequency(DEFAULT_TIMEBASE_HZ);
+
+    Collected collected;
+    const bool parsed = kernel::DeviceTree::Parse(static_cast<std::uintptr_t>(arg1),
+                                                  CollectBootInfo, &collected);
+
+    if (!parsed || !collected.memory) {
+        // Sans Device Tree exploitable, on retombe sur la configuration de la
+        // machine `virt` de QEMU : 128 Mio de RAM à partir de 0x8000_0000.
+        detail::AddMemoryRegion(0x8000'0000, 128ull * 1024 * 1024, MemoryType::Usable);
+        return false;
+    }
+
+    detail::MutableBootInfo().boot_protocol_valid = true;
+
+    // Le firmware SBI occupe le bas de la RAM, avant le noyau : cette zone lui
+    // appartient et ne doit jamais être redistribuée.
+    const BootInfo& info = GetBootInfo();
+    detail::AddMemoryRegion(0x8000'0000, info.kernel_start - 0x8000'0000,
+                            MemoryType::Reserved);
+    detail::AddMemoryRegion(info.kernel_start, info.kernel_end - info.kernel_start,
+                            MemoryType::KernelImage);
+
+    return true;
+}
+
+} /* namespace HAL */

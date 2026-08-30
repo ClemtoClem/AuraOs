@@ -47,6 +47,40 @@
 - [ ] Generic Interrupt Controller v3 (registres système au lieu du MMIO).
 - [x] Generic Timer ARM (CNTV_*_EL0).
 
+### Implémentation Riscv64
+
+
+### Implémentation Amd64
+
+### Implémentation RISC-V 64 (RV64GC)
+
+Étapes de programmation, dans l'ordre où elles ont été menées :
+
+1. - [x] **Registres et CSR** (`arch/riscv64/arch_registers.hpp`) : macros
+     d'accès aux CSR, bits de `sstatus`/`sie`/`scause`, format `satp`, format
+     des entrées de table Sv39.
+2. - [x] **Stub de démarrage** (`boot/boot.S`) : parquage des harts secondaires,
+     chargement de `gp`, pile, effacement de `.bss`, armement de `stvec`.
+3. - [x] **Interface SBI** (`sbi.cpp`) : appels `ecall` au firmware en mode
+     machine — minuterie, identification, arrêt.
+4. - [x] **Console** (`console.cpp`) : UART NS16550A projeté en mémoire, avec
+     repli sur la console du firmware avant son initialisation.
+5. - [x] **Device Tree** : lecture de la carte mémoire et de
+     `/cpus/timebase-frequency`, via le module partagé `kernel::DeviceTree`.
+6. - [x] **Point d'entrée des trappes** (`boot/trap.S`) : sauvegarde des 31
+     registres généraux et de l'état de la trappe, appel du répartiteur C++.
+7. - [x] **Répartiteur d'interruptions** (`interrupt.cpp`) : distinction
+     interruption / exception par `scause`, réclamation auprès du PLIC.
+8. - [x] **PLIC** (`plic.cpp`) : contexte superviseur, priorités, seuil,
+     réclamation et acquittement.
+9. - [x] **Minuterie** (`timer.cpp`) : comparateur programmé par appel SBI,
+     échéance calculée sans dérive.
+10. - [x] **MMU Sv39** (`mmu.cpp`) : trois niveaux de tables, méga- et
+      gigapages, activation par `satp`.
+11. - [x] **Commutation de contexte** (`boot/context.S`) : `ra` et `s0..s11`.
+- [ ] Sv48 (quatre niveaux) pour les plateformes à grand espace d'adressage.
+- [ ] Réveil des harts secondaires par l'extension SBI HSM.
+
 ### Reste à faire
 - [ ] Gestionnaire de mémoire physique (PMM), pour remplacer les allocateurs de secours de la HAL.
 - [ ] Tas dynamique : `malloc`/`free` sont pour l'instant un allocateur « bump » sans recyclage.
@@ -203,13 +237,94 @@ Configure la structure de la pagination (MMU) sur ARM, qui gère deux espaces si
 
 ---
 
+### 4.3. Architecture RISC-V 64 bits (RV64)
+
+RISC-V raisonne, comme ARM, en niveaux de privilège, mais il n'en compte que
+trois — et surtout, celui du dessus reste **résident** pendant toute la vie du
+système :
+
+- **U** (User) : applications utilisateur (Ring 3 x86, EL0 ARM).
+- **S** (Supervisor) : noyau (Ring 0 x86, EL1 ARM).
+- **M** (Machine) : firmware. Il ne se retire pas après le démarrage : il
+  continue de rendre des services au noyau à travers la **SBI**.
+
+C'est la différence de fond avec les deux autres portages. Là où GRUB et le
+firmware ARM disparaissent une fois la main passée, OpenSBI reste là : le noyau
+lui demande de programmer la minuterie, d'éteindre la machine ou de réveiller
+un cœur, par l'instruction `ecall`.
+
+#### Le registre SATP (Supervisor Address Translation and Protection)
+
+`satp` réunit en un seul registre ce que le x86 répartit entre `CR0.PG` et
+`CR3` : écrire un mode non nul active la pagination immédiatement.
+
+| Bits | Nom | Description |
+| --- | --- | --- |
+| 0 - 43 | **PPN** | Numéro de page physique de la table racine (l'adresse divisée par 4096). |
+| 44 - 59 | **ASID** | Identifiant d'espace d'adressage, pour éviter de purger tout le TLB. |
+| 60 - 63 | **MODE** | 0 = pas de traduction, 8 = Sv39 (3 niveaux), 9 = Sv48 (4 niveaux). |
+
+#### Entrée de table de pages Sv39
+
+| Bits | Nom | Description |
+| --- | --- | --- |
+| 0 | **V** | Valid : l'entrée est utilisable. |
+| 1 | **R** | Readable. |
+| 2 | **W** | Writable (interdit sans R). |
+| 3 | **X** | Executable. |
+| 4 | **U** | Accessible depuis le mode utilisateur. |
+| 5 | **G** | Global : non invalidée lors d'un changement d'ASID. |
+| 6 | **A** | Accessed : mis à 1 au premier accès, ou faute selon les implémentations. |
+| 7 | **D** | Dirty : mis à 1 à la première écriture. |
+| 10 - 53 | **PPN** | Numéro de page physique visé. |
+
+Une entrée dont **R, W et X sont tous nuls** ne décrit pas une page : elle
+pointe vers la table du niveau inférieur. C'est ce qui distingue une feuille
+d'un nœud, là où x86 utilise un bit dédié (PS) et ARM le bit 1.
+
+#### Le registre SSTATUS
+
+| Bit | Nom | Description |
+| --- | --- | --- |
+| 1 | **SIE** | Supervisor Interrupt Enable : équivalent de `IF` (x86) ou du masque `I` (ARM). |
+| 5 | **SPIE** | Valeur qu'avait SIE avant la trappe, restaurée par `sret`. |
+| 8 | **SPP** | Mode d'où venait la trappe : 0 = U, 1 = S. |
+| 18 | **SUM** | Autorise le noyau à lire les pages marquées « utilisateur ». |
+| 19 | **MXR** | Rend lisibles les pages seulement exécutables. |
+
+#### Le registre SCAUSE
+
+Il n'existe ni IDT ni table de vecteurs : en mode direct, **toutes** les causes
+arrivent sur l'unique adresse inscrite dans `stvec`, et c'est `scause` qui dit
+ce qui s'est produit.
+
+| Bits | Description |
+| --- | --- |
+| 63 | 1 = interruption asynchrone, 0 = exception synchrone. |
+| 0 - 62 | Code de la cause. |
+
+| Code | Interruption (bit 63 = 1) | Exception (bit 63 = 0) |
+| --- | --- | --- |
+| 1 | Logicielle | Accès instruction interdit |
+| 2 | — | Instruction illégale |
+| 5 | **Minuterie** | Accès en lecture interdit |
+| 9 | **Externe (PLIC)** | `ecall` depuis le mode S |
+| 12 | — | Faute de page (instruction) |
+| 13 | — | Faute de page (lecture) |
+| 15 | — | Faute de page (écriture) |
+
+Les registres compagnons sont `sepc` (adresse de reprise), `stval` (adresse ou
+instruction fautive) et `sscratch` (brouillon réservé au noyau).
+
+---
+
 ## 5. Description des modules
 
 ### Arborescence
 
 ```
 kernel/
-  main.cpp                  kmain() : séquence de démarrage, identique aux deux architectures
+  src/main.cpp              kmain() : séquence de démarrage, identique à toutes les architectures
   include/
     std/                    <cstdint>, <cstddef>, <cstdarg> sans extension (voir plus bas)
     cstdint.hpp ...         remplaçants bare-metal des en-têtes standard
@@ -218,7 +333,8 @@ kernel/
     arch/<arch>/            descriptions de registres, publiques mais spécifiques
     lib/                    conteneurs maison (String, Vector, Queue, Buffer)
   src/
-    core/                   console formatée, panic, mémoire, chaînes, BootInfo
+    core/                   console formatée, panic, mémoire, chaînes, BootInfo,
+                            lecteur de Device Tree partagé par ARM et RISC-V
     arch/<arch>/            implémentation de la HAL pour une architecture
       boot/                 assembleur de démarrage, vecteurs, commutation de contexte
       include/              en-têtes privés à l'architecture (GDT, IDT, PIC, GIC…)
@@ -229,19 +345,26 @@ os/                         couche au-dessus du noyau (point d'entrée OsMain)
 
 ### La HAL (`kernel/include/hal/`)
 
-| Module | Rôle | x86_64 | AArch64 |
-| --- | --- | --- | --- |
-| `cpu` | Arrêt, masquage des interruptions, identification | GDT + TSS, CPUID, `cli`/`sti` | EL1 + SCTLR_EL1, MIDR_EL1, `daifset`/`daifclr` |
-| `interrupt` | Table des vecteurs et contrôleur | IDT 64 bits + PIC 8259A | VBAR_EL1 + GICv2 |
-| `mmu` | Pagination, `Map`/`Unmap`/`SetFlags` | PML4 → PDPT → PD → PT (CR3) | L0 → L3 (TTBR0/TTBR1, MAIR, TCR) |
-| `timer` | Tick périodique et callbacks | PIT 8254 sur l'IRQ 0 | Generic Timer sur le PPI 27 |
-| `io` | Accès aux périphériques | `in`/`out` + MMIO | MMIO seul (`HasPortIo()` renvoie `false`) |
-| `thread` | Contexte matériel d'un fil | pile + rbx/rbp/r12-r15 | pile + x19-x30 |
-| `console` | Diagnostic précoce | VGA texte 80x25 + UART 16550 | UART PL011 |
-| `boot_info` | Carte mémoire normalisée | tags Multiboot2 | Device Tree aplati |
+| Module | Rôle | x86_64 | AArch64 | RISC-V 64 |
+| --- | --- | --- | --- | --- |
+| `cpu` | Arrêt, masquage des interruptions, identification | GDT + TSS, CPUID, `cli`/`sti` | EL1 + SCTLR_EL1, MIDR_EL1, `daifset`/`daifclr` | mode S, `sstatus.SIE`, identité via SBI |
+| `interrupt` | Table des vecteurs et contrôleur | IDT 64 bits + PIC 8259A | VBAR_EL1 + GICv2 | `stvec` + PLIC |
+| `mmu` | Pagination, `Map`/`Unmap`/`SetFlags` | PML4 → PDPT → PD → PT (CR3) | L0 → L3 (TTBR0/TTBR1, MAIR, TCR) | Sv39, 3 niveaux (`satp`) |
+| `timer` | Tick périodique et callbacks | PIT 8254 sur l'IRQ 0 | Generic Timer sur le PPI 27 | CSR `time` + `sbi_set_timer` |
+| `io` | Accès aux périphériques | `in`/`out` + MMIO | MMIO seul (`HasPortIo()` renvoie `false`) | MMIO seul |
+| `thread` | Contexte matériel d'un fil | pile + rbx/rbp/r12-r15 | pile + x19-x30 | pile + ra/s0-s11 |
+| `console` | Diagnostic précoce | VGA texte 80x25 + UART 16550 | UART PL011 | UART NS16550A projeté en mémoire |
+| `boot_info` | Carte mémoire normalisée | tags Multiboot2 | Device Tree aplati | Device Tree aplati |
 
-`HAL::EarlyInit()` traduit les paramètres bruts du chargeur en `BootInfo` ; tout le
-reste de `kmain()` ignore alors totalement le protocole de démarrage employé.
+Trois façons très différentes de recevoir la main s'y trouvent réunies : sur
+x86_64, le noyau est un exécutable Multiboot2 que GRUB2 charge en mode protégé
+32 bits, à charge pour lui de passer en Long Mode ; sur AArch64, le firmware
+saute directement sur l'image, éventuellement à un niveau d'exception trop
+élevé ; sur RISC-V, un firmware en mode machine (OpenSBI) reste résident et
+continue de rendre des services au noyau, qui s'exécute en mode superviseur.
+
+`HAL::EarlyInit()` absorbe ces trois protocoles ; le reste de `kmain()` est
+identique.
 
 ### Pourquoi des en-têtes standard maison
 
@@ -262,6 +385,9 @@ make run                # démarre l'ISO sous QEMU
 make ARCH=aarch64       # produit build/bin/kernel-aarch64.img
 make ARCH=aarch64 run   # démarre l'image sous QEMU (machine « virt »)
 
+make ARCH=riscv64       # produit build/bin/kernel-riscv64.bin
+make ARCH=riscv64 run   # démarre sous QEMU, via le firmware OpenSBI
+
 make kernel             # édition de liens partielle du noyau seul
 make clean / re / help
 ```
@@ -272,11 +398,26 @@ make clean / re / help
 | --- | --- | --- | --- | --- |
 | x86_64 | `g++` natif | `nasm` | `ld` | ISO GRUB2 (Multiboot2) |
 | aarch64 | `aarch64-*-g++` sinon `clang++ --target=aarch64-none-elf` | le compilateur (`.S`) | `ld` croisé sinon `ld.lld` | image brute `-kernel` |
+| riscv64 | `riscv64-*-g++` sinon `clang++ --target=riscv64-unknown-elf` | le compilateur (`.S`) | `ld` croisé sinon `ld.lld` | ELF `-kernel`, relayé par OpenSBI |
 
-Aucun GCC croisé n'est nécessaire pour AArch64 : Clang cible toutes les
-architectures nativement, et `arch.mk` bascule automatiquement sur lui si aucun
-`aarch64-*-g++` n'est trouvé. La conversion en image brute demande alors
+Aucun GCC croisé n'est indispensable : Clang cible toutes les architectures
+nativement, et chaque `arch.mk` bascule automatiquement sur lui si le GCC croisé
+correspondant est absent. La conversion en image brute demande alors
 `llvm-objcopy`, l'`objcopy` de binutils ne sachant lire que les objets de l'hôte.
+
+Le jeu d'instructions RISC-V retenu est `rv64imac_zicsr_zifencei`. `zicsr` doit
+être demandé explicitement : depuis la version 2.2 de la spécification, l'accès
+aux CSR ne fait plus partie du jeu de base, et sans lui la moindre instruction
+`csrr` est refusée à l'assemblage. Le flottant est volontairement exclu, le
+noyau ne sauvegardant pas l'état FPU lors d'un changement de contexte.
+
+### Pourquoi un média de démarrage différent par architecture
+
+| Architecture | Média | Raison |
+| --- | --- | --- |
+| x86_64 | ISO GRUB2 | GRUB cherche l'en-tête Multiboot2 dans les 32 Kio de tête |
+| aarch64 | binaire brut | voir ci-dessous |
+| riscv64 | ELF | OpenSBI lit l'ELF et transmet le Device Tree dans tous les cas |
 
 ### Pourquoi une image brute sur AArch64
 

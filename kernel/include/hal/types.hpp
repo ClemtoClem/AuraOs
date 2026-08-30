@@ -33,6 +33,7 @@ namespace HAL {
         Unknown,
         X86_64,
         AArch64,
+        RiscV64,
     };
 
     /// @returns L'architecture pour laquelle ce noyau a ete compile.
