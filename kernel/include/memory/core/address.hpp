@@ -242,6 +242,24 @@ namespace kernel::memory {
         }
     };
 
+    /**
+     * @brief Adresse telle qu'un peripherique la voit sur le bus.
+     *
+     * Sans IOMMU, elle coincide avec l'adresse physique — mais les deux ne sont
+     * pas le meme concept, et les confondre est precisement ce qui rend
+     * douloureuse l'arrivee d'une IOMMU. Avec elle, le peripherique voit un
+     * espace d'adressage qui lui est propre : la memoire qu'il croit contigue
+     * peut etre dispersee, et l'adresse qu'il emet n'a plus aucun rapport avec
+     * celle du bus memoire.
+     *
+     * Certains bus imposent en outre un decalage fixe entre les deux, meme sans
+     * IOMMU. Un type distinct rend ces cas representables plutot que subis.
+     */
+    class DeviceAddress : public AddressBase<DeviceAddress> {
+    public:
+        using AddressBase::AddressBase;
+    };
+
     /// Litteraux de confort, reserves aux constantes ecrites a la main.
     constexpr PhysicalAddress operator""_phys(unsigned long long value) {
         return PhysicalAddress{static_cast<std::uint64_t>(value)};

@@ -135,7 +135,12 @@ void VPrintf(const char* format, va_list arguments) {
             case Length::Int:      value = va_arg(arguments, int);          break;
             case Length::Long:     value = va_arg(arguments, long);         break;
             case Length::LongLong: value = va_arg(arguments, long long);    break;
-            case Length::Size:     value = va_arg(arguments, std::size_t);  break;
+            // %zd designe le type signe correspondant a size_t : la
+            // conversion est voulue, et c'est bien un entier signe qui a ete
+            // transmis par l'appelant.
+            case Length::Size:
+                value = static_cast<std::int64_t>(va_arg(arguments, std::size_t));
+                break;
             }
 
             const bool negative = value < 0;

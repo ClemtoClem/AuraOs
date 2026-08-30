@@ -1,0 +1,266 @@
+/**
+ * @file test_dma.cpp
+ * @brief Tests des tampons DMA, de la mémoire contigue et du MMIO.
+ */
+
+#include "arch/current_cache.hpp"
+#include "memory/dma/dma_allocator.hpp"
+#include "memory/mmio/mmio_mapping.hpp"
+#include "test/framework.hpp"
+
+using kernel::memory::ContiguousAllocator;
+using kernel::memory::DeviceAddress;
+using kernel::memory::DmaConstraints;
+using kernel::memory::DmaDirection;
+using kernel::memory::MemoryError;
+using kernel::memory::MmioRegion;
+using kernel::memory::NoIommu;
+using kernel::memory::PhysicalAddress;
+namespace Page = kernel::memory::Page;
+
+REGISTER_TEST(contiguous, allocation, kernel::test::Phase::Dma, 0) {
+    auto& frames = kernel::memory::PhysicalMemory();
+    const std::uint64_t avant = frames.FreePageCount();
+
+    ContiguousAllocator allocator(frames);
+
+    const auto region = allocator.Allocate(8);
+    KTEST_ASSERT_TRUE(region.IsOk());
+    KTEST_EXPECT_EQ(region.Value().pages, 8u);
+    KTEST_EXPECT_EQ(region.Value().Bytes(), 8u * Page::SIZE);
+
+    // Un bloc binaire est aligne sur sa propre taille : c'est ce qui garantit la
+    // contiguite physique reelle, et non seulement un compte de trames.
+    KTEST_EXPECT_TRUE(region.Value().physical.IsAlignedTo(8 * Page::SIZE));
+
+    // Chaque trame de la plage doit se suivre. Une plage « contigue » dont les
+    // trames sont dispersees ferait ecrire le controleur au-dela de la premiere.
+    const auto range = region.Value().Range();
+    KTEST_EXPECT_EQ(range.Length(), 8u * Page::SIZE);
+    KTEST_EXPECT_EQ(range.End().Value() - range.Start().Value(), 8u * Page::SIZE);
+
+    allocator.Free(region.Value());
+    KTEST_EXPECT_EQ(frames.FreePageCount(), avant);
+
+    // Au-dela de l'ordre maximal, l'echec doit etre franc et non une recherche
+    // interminable.
+    const auto trop = allocator.Allocate(ContiguousAllocator::MAX_PAGES + 1);
+    KTEST_ASSERT_TRUE(trop.IsError());
+    KTEST_EXPECT_EQ(trop.Error(), MemoryError::UnsupportedPageSize);
+    KTEST_EXPECT_TRUE(allocator.Allocate(0).IsError());
+}
+
+REGISTER_TEST(iommu, absence, kernel::test::Phase::Dma, 1) {
+    // Sans IOMMU, la traduction est l'identite — mais les types restent
+    // distincts, ce qui garde le code des pilotes correct le jour ou une vraie
+    // unite s'interpose.
+    KTEST_EXPECT_FALSE(NoIommu::IsPresent());
+
+    const PhysicalAddress physical{0x1234'5000};
+    const auto device = NoIommu::Map(physical, 4096);
+    KTEST_ASSERT_TRUE(device.IsOk());
+    KTEST_EXPECT_EQ(device.Value().Value(), physical.Value());
+
+    KTEST_EXPECT_EQ(NoIommu::ToPhysical(device.Value()).Value(), physical.Value());
+    KTEST_EXPECT_TRUE(NoIommu::Unmap(device.Value(), 4096).IsOk());
+}
+
+REGISTER_TEST(dma, tampon, kernel::test::Phase::Dma, 10) {
+    auto& frames = kernel::memory::PhysicalMemory();
+    auto& dma    = kernel::memory::Dma();
+
+    KTEST_ASSERT_TRUE(dma.IsReady());
+    const std::uint64_t avant = frames.FreePageCount();
+
+    {
+        const auto buffer = dma.Allocate(8192);
+        KTEST_ASSERT_TRUE(buffer.IsOk());
+
+        const auto& tampon = buffer.Value();
+        KTEST_EXPECT_TRUE(tampon.IsValid());
+        KTEST_EXPECT_EQ(tampon.Bytes(), 8192u);
+        KTEST_EXPECT_NE(tampon.Data(), static_cast<void*>(nullptr));
+
+        // Les trois adresses doivent etre coherentes entre elles. Sans IOMMU,
+        // l'adresse peripherique vaut l'adresse physique — mais elle transite
+        // par un type distinct.
+        KTEST_EXPECT_EQ(tampon.Device().Value(), tampon.Physical().Value());
+        KTEST_EXPECT_TRUE(tampon.Physical().IsAlignedTo(Page::SIZE));
+
+        // Un tampon neuf doit etre nul : sans cela, il exposerait au
+        // peripherique ce que son precedent proprietaire y avait laisse.
+        const auto* octets = static_cast<const std::uint8_t*>(tampon.Data());
+        for (std::size_t index = 0; index < 256; ++index) {
+            KTEST_ASSERT_EQ(octets[index], std::uint8_t{0});
+        }
+
+        // La discipline de coherence doit s'executer sans faute, quelle que soit
+        // l'architecture — barrieres sur x86 et RISC-V, entretien reel sur ARM.
+        auto* donnees = static_cast<std::uint8_t*>(tampon.Data());
+        donnees[0] = 0xAB;
+        tampon.PrepareForDevice();
+        tampon.CompleteFromDevice();
+        KTEST_EXPECT_EQ(donnees[0], std::uint8_t{0xAB});
+    }
+
+    // La destruction doit rendre les trames et retirer la traduction.
+    KTEST_EXPECT_EQ(frames.FreePageCount(), avant);
+}
+
+REGISTER_TEST(dma, contraintes, kernel::test::Phase::Dma, 11) {
+    auto& frames = kernel::memory::PhysicalMemory();
+    auto& dma    = kernel::memory::Dma();
+    const std::uint64_t avant = frames.FreePageCount();
+
+    {
+        // Un controleur limite a 32 bits d'adresse : le servir au-dela ferait
+        // ecrire le transfert ailleurs, sans le moindre signal d'erreur.
+        auto contraintes = DmaConstraints::Bits32();
+        contraintes.direction = DmaDirection::ToDevice;
+
+        const auto buffer = dma.Allocate(4096, contraintes);
+        KTEST_ASSERT_TRUE(buffer.IsOk());
+        KTEST_EXPECT_LE(buffer.Value().Physical(), contraintes.max_address);
+
+        // Un sens unique doit rester correct : PrepareForDevice n'a rien a faire
+        // pour un transfert entrant, CompleteFromDevice rien pour un sortant.
+        buffer.Value().PrepareForDevice();
+        buffer.Value().CompleteFromDevice();
+    }
+    KTEST_EXPECT_EQ(frames.FreePageCount(), avant);
+
+    {
+        // Alignement severe impose par un controleur.
+        DmaConstraints contraintes{};
+        contraintes.alignment = 64 * 1024;
+
+        const auto buffer = dma.Allocate(4096, contraintes);
+        KTEST_ASSERT_TRUE(buffer.IsOk());
+        KTEST_EXPECT_TRUE(buffer.Value().Physical().IsAlignedTo(64 * 1024));
+    }
+    KTEST_EXPECT_EQ(frames.FreePageCount(), avant);
+
+    // Sans IOMMU, un tampon disperse est irrecevable.
+    DmaConstraints disperse{};
+    disperse.contiguous = false;
+    const auto refus = dma.Allocate(4096, disperse);
+    KTEST_ASSERT_TRUE(refus.IsError());
+    KTEST_EXPECT_EQ(refus.Error(), MemoryError::InvalidState);
+
+    KTEST_EXPECT_TRUE(dma.Allocate(0).IsError());
+}
+
+REGISTER_TEST(dma, transfert_de_propriete, kernel::test::Phase::Dma, 12) {
+    auto& frames = kernel::memory::PhysicalMemory();
+    const std::uint64_t avant = frames.FreePageCount();
+
+    {
+        auto premier = kernel::memory::Dma().Allocate(4096);
+        KTEST_ASSERT_TRUE(premier.IsOk());
+
+        auto tampon = static_cast<kernel::memory::DmaBuffer&&>(premier.Value());
+        const auto physique = tampon.Physical();
+
+        // Le deplacement doit transferer la propriete, pas la dupliquer : sans
+        // cela, les trames seraient rendues deux fois.
+        auto second = static_cast<kernel::memory::DmaBuffer&&>(tampon);
+        KTEST_EXPECT_TRUE(second.IsValid());
+        KTEST_EXPECT_FALSE(tampon.IsValid());
+        KTEST_EXPECT_EQ(second.Physical().Value(), physique.Value());
+    }
+
+    KTEST_EXPECT_EQ(frames.FreePageCount(), avant);
+}
+
+REGISTER_TEST(mmio, projection, kernel::test::Phase::Dma, 20) {
+    // Une trame prise a la main joue le role d'un peripherique : elle ne doit
+    // pas etre liberee par le demappage.
+    auto& frames = kernel::memory::PhysicalMemory();
+    const auto faux_peripherique = frames.AllocatePage();
+    KTEST_ASSERT_TRUE(faux_peripherique.IsOk());
+
+    // Un premier cycle sert de rodage : projeter dans une partie encore vierge
+    // de l'espace d'adressage y fait naitre des tables intermediaires, que le
+    // demappage ne recupere pas — elles resservent au mappage suivant. Relever
+    // la reference apres ce cycle isole ce que le test veut reellement mesurer.
+    {
+        const auto rodage = kernel::memory::MapDevice(
+            faux_peripherique.Value().Address(), 256, "rodage");
+        KTEST_ASSERT_TRUE(rodage.IsOk());
+    }
+
+    const std::uint64_t avant = frames.FreePageCount();
+
+    {
+        const auto region = kernel::memory::MapDevice(
+            faux_peripherique.Value().Address(), 256, "faux-peripherique");
+        KTEST_ASSERT_TRUE(region.IsOk());
+
+        const auto& mmio = region.Value();
+        KTEST_EXPECT_TRUE(mmio.IsValid());
+        KTEST_EXPECT_EQ(mmio.Bytes(), 256u);
+        KTEST_EXPECT_EQ(mmio.Physical().Value(),
+                        faux_peripherique.Value().Address().Value());
+
+        // Les attributs doivent etre ceux d'un peripherique : traiter un
+        // registre comme de la RAM autoriserait le cache a retenir ses valeurs.
+        const auto attributs =
+            kernel::memory::KernelSpace().FindArea(mmio.Base());
+        KTEST_ASSERT_TRUE(attributs.IsSome());
+        KTEST_EXPECT_EQ(attributs.Unwrap()->attributes.type,
+                        kernel::memory::MemoryType::Device);
+
+        // Aller-retour a travers un accesseur : c'est de la RAM deguisee, donc
+        // relire ce qu'on ecrit est ici legitime.
+        const auto registre = mmio.At<std::uint32_t>(0);
+        registre = 0xDEAD'BEEF;
+        mmio.Barrier();
+        KTEST_EXPECT_EQ(registre.Read(), 0xDEAD'BEEFu);
+
+        const auto lecture_seule = mmio.ReadOnlyAt<std::uint32_t>(0);
+        KTEST_EXPECT_EQ(lecture_seule.Read(), 0xDEAD'BEEFu);
+
+        // Ecriture seule : la lecture ne compile pas, c'est tout le mecanisme.
+        // Seul l'effet de l'ecriture est observable, par un autre accesseur.
+        const auto ecriture_seule = mmio.WriteOnlyAt<std::uint32_t>(4);
+        ecriture_seule = 0x1234'5678;
+        mmio.Barrier();
+        KTEST_EXPECT_EQ(mmio.At<std::uint32_t>(4).Read(), 0x1234'5678u);
+    }
+
+    // La projection est retiree, la trame du peripherique intacte.
+    KTEST_EXPECT_EQ(frames.FreePageCount(), avant);
+    frames.FreePage(faux_peripherique.Value());
+}
+
+REGISTER_TEST(cache, coherence, kernel::test::Phase::Dma, 30) {
+    // Les operations doivent s'executer sans faute sur les trois architectures.
+    // Ce test ne peut pas prouver la coherence — il faudrait un vrai
+    // peripherique — mais il verifie que les instructions employees sont
+    // legales, ce qui n'a rien d'evident : `dc civac` sur ARM leve une exception
+    // si la plage n'est pas mappee, et RISC-V n'a aucune instruction d'entretien
+    // dans son jeu de base.
+    alignas(256) static std::uint8_t tampon[512];
+
+    for (std::size_t index = 0; index < sizeof(tampon); ++index) {
+        tampon[index] = static_cast<std::uint8_t>(index);
+    }
+
+    const auto address =
+        kernel::memory::VirtualAddress{reinterpret_cast<std::uint64_t>(tampon)};
+
+    arch::Cache::CleanRange(address, sizeof(tampon));
+    arch::Cache::Barrier();
+
+    // Une plage non alignee doit etre traitee entierement : la ligne qui
+    // contient le premier octet doit l'etre aussi, sans quoi le debut du tampon
+    // resterait dans le cache.
+    arch::Cache::FlushRange(address + 1, sizeof(tampon) - 2);
+
+    for (std::size_t index = 0; index < sizeof(tampon); ++index) {
+        KTEST_ASSERT_EQ(tampon[index], static_cast<std::uint8_t>(index));
+    }
+
+    arch::Cache::SyncInstructions();
+    KTEST_EXPECT_GE(arch::Cache::LINE_SIZE, 16u);
+}

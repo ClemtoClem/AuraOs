@@ -294,7 +294,8 @@ REGISTER_TEST(heap, deux_chemins_melanges, kernel::test::Phase::Heap, 22) {
     void* blocs[COUNT] = {};
 
     for (std::size_t index = 0; index < COUNT; ++index) {
-        const std::size_t size = (index % 3 == 0) ? 8192 : (16 << (index % 5));
+        const std::size_t size =
+            (index % 3 == 0) ? std::size_t{8192} : (std::size_t{16} << (index % 5));
         blocs[index] = heap.Allocate(size);
         KTEST_ASSERT_NE(blocs[index], static_cast<void*>(nullptr));
         memset(blocs[index], static_cast<int>(index), size);

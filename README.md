@@ -192,28 +192,1308 @@ Construction d'un gestionnaire mémoire modulaire, cross-architecture et SMP-saf
   surcharges dimensionnées et alignées passent par le tas ; l'allocateur
   « bump » sur réserve statique a disparu.
 - [x] **6. Tests** — 9 tests en phase `Heap` ; 95 au total.
-- [ ] SLUB : cache par cœur au-dessus de `SlabCache`, avec repli sur la source
-  globale. Ce qui distingue SLUB du slab est précisément ce cache local ;
-  l'écrire avant le support multi-cœur dupliquerait l'allocateur sans rien
-  apporter, il est donc rattaché au jalon 5.
+- [ ] SLUB — reporté au jalon 5 bis, après le démarrage des cœurs secondaires :
+  ce qui le distingue du slab est son cache par cœur, qui n'a pas d'objet tant
+  qu'un seul cœur s'exécute.
 
-#### Jalon 5 — DMA, MMIO et SMP
+#### Jalon 5 — DMA et MMIO
 
 - [ ] Allocateur physiquement contigu, allocateur DMA, abstraction IOMMU.
 - [ ] Mappings MMIO en `MemoryType::Device`, gestion de cohérence de cache.
 - [ ] `WriteOnly<T>` : accesseur interdisant la lecture *à la compilation*.
   Aucune des trois architectures ne sait exprimer l'écriture seule dans une
   entrée de table de pages — x86_64 n'a aucun bit pour interdire la lecture,
-  RISC-V réserve l'encodage `R=0, W=1`, et les bits AP d'AArch64 en étage 1 ne couvrent que RO et RW. L'intention est donc portée par l'accesseur, là où elle protège réellement : registre d'émission d'un UART dont la lecture dépile la FIFO, sonnette d'interruption inter-cœurs, framebuffer jamais relu.
-- [ ] Caches per-CPU, TLB shootdown inter-cœurs.
+  RISC-V réserve l'encodage `R=0, W=1`, et les bits AP d'AArch64 en étage 1 ne
+  couvrent que RO et RW. L'intention est donc portée par l'accesseur, là où elle
+  protège réellement : registre d'émission d'un UART dont la lecture dépile la
+  FIFO, sonnette d'interruption inter-cœurs, framebuffer jamais relu.
+
+#### Jalon 5 bis — SMP, cœurs secondaires, STUB et infrastructure multi-threading
+
+Cette étape constitue le socle le plus critique de l'OS. Le passage d'un système mono-cœur à un système SMP (Symmetric MultiProcessing) introduit la vraie concurrence. Une erreur ici se traduit par des Heisenbugs (bugs aléatoires invisibles au débogage) : corruptions mémoire, deadlocks, ou variables lues depuis le mauvais cœur.
+
+L'objectif est de construire une infrastructure **SMP (Symmetric MultiProcessing) cross-architecture** permettant au noyau de :
+
+* détecter les processeurs/cœurs disponibles ;
+* démarrer les cœurs secondaires (barrières mémoire) ;
+* identifier le cœur actuellement exécuté ;
+* fournir une pile et des données privées à chaque cœur ;
+* fournir un accès en temps constant et sans verrou aux données locales de chaque cœur (PerCpu).
+* envoyer des interruptions inter-processeurs (IPI) ;
+* arrêter ou mettre en veille un cœur ;
+* synchroniser plusieurs cœurs ;
+* exécuter un thread différent sur chaque cœur ;
+* préparer le futur ordonnanceur SMP ;
+* fournir les primitives nécessaires au STUB et au système de threading.
+
+Le principe fondamental est le même que pour la MMU :
+
+> **Le kernel générique décrit ce qu'il veut faire ; le backend d'architecture décrit comment le processeur le fait.**
+
+Le code commun ne doit donc jamais connaître directement `APIC`, `PSCI`, `SBI`, `ICR`, `MPIDR_EL1`, `mhartid`, etc.
+
+---
+
+##### 5 bis.1 — Définir le modèle abstrait d'un CPU
+
+Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni prévisibles (ex: les APIC IDs peuvent être 0, 2, 4, 8). Si'il sont utilisés comme index de tableau, ils corrompront la mémoire.
+
+* [ ] **Créer `CpuId`** dans `memory/core/` ou un module CPU commun.
+
+  Un `CpuId` doit représenter de manière abstraite l'identité logique d'un processeur. C'est un identifiant logique continu (0, 1, 2, 3...) généré par le noyau.
+
+  Exemple conceptuel :
+
+  ```cpp
+  class CpuId {
+  public:
+      constexpr explicit CpuId(uint32_t value);
+
+      constexpr uint32_t Value() const;
+  };
+  ```
+
+  Ne pas utiliser directement :
+
+  * APIC ID x86 ;
+  * MPIDR ARM ;
+  * hart ID RISC-V ;
+
+  dans les couches génériques.
+
+  Le backend transforme l'identifiant matériel en identifiant logique utilisé par le kernel.
+
+* [ ] **Définir `CpuState`**
+
+  L'état d'un cœur (`Offline`, `Starting`, `Online`, `Stopping`, `Halted`).
+  Chaque CPU doit posséder un état logiciel indépendant :
+
+  ```text
+  CpuState
+  ├── CpuId
+  ├── état Online/Offline
+  ├── pointeur vers la pile noyau
+  ├── pointeur vers le thread courant
+  ├── pointeur vers le thread idle
+  ├── scheduler local
+  ├── données per-CPU
+  └── statistiques
+  ```
+
+  Exemple :
+
+  ```cpp
+  enum class CpuState {
+      Offline,
+      Starting,
+      Online,
+      Stopping,
+      Halted
+  };
+  ```
+
+  L'état doit permettre de synchroniser proprement le boot des cœurs secondaires.
+
+* [ ] Créer `CpuTopology` : Un registre global qui mappe les IDs matériels vers les CpuId logiques.
+  
+
+---
+
+##### 5 bis.2 — Détecter les processeurs disponibles
+
+* [ ] **Étendre `BootInfo` afin de représenter les CPU disponibles.**
+
+  La HAL doit pouvoir fournir une liste abstraite :
+
+  ```text
+  CPU 0 → Boot CPU
+  CPU 1 → Secondary
+  CPU 2 → Secondary
+  CPU 3 → Secondary
+  ...
+  ```
+
+* [ ] **Créer une abstraction `CpuTopology`.**
+
+  Elle doit permettre de connaître :
+
+  ```cpp
+  CpuTopology::Count()
+  CpuTopology::BootCpu()
+  CpuTopology::GetCpu(index)
+  CpuTopology::OnlineCount()
+  ```
+
+* [ ] **Ne pas supposer que les identifiants matériels sont continus.**
+
+  Exemple :
+
+  ```text
+  x86 APIC IDs : 0, 2, 4, 8
+  ARM MPIDR    : valeurs hiérarchiques
+  RISC-V hart : 0, 1, 4, 7
+  ```
+
+  Le kernel doit utiliser un index logique :
+
+  ```text
+  LogicalCpu 0 → HardwareCpu A
+  LogicalCpu 1 → HardwareCpu B
+  ...
+  ```
+
+---
+
+##### 5 bis.3 — Créer le backend `SmpBackend`
+
+* [ ] **Créer un Concept `SmpBackend`.**
+
+  Le contrat doit fournir au minimum :
+
+  ```cpp
+  template<typename T>
+  concept SmpBackend = requires {
+      T::Initialize();
+      T::CpuCount();
+      T::CurrentCpu();
+      T::StartCpu(CpuId, PhysicalAddress entry_point, VirtualAddress stack_top);
+      T::StopCpu(...);
+      T::SendIpi(CpuId, IpiReason);
+  };
+  ```
+
+  Les signatures exactes doivent utiliser les types forts du kernel.
+
+* [ ] Implémenter les backends spécifiques :
+
+  - x86_64 : Local APIC (Séquence INIT-SIPI-SIPI). Le trampoline doit être en 16-bits (Real Mode) puis repasser en 64-bits.
+
+  - AArch64 : Appel SMC/HVC via PSCI (CPU_ON).
+
+  - RISC-V64 : Appel ecall via OpenSBI (extension HSM, sbi_hart_start).
+
+* [ ] **Créer un point de sélection unique :**
+
+  ```text
+  arch/current_smp.hpp
+  ```
+
+  Ce fichier doit être l'unique endroit où le code générique sélectionne :
+
+  ```text
+  x86_64
+  aarch64
+  riscv64
+  ```
+
+* [ ] **Interdire les `#ifdef ARCH_*` dans le SMP générique.**
+
+  Les différences doivent rester dans :
+
+  ```text
+  arch/x86_64/
+  arch/aarch64/
+  arch/riscv64/
+  ```
+
+---
+
+##### 5 bis.4 — Démarrer le cœur secondaire x86_64
+
+* [ ] **Implémenter le Local APIC.**
+
+  Remplacer progressivement le PIC comme mécanisme principal des interruptions SMP.
+
+* [ ] **Implémenter l'initialisation du Local APIC.**
+
+  Le backend doit gérer notamment :
+
+  ```text
+  APIC ID
+  APIC base
+  LVT
+  Timer
+  ICR
+  EOI
+  ```
+
+* [ ] **Implémenter l'énumération des processeurs.**
+
+  Prévoir une abstraction permettant ultérieurement d'utiliser les informations ACPI/MADT.
+
+* [ ] **Implémenter la séquence INIT/SIPI.**
+
+  Le CPU BSP doit pouvoir :
+
+  ```text
+  BSP
+   │
+   ├── INIT
+   │
+   ├── SIPI
+   │
+   └── SIPI si nécessaire
+         ↓
+      AP démarre
+  ```
+
+* [ ] **Créer un trampoline SMP x86_64.**
+
+  Le trampoline doit être minimal et indépendant du kernel C++ complexe.
+
+  Il doit notamment :
+
+  ```text
+  entrer dans l'état CPU attendu
+  charger la GDT nécessaire
+  charger la pile du CPU
+  initialiser les registres nécessaires
+  établir le contexte CPU-local
+  appeler le bootstrap C++
+  ```
+
+* [ ] **Ne pas faire démarrer directement un AP dans `kmain()`.**
+
+  Le code doit passer par une abstraction générique :
+
+  ```cpp
+  Smp::StartCpu(cpu_id, entry_point, context);
+  ```
+
+---
+
+##### 5 bis.5 — Démarrer le cœur secondaire AArch64
+
+* [ ] **Créer le backend PSCI.**
+
+  AArch64 doit utiliser PSCI lorsque la plateforme le fournit.
+
+* [ ] **Implémenter `CPU_ON`.**
+
+  Le BSP doit pouvoir demander au firmware :
+
+  ```text
+  CPU_ON(target_cpu, entry_point, context)
+  ```
+
+* [ ] **Créer le trampoline ARM64.**
+
+  Il doit initialiser :
+
+  ```text
+  SP
+  TPIDR_EL1
+  contexte CPU-local
+  état d'exception
+  ```
+
+  avant d'appeler le code C++ générique.
+
+* [ ] **Vérifier le contexte MMU du CPU secondaire.**
+
+  Tous les CPU doivent rejoindre le kernel avec un espace d'adressage cohérent.
+
+* [ ] **Documenter les barrières nécessaires lors du démarrage.**
+
+  Le BSP doit publier les données de démarrage avant de demander au CPU secondaire de les consommer.
+
+---
+
+##### 5 bis.6 — Démarrer les harts secondaires RISC-V64
+
+* [ ] **Implémenter le backend SBI HSM.**
+
+  Utiliser :
+
+  ```text
+  sbi_hart_start()
+  ```
+
+  pour réveiller les harts secondaires.
+
+* [ ] **Créer le trampoline RISC-V64.**
+
+  Il doit récupérer :
+
+  ```text
+  hartid
+  contexte de démarrage
+  stack
+  page table
+  ```
+
+* [ ] **Initialiser `tp` avec les données CPU-locales.**
+
+  Le registre `tp` peut servir de base efficace pour accéder aux données per-CPU.
+
+* [ ] **Vérifier l'état de `satp` et du TLB.**
+
+  Le hart secondaire doit rejoindre le kernel avec un contexte MMU valide.
+
+---
+
+##### 5 bis.7 — Initialisation commune d'un CPU secondaire
+
+* [ ] **Créer `Cpu::EarlyInit()` générique.**
+
+* [ ] **Créer `Cpu::SecondaryInit()` générique.**
+
+  Séquence souhaitée :
+
+  ```text
+  CPU démarre
+      ↓
+  trampoline architecture-specific
+      ↓
+  stack CPU-local
+      ↓
+  identification CPU
+      ↓
+  initialisation CPU-local
+      ↓
+  GDT / exception state / CSR / registres
+      ↓
+  MMU
+      ↓
+  interrupt controller
+      ↓
+  timer local
+      ↓
+  scheduler local
+      ↓
+  CPU → Online
+  ```
+
+* [ ] **Créer une barrière de synchronisation BSP/AP.**
+
+  Le BSP doit pouvoir attendre :
+
+  ```cpp
+  while (OnlineCount() != ExpectedCpuCount()) {
+      Cpu::Relax();
+  }
+  ```
+
+  sans dépendre d'un mutex bloquant.
+
+---
+
+##### 5 bis.8 — Données per-CPU
+
+* [ ] **Créer un système `PerCpu<T>`.**
+
+  Le but est de pouvoir déclarer :
+
+  ```cpp
+  PerCpu<Scheduler> scheduler;
+  PerCpu<Thread*> current_thread;
+  PerCpu<CpuStats> statistics;
+  ```
+
+  avec une instance différente par CPU.
+
+* [ ] **Créer `CpuLocal` comme structure racine.**
+
+  Exemple :
+
+  ```text
+  CpuLocal
+  ├── CpuId
+  ├── current_thread
+  ├── idle_thread
+  ├── scheduler
+  ├── interrupt nesting
+  ├── preemption counter
+  ├── kernel stack
+  └── architecture-specific data
+  ```
+
+* [ ] **Fournir `Cpu::Current()` sans indirection globale coûteuse.**
+
+  Utiliser le mécanisme adapté à chaque architecture :
+
+  ```text
+  x86_64 → GS base / MSR
+  AArch64 → TPIDR_EL1
+  RISC-V → tp
+  ```
+
+  Le code générique ne doit cependant jamais connaître ces registres.
+
+* [ ] **Créer un backend `PerCpuBackend`.**
+
+---
+
+##### 5 bis.9 — Interruptions inter-processeurs (IPI)
+
+Les IPI constituent le mécanisme fondamental permettant aux CPU de communiquer rapidement entre eux.
+
+* [ ] **Créer une abstraction générique `Ipi`.**
+
+  Exemple :
+
+  ```cpp
+  enum class IpiReason {
+      Reschedule,
+      TlbShootdown,
+      Stop,
+      Wakeup,
+      Debug
+  };
+  ```
+
+* [ ] **Créer :**
+
+  ```cpp
+  SendIpi(CpuId cpu, IpiReason reason);
+  SendIpiAll(IpiReason reason);
+  SendIpiOthers(IpiReason reason);
+  ```
+
+* [ ] **Backend x86_64 :**
+
+  ```text
+  Local APIC ICR
+  ```
+
+* [ ] **Backend AArch64 :**
+
+  ```text
+  GIC SGI
+  ```
+
+* [ ] **Backend RISC-V64 :**
+
+  utiliser le mécanisme d'IPI fourni par la plateforme/SBI ou par l'extension matérielle disponible.
+
+* [ ] **Ajouter un handler générique IPI.**
+
+  Le dispatcher doit transformer :
+
+  ```text
+  interruption matérielle
+        ↓
+  raison IPI
+        ↓
+  action kernel
+  ```
+
+---
+
+##### 5 bis.10 — Préemption
+
+Avant l'ordonnanceur, créer les primitives nécessaires à la préemption.
+
+* [ ] **Créer un compteur `preempt_disable`.**
+
+  Exemple :
+
+  ```cpp
+  Cpu::DisablePreemption();
+  Cpu::EnablePreemption();
+  ```
+
+* [ ] **La préemption doit être CPU-local.**
+
+* [ ] **Empêcher un thread de migrer pendant certaines sections critiques.**
+
+* [ ] **Créer :**
+
+  ```cpp
+  Cpu::PreemptionEnabled()
+  ```
+
+* [ ] **Définir précisément les interactions :**
+
+  ```text
+  Interrupts
+  Spinlocks
+  Preemption
+  Scheduler
+  ```
+
+  afin d'éviter les deadlocks.
+
+---
+
+##### 5 bis.11 — Extension de `HAL::Thread`
+
+L'interface `HAL::Thread` existe déjà et représente actuellement le contexte matériel nécessaire à la commutation de contexte.
+
+* [ ] **Séparer `ThreadContext` et `Thread`.**
+
+  `ThreadContext` représente uniquement l'état CPU :
+
+  ```text
+  registers
+  stack pointer
+  instruction pointer
+  flags/status
+  architecture state
+  ```
+
+  `Thread` représente l'objet kernel complet :
+
+  ```text
+  Thread
+  ├── ThreadId
+  ├── état
+  ├── priorité
+  ├── stack
+  ├── contexte
+  ├── AddressSpace
+  ├── CPU préféré
+  └── CPU actuel
+  ```
+
+* [ ] **Conserver le contexte architecture-specific dans :**
+
+  ```text
+  arch/<arch>/thread_context.hpp
+  ```
+
+* [ ] **Ne pas exposer les registres matériels à l'ordonnanceur.**
+
+---
+
+##### 5 bis.12 — États d'un thread
+
+* [ ] **Créer une machine d'état générique.**
+
+  Exemple :
+
+  ```cpp
+  enum class ThreadState {
+      Created,
+      Ready,
+      Running,
+      Blocked,
+      Sleeping,
+      Terminated
+  };
+  ```
+
+* [ ] **Définir les transitions autorisées.**
+
+  Exemple :
+
+  ```text
+  Created → Ready
+  Ready → Running
+  Running → Ready
+  Running → Blocked
+  Blocked → Ready
+  Running → Terminated
+  ```
+
+* [ ] **Interdire les transitions invalides par des assertions/debug checks.**
+
+---
+
+##### 5 bis.13 — Thread Idle par CPU
+
+* [ ] **Créer un thread `idle` pour chaque CPU.**
+
+  Il ne doit jamais y avoir de CPU sans tâche exécutable.
+
+* [ ] **Créer :**
+
+  ```text
+  idle_cpu0
+  idle_cpu1
+  idle_cpu2
+  ...
+  ```
+
+* [ ] **L'Idle Thread doit utiliser l'instruction d'attente adaptée à l'architecture.**
+
+  Exemples :
+
+  ```text
+  x86_64 → HLT / PAUSE selon le contexte
+  AArch64 → WFI
+  RISC-V → mécanisme d'attente approprié
+  ```
+
+* [ ] **L'Idle Thread ne doit pas être considéré comme une tâche utilisateur normale.**
+
+---
+
+##### 5 bis.14 — Scheduler local
+
+Avant de créer un scheduler global, implémenter un scheduler local par CPU.
+
+* [ ] **Créer :**
+
+  ```text
+  Scheduler
+  ```
+
+* [ ] **Chaque CPU possède son propre scheduler.**
+
+  ```text
+  CPU0 → Scheduler0
+  CPU1 → Scheduler1
+  CPU2 → Scheduler2
+  CPU3 → Scheduler3
+  ```
+
+* [ ] **Créer une runqueue locale.**
+
+  Elle contient les threads prêts à s'exécuter sur le CPU.
+
+* [ ] **Première implémentation : round-robin.**
+
+  Objectif :
+
+  ```text
+  Thread A
+      ↓
+  timer tick
+      ↓
+  Thread B
+      ↓
+  timer tick
+      ↓
+  Thread C
+  ```
+
+* [ ] **La runqueue doit être protégée par un mécanisme adapté au SMP.**
+
+  Si elle est strictement CPU-local, son accès peut être beaucoup moins coûteux qu'une queue globale.
+
+---
+
+##### 5 bis.15 — Timer par CPU
+
+* [ ] **Transformer le timer en véritable timer local SMP.**
+
+  Le timer global ne doit pas être utilisé comme unique source de préemption.
+
+* [ ] **x86_64 :** utiliser le mécanisme de timer local APIC ou une source équivalente.
+
+* [ ] **AArch64 :** utiliser le Generic Timer par CPU.
+
+* [ ] **RISC-V64 :** utiliser le mécanisme de timer fourni par la plateforme/SBI, avec une abstraction permettant un timer indépendant par hart.
+
+* [ ] **Créer :**
+
+  ```cpp
+  CpuTimer::SetDeadline(...)
+  CpuTimer::Cancel()
+  ```
+
+* [ ] **Un timer peut déclencher :**
+
+  ```text
+  interruption
+      ↓
+  scheduler_tick()
+      ↓
+  besoin de reschedule ?
+      ↓
+  scheduler
+  ```
+
+---
+
+##### 5 bis.16 — Demande de rescheduling
+
+* [ ] **Ajouter un indicateur CPU-local :**
+
+  ```cpp
+  need_reschedule
+  ```
+
+* [ ] **Le timer positionne cet indicateur.**
+
+* [ ] **Le scheduler effectue la commutation à un point sûr.**
+
+* [ ] **Ajouter un IPI `Reschedule`.**
+
+  Lorsqu'un CPU doit réveiller un thread ou modifier l'état d'un thread actuellement exécuté sur un autre CPU :
+
+  ```text
+  CPU0
+    │
+    ├── thread devient Ready
+    │
+    ├── CPU1 possède le meilleur CPU
+    │
+    └── SendIpi(CPU1, Reschedule)
+                     ↓
+                  CPU1
+                     ↓
+                scheduler
+  ```
+
+---
+
+##### 5 bis.17 — Affinité CPU
+
+* [ ] **Ajouter une affinité CPU aux threads.**
+
+  Exemple :
+
+  ```cpp
+  CpuMask affinity;
+  ```
+
+* [ ] **Supporter :**
+
+  ```text
+  CPU unique
+  ensemble de CPUs
+  tous les CPUs
+  ```
+
+* [ ] **Le scheduler ne doit exécuter un thread que sur un CPU autorisé.**
+
+* [ ] **Préparer les futures API :**
+
+  ```cpp
+  SetAffinity(thread, mask);
+  GetAffinity(thread);
+  ```
+
+---
+
+##### 5 bis.18 — Migration des threads
+
+* [ ] **Permettre à un thread Ready de migrer entre CPUs.**
+
+  Exemple :
+
+  ```text
+  CPU0
+    ↓
+  thread Ready
+    ↓
+  migration
+    ↓
+  CPU2 runqueue
+  ```
+
+* [ ] **Interdire la migration d'un thread actuellement Running sans mécanisme explicite de préemption/commutation.**
+
+* [ ] **Protéger les opérations de migration par des locks compatibles SMP.**
+
+* [ ] **Prévoir les règles d'ordre des locks.**
+
+  Les migrations sont une source importante de deadlocks ; définir une convention globale avant d'ajouter un load balancing complexe.
+
+---
+
+##### 5 bis.19 — Load balancing
+
+Une fois le scheduler local fonctionnel :
+
+* [ ] **Mesurer la charge de chaque CPU.**
+
+* [ ] **Ajouter un compteur de threads Ready par CPU.**
+
+* [ ] **Créer un mécanisme de migration périodique.**
+
+* [ ] **Implémenter un load balancing simple.**
+
+  Exemple :
+
+  ```text
+  CPU0 : 8 threads
+  CPU1 : 1 thread
+  CPU2 : 2 threads
+  CPU3 : 1 thread
+
+          ↓
+
+  migration
+
+          ↓
+
+  CPU0 : 4
+  CPU1 : 3
+  CPU2 : 3
+  CPU3 : 2
+  ```
+
+* [ ] **Ne pas implémenter immédiatement un algorithme complexe.**
+
+  Commencer avec un équilibrage périodique simple puis optimiser après mesure.
+
+---
+
+##### 5 bis.20 — TLB Shootdown SMP
+
+Le mécanisme de TLB du VMM possède déjà un point d'extension prévu pour le shootdown inter-cœurs.
+
+* [ ] **Connecter `TlbManager::Shootdown()` au système IPI.**
+
+* [ ] Lorsqu'un CPU modifie une table de pages :
+
+  ```text
+  CPU0
+    │
+    ├── modification page table
+    │
+    ├── SendIpi(CPU1, TlbShootdown)
+    ├── SendIpi(CPU2, TlbShootdown)
+    │
+    └── attente éventuelle des ACK
+  ```
+
+* [ ] **Créer un mécanisme d'ACK.**
+
+* [ ] **Éviter les invalidations inutiles.**
+
+* [ ] **Supporter :**
+
+  ```text
+  invalidation d'une adresse
+  invalidation d'une plage
+  invalidation d'un contexte
+  ```
+
+* [ ] **Définir précisément les barrières mémoire nécessaires avant/après la publication des nouvelles tables.**
+
+---
+
+##### 5 bis.21 — Primitive générique `Cpu::Relax()`
+
+Le système possède déjà un mécanisme utilisé par les spinlocks via `HAL::CPU::Relax()`.
+
+* [ ] **Formaliser cette primitive dans la HAL.**
+
+* [ ] Backend :
+
+  ```text
+  x86_64 → PAUSE
+  AArch64 → YIELD
+  RISC-V64 → instruction/hint disponible
+  ```
+
+* [ ] **Cette primitive doit être utilisable par :**
+
+  ```text
+  spinlocks
+  attente SMP
+  scheduler
+  idle
+  synchronisation bootstrap
+  ```
+
+---
+
+##### 5 bis.22 — Synchronisation SMP avancée
+
+* [ ] Vérifier que `Atomic<T>` fonctionne réellement sur plusieurs cœurs.
+
+* [ ] Ajouter des tests de concurrence.
+
+* [ ] Tester :
+
+  ```text
+  atomic increment
+  compare_exchange
+  memory ordering
+  acquire/release
+  fences
+  ```
+
+* [ ] **Créer des tests SMP qui exécutent réellement plusieurs CPU.**
+
+  Exemple :
+
+  ```text
+  CPU0 ─┐
+  CPU1 ─┤
+  CPU2 ─┼── increment atomique
+  CPU3 ─┘
+  ```
+
+  puis vérifier la valeur finale.
+
+* [ ] Tester les spinlocks sous forte contention.
+
+* [ ] Tester les cas :
+
+  ```text
+  lock + interrupt
+  lock + preemption
+  lock + scheduler
+  lock + IPI
+  ```
+
+---
+
+##### 5 bis.23 — STUB
+
+Le STUB doit être construit au-dessus de l'infrastructure SMP et ne doit pas contenir de logique spécifique à une architecture.
+
+* [ ] **Définir précisément le rôle du STUB.**
+
+  Le STUB doit être le composant minimal permettant de :
+
+  ```text
+  démarrer un CPU
+       ↓
+  établir son environnement minimal
+       ↓
+  enregistrer son CpuLocal
+       ↓
+  appeler le kernel
+  ```
+
+* [ ] **Créer une interface :**
+
+  ```cpp
+  Stub::Start()
+  Stub::SecondaryEntry()
+  ```
+
+* [ ] **Séparer le trampoline assembleur du STUB C++.**
+
+  ```text
+  boot.S
+    ↓
+  trampoline
+    ↓
+  stub_entry()
+    ↓
+  Cpu::SecondaryInit()
+    ↓
+  Scheduler
+  ```
+
+* [ ] **Le trampoline ne doit faire que le minimum nécessaire.**
+
+* [ ] **Tout ce qui peut être fait en C++ doit sortir du trampoline assembleur.**
+
+---
+
+##### 5 bis.24 — Architecture du contexte d'exécution
+
+Définir clairement la séparation suivante :
+
+```text
+CPU
+ │
+ ├── CpuLocal
+ │
+ ├── Scheduler
+ │
+ ├── Current Thread
+ │       │
+ │       ├── ThreadContext
+ │       ├── Kernel Stack
+ │       └── AddressSpace
+ │
+ └── Interrupt Context
+```
+
+* [ ] **Un `ThreadContext` représente uniquement le contexte sauvegardable.**
+
+* [ ] **Un `InterruptContext` représente l'état sauvegardé lors d'une interruption.**
+
+* [ ] **Ne pas mélanger les deux.**
+
+* [ ] Documenter quels registres sont :
+
+  * caller-saved ;
+  * callee-saved ;
+  * sauvegardés par l'exception ;
+  * sauvegardés par le scheduler ;
+  * sauvegardés par le trampoline.
+
+---
+
+##### 5 bis.25 — Première commutation de thread
+
+* [ ] Créer deux threads kernel statiques.
+
+* [ ] Les placer dans la runqueue.
+
+* [ ] Démarrer le scheduler.
+
+* [ ] Vérifier :
+
+  ```text
+  Thread A
+      ↓
+  Thread B
+      ↓
+  Thread A
+      ↓
+  Thread B
+  ```
+
+* [ ] Ajouter un compteur par thread :
+
+  ```cpp
+  volatile / atomic execution_counter
+  ```
+
+* [ ] Vérifier que chaque thread progresse.
+
+---
+
+##### 5 bis.26 — Première exécution multi-cœur
+
+Une fois les CPU secondaires opérationnels :
+
+* [ ] Créer au moins un thread par CPU.
+
+* [ ] Vérifier que :
+
+  ```text
+  CPU0 → Thread0
+  CPU1 → Thread1
+  CPU2 → Thread2
+  CPU3 → Thread3
+  ```
+
+* [ ] Afficher périodiquement :
+
+  ```text
+  [SMP] CPU 0 online
+  [SMP] CPU 1 online
+  [SMP] CPU 2 online
+  [SMP] CPU 3 online
+
+  [SCHED] CPU0 running Thread0
+  [SCHED] CPU1 running Thread1
+  [SCHED] CPU2 running Thread2
+  [SCHED] CPU3 running Thread3
+  ```
+
+* [ ] Vérifier que le système reste stable sous interruptions simultanées.
+
+---
+
+##### 5 bis.27 — Tests SMP obligatoires
+
+Ajouter des tests dans la phase :
+
+```cpp
+kernel::test::Phase::Smp
+```
+
+Le framework possède déjà une phase `Smp`, ce qui permet de conserver la même stratégie de tests embarqués que pour `Core`, `Pma`, `Vmm` et `Heap`.
+
+Tests minimum :
+
+* [ ] Détection du nombre de CPU.
+* [ ] BSP correctement identifié.
+* [ ] Tous les CPU secondaires démarrent.
+* [ ] Chaque CPU possède un `CpuLocal` différent.
+* [ ] `Cpu::Current()` retourne le bon CPU.
+* [ ] Chaque CPU possède une pile distincte.
+* [ ] Chaque CPU possède un Idle Thread.
+* [ ] IPI CPU → CPU.
+* [ ] IPI broadcast.
+* [ ] IPI reschedule.
+* [ ] Atomic increment concurrent.
+* [ ] Spinlock concurrent.
+* [ ] Création simultanée de threads.
+* [ ] Exécution simultanée de threads.
+* [ ] Commutation de contexte.
+* [ ] Migration de thread.
+* [ ] TLB shootdown.
+* [ ] Arrêt propre d'un CPU secondaire.
+
+---
+
+##### 5 bis.28 — Critère de validation du Jalon 5 bis
+
+Le jalon est considéré comme terminé lorsque le kernel peut démarrer sous QEMU sur les trois architectures et afficher quelque chose de similaire à :
+
+```text
+[SMP] detected CPUs: 4
+[SMP] boot CPU: 0
+
+[SMP] starting CPU 1 ... OK
+[SMP] starting CPU 2 ... OK
+[SMP] starting CPU 3 ... OK
+
+[SMP] online CPUs: 4/4
+
+[SMP] CPU 0 online
+[SMP] CPU 1 online
+[SMP] CPU 2 online
+[SMP] CPU 3 online
+
+[SCHED] scheduler initialized
+[SCHED] CPU 0 -> idle
+[SCHED] CPU 1 -> idle
+[SCHED] CPU 2 -> idle
+[SCHED] CPU 3 -> idle
+
+[SCHED] thread 1 -> CPU 0
+[SCHED] thread 2 -> CPU 1
+[SCHED] thread 3 -> CPU 2
+[SCHED] thread 4 -> CPU 3
+
+[SMP] IPI test ............ OK
+[SMP] atomic test .......... OK
+[SMP] spinlock test ........ OK
+[SMP] context switch ....... OK
+```
+
+Le kernel doit rester stable après plusieurs milliers de commutations et interruptions.
+
+---
+
+##### 5 bis.29 — Ordre strict d'implémentation
+
+Pour éviter de créer des dépendances circulaires, respecter cet ordre :
+
+```text
+1. CpuId
+       ↓
+2. CpuTopology
+       ↓
+3. SmpBackend
+       ↓
+4. démarrage CPU secondaires
+       ↓
+5. CpuLocal / PerCpu
+       ↓
+6. IPI
+       ↓
+7. timer local
+       ↓
+8. préemption
+       ↓
+9. ThreadContext
+       ↓
+10. Thread
+       ↓
+11. Idle Thread
+       ↓
+12. Scheduler local
+       ↓
+13. context switch
+       ↓
+14. round-robin
+       ↓
+15. reschedule IPI
+       ↓
+16. migration
+       ↓
+17. load balancing
+       ↓
+18. TLB shootdown
+       ↓
+19. SLUB / caches per-CPU
+```
+
+Ne pas implémenter le load balancing avant d'avoir une commutation de contexte fiable.
+
+Ne pas implémenter le SLUB avant que `PerCpu` et le SMP fonctionnent correctement.
+
+Ne pas implémenter le TLB shootdown avant que les IPI soient fiables.
+
+---
+
+##### 5 bis.30 — Architecture cible finale
+
+L'infrastructure doit progressivement converger vers :
+
+```text
+                         Kernel
+                           │
+             ┌─────────────┴─────────────┐
+             │                           │
+          Scheduler                    VMM
+             │                           │
+      ┌──────┼──────┐             TLB Manager
+      │      │      │                   │
+    CPU0   CPU1   CPU2 ...              │
+      │      │      │                   │
+  CpuLocal CpuLocal CpuLocal            │
+      │      │      │                   │
+      └──────┼──────┴───────────────────┘
+             │
+            IPI
+             │
+      ┌──────┼─────────┐
+      │      │         │
+    x86_64 AArch64 RISC-V64
+      │      │         │
+    APIC    GIC       SBI/HW
+```
+
+La règle architecturale reste :
+
+```text
+                    GENERIC KERNEL
+                         │
+             ┌───────────┴───────────┐
+             │                       │
+        SMP abstraction        Scheduler
+             │
+             ▼
+       SmpBackend concept
+             │
+       ┌─────┼──────┐
+       │     │      │
+      x86   ARM   RISC-V
+       │     │      │
+      APIC  GIC    SBI/HW
+```
+
+Le scheduler, les threads, les runqueues, les mécanismes de migration et les primitives de synchronisation ne doivent jamais dépendre directement de l'APIC, du GIC ou de la SBI.
+
+---
+
+### Dépendances avec les autres jalons
+
+Le développement SMP doit également servir de fondation aux futures étapes du projet :
+
+```text
+Jalon 5 bis — SMP
+       │
+       ├──→ SLUB / Per-CPU caches
+       │
+       ├──→ TLB Shootdown
+       │
+       ├──→ Scheduler
+       │
+       ├──→ Threading
+       │
+       ├──→ Ring 3 / EL0 / User mode
+       │
+       └──→ Processus
+
+SMP
+ │
+ ├── Atomic
+ ├── Spinlock
+ ├── IPI
+ ├── Timer
+ ├── Thread Context
+ └── Per-CPU
+        │
+        ▼
+    Scheduler
+        │
+        ▼
+    Multi-threading
+        │
+        ▼
+    Multi-process
+```
+
+Le **STUB doit donc rester minimal** : son rôle est de transformer un CPU fraîchement réveillé en CPU capable d'entrer dans l'infrastructure générique du kernel. La politique d'exécution appartient ensuite au scheduler et non au STUB.
+
 
 #### Jalon 6 — Mémoire virtuelle avancée
 
 - [ ] Allocation paresseuse, Copy-on-Write, `MemoryBacking`, `SwapBackend`, `mmap`.
 
 ### Reste à faire
-- [ ] Ordonnanceur préemptif au-dessus de `HAL::Thread` et `HAL::Timer`.
-- [ ] Passage en Ring 3 / EL0 et appels système.
+
+- [ ] Passage en Ring 3 / EL0, appels système et espaces d'adressage utilisateur.
+- [ ] Processus, au-dessus des fils du jalon 8.
 
 ---
 

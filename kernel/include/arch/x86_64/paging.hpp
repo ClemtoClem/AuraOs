@@ -24,6 +24,7 @@
 #include "memory/core/memory_attributes.hpp"
 #include "memory/vmm/page_table.hpp"
 #include "memory/vmm/page_table_walker.hpp"
+#include "memory/vmm/page_fault.hpp"
 
 namespace x86_64 {
 

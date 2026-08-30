@@ -17,6 +17,7 @@
 #include "kernel/panic.hpp"
 #include "memory/pma/bootstrap.hpp"
 #include "memory/pma/zone.hpp"
+#include "memory/dma/dma_allocator.hpp"
 #include "memory/heap/kernel_heap.hpp"
 #include "memory/vmm/kernel_space.hpp"
 #include "test/framework.hpp"
@@ -182,6 +183,12 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
         kernel::Panic("Le tas du noyau n'a pas pu etre mis en service.");
     }
     kernel::test::Runner::RunPhase(kernel::test::Phase::Heap);
+
+    // --- 4 ter. Tampons DMA et projection des peripheriques ---
+    kernel::Console::Status(
+        kernel::memory::InitialiseDma(kernel::memory::PhysicalMemory()).IsOk(),
+        "Allocateur DMA");
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Dma);
 
     // --- 5. Source de temps ---
     const bool timer_ok = HAL::Timer::Init(TIMER_FREQUENCY_HZ);

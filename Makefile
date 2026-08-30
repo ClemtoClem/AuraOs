@@ -115,7 +115,7 @@ CXX_BASE_FLAGS := -std=c++$(ARCH_CXX_VERSION) -ffreestanding -nostdlib -nostdinc
                   -Wshadow -Wcast-align -Wnull-dereference \
                   -Wconversion -Wsign-conversion \
                   -Wold-style-cast -Wvla \
-                  -Wlogical-op -Wdouble-promotion -Wformat=2 \
+                  -Wdouble-promotion -Wformat=2 \
                   -O2 \
                   -DBAREMETAL -D$(ARCH_DEFINE) -DARCH_NAME=\"$(ARCH)\" \
                   -DKERNEL_TESTS=$(TESTS) \
@@ -130,6 +130,13 @@ CXX_BASE_FLAGS := -std=c++$(ARCH_CXX_VERSION) -ffreestanding -nostdlib -nostdinc
 # c'est lui qui rend <cstdint>, <bit> ou <type_traits> resolvables sous
 # -nostdinc++. Il reste distinct du premier pour qu'aucun en-tete du noyau ne
 # puisse etre atteint sans son chemin complet.
+# -Wlogical-op n'existe que chez GCC ; clang le signale comme option inconnue,
+# ce qui noierait les avertissements reels sous une ligne par fichier compile.
+CXX_IS_CLANG := $(shell $(CXX) --version 2>/dev/null | grep -ci clang)
+ifeq ($(CXX_IS_CLANG),0)
+  CXX_BASE_FLAGS += -Wlogical-op
+endif
+
 KERNEL_PUBLIC_INCLUDES := -I$(KERNELDIR)/include -I$(KERNELDIR)/include/std
 
 KERNEL_CORE_CXXFLAGS := $(CXX_BASE_FLAGS) $(ARCH_CXXFLAGS) $(KERNEL_PUBLIC_INCLUDES)

@@ -20,7 +20,10 @@ void* memset(void* destination, int value, std::size_t count) {
     word |= word << 16;
     word |= word << 32;
 
-    auto* words = reinterpret_cast<std::uint64_t*>(bytes);
+    // L'alignement sur huit octets vient d'etre etabli par la boucle
+    // precedente. Le passage par uintptr_t l'affirme au compilateur, qui ne
+    // peut pas le deduire d'un cast de pointeur a pointeur.
+    auto* words = reinterpret_cast<std::uint64_t*>(reinterpret_cast<std::uintptr_t>(bytes));
     while (count >= 8) {
         *words++ = word;
         count -= 8;
@@ -52,8 +55,12 @@ void* memcpy(void* destination, const void* source, std::size_t count) {
             *target++ = *origin++;
         }
 
-        auto*       target_words = reinterpret_cast<std::uint64_t*>(target);
-        const auto* origin_words = reinterpret_cast<const std::uint64_t*>(origin);
+        // Meme raison : les deux pointeurs viennent d'etre amenes sur une
+        // frontiere de huit octets, et partagent le meme alignement.
+        auto* target_words =
+            reinterpret_cast<std::uint64_t*>(reinterpret_cast<std::uintptr_t>(target));
+        const auto* origin_words = reinterpret_cast<const std::uint64_t*>(
+            reinterpret_cast<std::uintptr_t>(origin));
         while (count >= 8) {
             *target_words++ = *origin_words++;
             count -= 8;
