@@ -46,14 +46,7 @@ void operator delete[](void* pointer, std::size_t size) noexcept;
 // ====================================================================
 // PLACEMENT NEW
 // ====================================================================
-// N'alloue rien : construit l'objet a l'adresse fournie. Tres utilise dans un
-// noyau pour initialiser une structure a une adresse materielle imposee.
-// Ces surcharges restent `inline` dans l'en-tete, comme le veut la norme.
+// Fourni par <new>, le remplacant freestanding du projet : le definir ici aussi
+// le dupliquerait dans toute unite incluant les deux en-tetes.
 
-inline void* operator new(std::size_t, void* pointer) noexcept {
-    return pointer;
-}
-
-inline void* operator new[](std::size_t, void* pointer) noexcept {
-    return pointer;
-}
+#include <new>

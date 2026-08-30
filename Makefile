@@ -157,7 +157,9 @@ endif
 # atteint la derniere etape de kmain : cela couvre d'un coup le chargeur, la
 # console, la GDT/les vecteurs, le controleur d'interruptions, la MMU et la
 # minuterie.
-TEST_MARKER   := Noyau initialise
+# Marqueur imprime par kmain en fin de sequence. Volontairement mecanique :
+# c'est un contrat avec le noyau, pas une phrase destinee au lecteur.
+TEST_MARKER   := \[BOOT\] amorcage termine
 FAILURE_MARK  := FAILED
 TEST_TIMEOUT  ?= $(or $(ARCH_TEST_TIMEOUT),20)
 TEST_LOG       = $(LOGDIR)/$(ARCH)-serial.log

@@ -96,8 +96,19 @@ Construction d'un gestionnaire mémoire modulaire, cross-architecture et SMP-saf
 - [x] **8. `Ref<T>` et `RefMut<T>`** (`lib/ref.hpp`) — emprunts non propriétaires refusant de se lier à un temporaire.
 - [x] **9. `MemoryError`** (`memory/core/memory_error.hpp`) — erreurs du sous-système, `MemoryResult<T>` et `MemoryStatus`.
 - [x] **10. Tests** — 35 tests en phase `Core`, dont le cycle de vie des unions d'`Option` et de `Result`.
-- [ ] `Atomic<T>`, `Spinlock`, `IrqSpinlock`, `LockGuard`.
-- [ ] `BootstrapAllocator` alimenté par `HAL::BootInfo`.
+- [x] **11. Atomiques** (`memory/sync/atomic.hpp`) — `Atomic<T>` sur les builtins
+  du compilateur, `MemoryOrder`, `Fence` ; l'absence de verrou est vérifiée à la
+  compilation, un type non atomique refuse de compiler.
+- [x] **12. Verrous** (`memory/sync/spinlock.hpp`) — `Spinlock` en
+  test-and-test-and-set avec `HAL::CPU::Relax()`, `IrqSpinlock` restaurant
+  l'état exact des interruptions, `NullLock` pour les allocateurs mono-cœur.
+- [x] **13. Gardes** (`memory/sync/lock_guard.hpp`) — `LockGuard` et
+  `TryLockGuard`, polymorphisme statique sur le type de verrou.
+- [x] **14. Allocateur d'amorçage** (`memory/pma/bootstrap.hpp`) — découpe la
+  carte mémoire pour trouver la plus grande plage libre, distribue linéairement,
+  puis se retire en rendant son reliquat au futur PMA.
+- [x] **15. Tests** — 15 tests de plus, en phases `Sync` et `Bootstrap` ; 50 au
+  total, verts sur les trois architectures.
 
 #### Jalon 2 — Gestionnaire de mémoire physique
 

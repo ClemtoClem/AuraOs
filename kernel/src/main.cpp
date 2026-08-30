@@ -15,6 +15,7 @@
 #include "hal/hal.hpp"
 #include "kernel/console.hpp"
 #include "kernel/panic.hpp"
+#include "memory/pma/bootstrap.hpp"
 #include "test/framework.hpp"
 
 /**
@@ -141,6 +142,18 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     // de la pagination ni de la minuterie, autant les verifier au plus tot.
     kernel::test::Runner::RunPhase(kernel::test::Phase::Core);
 
+    // --- 3 ter. Allocateur d'amorcage ---
+    // Il rompt la dependance circulaire entre le gestionnaire physique et le
+    // gestionnaire virtuel : chacun a besoin de memoire pour ses structures,
+    // celui-ci n'a besoin que de la carte memoire.
+    const bool bootstrap_ok =
+        kernel::memory::Bootstrap().InitialiseFrom(HAL::GetBootInfo()).IsOk();
+    kernel::Console::Status(bootstrap_ok, "Allocateur d'amorcage");
+    if (!bootstrap_ok) {
+        kernel::Panic("Aucune plage de memoire physique libre exploitable.");
+    }
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Bootstrap);
+
     // --- 4. Pagination ---
     const bool mmu_ok = HAL::MMU::Init() && CheckMemoryMapping();
     kernel::Console::Status(mmu_ok, "Unite de gestion memoire (MMU)");
@@ -175,7 +188,13 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::Console::PrintLine("");
 
     kernel::Console::SetColor(Color::LightGreen, Color::Black);
-    kernel::Console::PrintLine("Noyau initialise. Passage a la couche OS.");
+    kernel::Console::PrintLine("Kernel initialise. Passage a la couche Userland.");
+
+    // Marqueur destine a l'outillage, et non au lecteur : la cible `make test`
+    // le recherche pour conclure que l'amorcage est alle jusqu'au bout. Le
+    // reformuler ferait echouer les tests de toutes les architectures, d'ou sa
+    // forme volontairement mecanique.
+    kernel::Console::PrintLine("[BOOT] amorcage termine");
     kernel::Console::SetColor(Color::LightGray, Color::Black);
 
     // --- 7. Main à la couche OS, si elle existe ---
