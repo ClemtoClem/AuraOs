@@ -96,10 +96,16 @@ endif
 
 .PHONY: all kernel image run clean re help
 
+# Trois façons de démarrer selon l'architecture :
+#   iso : image amorçable GRUB2 (x86_64)
+#   raw : binaire brut chargé tel quel par QEMU (aarch64)
+#   elf : ELF confié au firmware, qui le relaie (riscv64/OpenSBI)
 ifeq ($(ARCH_BOOT_MEDIA),iso)
 all: $(ISO)
-else
+else ifeq ($(ARCH_BOOT_MEDIA),raw)
 all: $(KERNEL_IMG)
+else
+all: $(KERNEL_BIN)
 endif
 
 # ----------------------------------------------------------------------------
@@ -177,9 +183,12 @@ ifeq ($(ARCH_BOOT_MEDIA),iso)
 run: $(ISO)
 	env -u GTK_PATH -u GTK_IM_MODULE_FILE \
 	    $(QEMU) -cdrom $(ISO) $(QEMU_CPU_OPTS) $(QEMU_OPTS)
-else
+else ifeq ($(ARCH_BOOT_MEDIA),raw)
 run: $(KERNEL_IMG)
 	$(QEMU) -kernel $(KERNEL_IMG) $(QEMU_CPU_OPTS) $(QEMU_OPTS)
+else
+run: $(KERNEL_BIN)
+	$(QEMU) -kernel $(KERNEL_BIN) $(QEMU_CPU_OPTS) $(QEMU_OPTS)
 endif
 
 clean:
