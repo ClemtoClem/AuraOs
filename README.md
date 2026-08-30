@@ -21,7 +21,10 @@
 
 ### Abstraction de base (HAL Commune)
 - [x] Interface `CPU` : `Halt`, `EnableInterrupts`, `DisableInterrupts`.
-- [x] Interface `MMU` : Pagination virtuelle (Map, Unmap, SetFlags).
+- [x] ~~Interface `MMU`~~ — **absorbée par le jalon 3.** `hal/mmu.hpp` et les
+  trois `mmu.cpp` ont été supprimés ; la pagination passe désormais par le
+  Concept `HardwarePaging` et `AddressSpace`. La ligne est conservée barrée
+  plutôt que retirée : elle documente une étape réellement franchie.
 - [x] Interface `Thread` : Sauvegarde et restauration de contexte matériel.
 - [x] Interface `Timer` : Enregistrement de callbacks pour le multi-threading préemptif.
 - [x] Interface `Bus/IO` : Abstraction des accès I/O (Ports x86 vs Memory-Mapped ARM).
@@ -46,11 +49,6 @@
 - [x] Generic Interrupt Controller (GIC v2).
 - [ ] Generic Interrupt Controller v3 (registres système au lieu du MMIO).
 - [x] Generic Timer ARM (CNTV_*_EL0).
-
-### Implémentation Riscv64
-
-
-### Implémentation Amd64
 
 ### Implémentation RISC-V 64 (RV64IMAC)
 
@@ -198,15 +196,26 @@ Construction d'un gestionnaire mémoire modulaire, cross-architecture et SMP-saf
 
 #### Jalon 5 — DMA et MMIO
 
-- [ ] Allocateur physiquement contigu, allocateur DMA, abstraction IOMMU.
-- [ ] Mappings MMIO en `MemoryType::Device`, gestion de cohérence de cache.
-- [ ] `WriteOnly<T>` : accesseur interdisant la lecture *à la compilation*.
-  Aucune des trois architectures ne sait exprimer l'écriture seule dans une
-  entrée de table de pages — x86_64 n'a aucun bit pour interdire la lecture,
-  RISC-V réserve l'encodage `R=0, W=1`, et les bits AP d'AArch64 en étage 1 ne
-  couvrent que RO et RW. L'intention est donc portée par l'accesseur, là où elle
-  protège réellement : registre d'émission d'un UART dont la lecture dépile la
-  FIFO, sonnette d'interruption inter-cœurs, framebuffer jamais relu.
+- [x] **1. `DeviceAddress`** (`memory/core/address.hpp`) — quatrième famille
+  d'adresses, distincte de la physique. Sans IOMMU les deux coïncident, mais les
+  confondre rendrait chaque pilote à reprendre le jour où une IOMMU s'interpose.
+- [x] **2. Entretien des caches** (`arch/<arch>/cache.hpp`, `current_cache.hpp`)
+  — `CleanRange`, `InvalidateRange`, `FlushRange`, barrières. Troisième et
+  dernier point de sélection d'architecture du sous-système.
+- [x] **3. Allocateur contigu** (`memory/dma/contiguous_allocator.hpp`) —
+  s'appuie sur l'allocateur binaire, qui garantit déjà contiguïté et alignement ;
+  plafonne à 4 Mio et le dit franchement.
+- [x] **4. Abstraction IOMMU** (`memory/dma/iommu.hpp`) — Concept
+  `IommuBackend` et implémentation `NoIommu` à traduction identité.
+- [x] **5. Tampons DMA** (`memory/dma/dma_allocator.hpp`) — trois adresses par
+  tampon, contraintes de portée et d'alignement, discipline de cohérence
+  `PrepareForDevice` / `CompleteFromDevice`.
+- [x] **6. Projection MMIO** (`memory/mmio/mmio_mapping.hpp`) —
+  `MemoryType::Device` obligatoire, accesseurs `Register`, `ReadOnly` et
+  `WriteOnly`. L'écriture seule n'étant représentable dans aucune entrée de
+  table de pages des trois architectures, elle est appliquée par le compilateur.
+- [x] **7. Tests** — 7 tests en phase `Dma` ; 102 au total.
+- [ ] Réserve contiguë dédiée, pour les tampons dépassant 4 Mio.
 
 #### Jalon 5 bis — SMP, cœurs secondaires, STUB et infrastructure multi-threading
 
@@ -238,7 +247,9 @@ Le code commun ne doit donc jamais connaître directement `APIC`, `PSCI`, `SBI`,
 
 Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni prévisibles (ex: les APIC IDs peuvent être 0, 2, 4, 8). Si'il sont utilisés comme index de tableau, ils corrompront la mémoire.
 
-* [ ] **Créer `CpuId`** dans `memory/core/` ou un module CPU commun.
+* [ ] **Créer `CpuId`** dans un module `cpu/` — **pas** dans `memory/core/`.
+  L'identité d'un processeur n'est pas un concept mémoire, et l'y ranger
+  brouillerait une séparation de couches jusqu'ici tenue.
 
   Un `CpuId` doit représenter de manière abstraite l'identité logique d'un processeur. C'est un identifiant logique continu (0, 1, 2, 3...) généré par le noyau.
 
@@ -263,13 +274,17 @@ Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni pr�
 
   Le backend transforme l'identifiant matériel en identifiant logique utilisé par le kernel.
 
-* [ ] **Définir `CpuState`**
+* [ ] **Définir `CpuLocal`**
 
-  L'état d'un cœur (`Offline`, `Starting`, `Online`, `Stopping`, `Halted`).
   Chaque CPU doit posséder un état logiciel indépendant :
 
+  > Nommé `CpuLocal` et non `CpuState` : ce dernier désignait aussi
+  > l'énumération `Offline` / `Starting` / `Online` / `Stopping` / `Halted` juste
+  > en dessous. Deux entités homonymes dans le même module se confondraient à la
+  > première relecture ; l'énumération devient `CpuStatus`.
+
   ```text
-  CpuState
+  CpuLocal
   ├── CpuId
   ├── état Online/Offline
   ├── pointeur vers la pile noyau
@@ -283,7 +298,7 @@ Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni pr�
   Exemple :
 
   ```cpp
-  enum class CpuState {
+  enum class CpuStatus {
       Offline,
       Starting,
       Online,
@@ -440,6 +455,22 @@ Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni pr�
 * [ ] **Créer un trampoline SMP x86_64.**
 
   Le trampoline doit être minimal et indépendant du kernel C++ complexe.
+
+  > **Deux contraintes matérielles à connaître avant de l'écrire.** Le vecteur
+  > d'un SIPI est un numéro de page sur huit bits : l'adresse de démarrage vaut
+  > `vecteur << 12` et ne peut donc **pas dépasser 1 Mio**. Le cœur secondaire y
+  > démarre en **mode réel 16 bits**, sans pagination ni GDT — le trampoline doit
+  > refaire lui-même tout le chemin qu'a parcouru `boot.asm`.
+  >
+  > Or `InitialiseKernelSpace` projette aujourd'hui `[0, DEVICE_LIMIT)` — le
+  > premier mégaoctet — avec `Attributes::DeviceRegisters`, soit
+  > `MemoryPermissions::ReadWrite` : **non exécutable**. En l'état, le trampoline
+  > ne pourrait pas s'exécuter là où le matériel impose de le placer.
+  >
+  > Il faudra donc réserver une page basse, y recopier le trampoline au
+  > démarrage, et la mapper en mémoire normale exécutable. C'est une
+  > modification du plan d'adressage du noyau, à prévoir dans le jalon, et non
+  > un détail d'implémentation du pilote.
 
   Il doit notamment :
 
@@ -872,9 +903,18 @@ Avant de créer un scheduler global, implémenter un scheduler local par CPU.
 
 * [ ] **x86_64 :** utiliser le mécanisme de timer local APIC ou une source équivalente.
 
-* [ ] **AArch64 :** utiliser le Generic Timer par CPU.
+* [x] **AArch64 :** le Generic Timer est **déjà** par cœur. `CNTV_CVAL_EL0` et
+  `CNTV_CTL_EL0` sont des registres bancarisés : chaque cœur programme le sien,
+  et `kernel/src/arch/aarch64/timer.cpp` les emploie depuis le portage initial.
+  Il ne reste qu'à donner à chaque cœur son propre gestionnaire de tick.
 
-* [ ] **RISC-V64 :** utiliser le mécanisme de timer fourni par la plateforme/SBI, avec une abstraction permettant un timer indépendant par hart.
+* [x] **RISC-V64 :** `sbi_set_timer` agit **déjà** sur le hart appelant, et le
+  CSR `time` lui est propre. Même remarque que ci-dessus.
+
+> Seul le PIT du x86_64 est réellement global, et c'est donc la seule
+> architecture pour laquelle ce point représente un vrai portage — vers le timer
+> de l'APIC local. Traiter les trois comme équivalentes surestimerait le travail
+> des deux tiers.
 
 * [ ] **Créer :**
 
@@ -1061,15 +1101,18 @@ Le mécanisme de TLB du VMM possède déjà un point d'extension prévu pour le 
 
 Le système possède déjà un mécanisme utilisé par les spinlocks via `HAL::CPU::Relax()`.
 
-* [ ] **Formaliser cette primitive dans la HAL.**
-
-* [ ] Backend :
+* [x] **Les trois backends existent déjà** et sont employés par les verrous
+  depuis le jalon 1 :
 
   ```text
-  x86_64 → PAUSE
+  x86_64  → PAUSE
   AArch64 → YIELD
-  RISC-V64 → instruction/hint disponible
+  RISC-V  → hint Zihintpause, encodé de façon à rester un `fence` inoffensif
+            sur les cœurs qui ne l'implémentent pas
   ```
+
+* [ ] Il ne reste qu'à documenter `HAL::CPU::Relax()` comme primitive publique,
+  et à l'employer dans les nouvelles boucles d'attente SMP.
 
 * [ ] **Cette primitive doit être utilisable par :**
 
@@ -1359,29 +1402,29 @@ Pour éviter de créer des dépendances circulaires, respecter cet ordre :
        ↓
 6. IPI
        ↓
-7. timer local
+7. TLB shootdown        ← voir la note ci-dessous
        ↓
-8. préemption
+8. timer local
        ↓
-9. ThreadContext
+9. préemption
        ↓
-10. Thread
+10. ThreadContext
        ↓
-11. Idle Thread
+11. Thread
        ↓
-12. Scheduler local
+12. Idle Thread
        ↓
-13. context switch
+13. Scheduler local
        ↓
-14. round-robin
+14. context switch
        ↓
-15. reschedule IPI
+15. round-robin
        ↓
-16. migration
+16. reschedule IPI
        ↓
-17. load balancing
+17. migration
        ↓
-18. TLB shootdown
+18. load balancing
        ↓
 19. SLUB / caches per-CPU
 ```
@@ -1390,7 +1433,16 @@ Ne pas implémenter le load balancing avant d'avoir une commutation de contexte 
 
 Ne pas implémenter le SLUB avant que `PerCpu` et le SMP fonctionnent correctement.
 
-Ne pas implémenter le TLB shootdown avant que les IPI soient fiables.
+Ne pas implémenter le TLB shootdown avant que les IPI soient fiables — mais ne
+pas le repousser au-delà non plus.
+
+> **Correction d'ordre.** Le *shootdown* figurait initialement en dix-huitième
+> position, après la migration et l'équilibrage de charge. Ce n'est pas une
+> optimisation de fin de parcours mais une **condition de correction**, effective
+> à la seconde où le deuxième cœur démarre : dès lors que deux cœurs partagent
+> l'espace d'adressage du noyau, toute modification de table non propagée laisse
+> l'un d'eux traduire par une entrée périmée. Il vient donc immédiatement après
+> les IPI, dont il est le premier client.
 
 ---
 
@@ -1488,12 +1540,19 @@ Le **STUB doit donc rester minimal** : son rôle est de transformer un CPU fraî
 
 #### Jalon 6 — Mémoire virtuelle avancée
 
-- [ ] Allocation paresseuse, Copy-on-Write, `MemoryBacking`, `SwapBackend`, `mmap`.
+- [ ] Allocation paresseuse : une zone déclarée sans pages mappées, peuplées à
+  la première faute. Le gestionnaire de fautes du jalon 3 nomme déjà la zone
+  concernée ; il ne lui manque que le droit de la peupler au lieu de paniquer.
+- [ ] Copy-on-Write, au-dessus du compteur de références du jalon 2.
+- [ ] Honorer les formes de `MemoryBacking` restantes. **L'abstraction existe
+  déjà** (`memory/vmm/vma.hpp`) et déclare `Shared`, `CopyOnWrite` et `File` ;
+  seules `Anonymous` et `Physical` sont aujourd'hui peuplées.
+- [ ] `SwapBackend`, puis `mmap` / `munmap`.
 
 ### Reste à faire
 
 - [ ] Passage en Ring 3 / EL0, appels système et espaces d'adressage utilisateur.
-- [ ] Processus, au-dessus des fils du jalon 8.
+- [ ] Processus, au-dessus des fils du jalon 5 bis.
 
 ---
 
