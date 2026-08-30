@@ -15,6 +15,7 @@
 #include "hal/hal.hpp"
 #include "kernel/console.hpp"
 #include "kernel/panic.hpp"
+#include "test/framework.hpp"
 
 /**
  * @brief Point d'entree de l'OS, au-dessus du noyau.
@@ -135,6 +136,11 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
         kernel::Panic("Impossible d'installer les gestionnaires d'interruption.");
     }
 
+    // --- 3 bis. Tests ne dependant d'aucun sous-systeme ---
+    // Types, arithmetique et manipulation de bits : rien de tout cela n'a besoin
+    // de la pagination ni de la minuterie, autant les verifier au plus tot.
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Core);
+
     // --- 4. Pagination ---
     const bool mmu_ok = HAL::MMU::Init() && CheckMemoryMapping();
     kernel::Console::Status(mmu_ok, "Unite de gestion memoire (MMU)");
@@ -153,6 +159,9 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     HAL::CPU::EnableInterrupts();
     kernel::Console::Status(HAL::CPU::AreInterruptsEnabled(), "Interruptions activees");
 
+    // --- 6 bis. Tests exigeant les interruptions actives ---
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Sync);
+
     kernel::Console::PrintLine("");
     PrintMemoryMap();
 
@@ -161,6 +170,9 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
                             static_cast<unsigned long>(HAL::MMU::TableFramesUsed()));
     kernel::Console::Printf("Frequence de la minuterie  : %lu Hz\n\n",
                             static_cast<unsigned long>(HAL::Timer::Frequency()));
+
+    kernel::test::Runner::PrintSummary();
+    kernel::Console::PrintLine("");
 
     kernel::Console::SetColor(Color::LightGreen, Color::Black);
     kernel::Console::PrintLine("Noyau initialise. Passage a la couche OS.");

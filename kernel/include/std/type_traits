@@ -1,0 +1,177 @@
+#pragma once
+
+/**
+ * @brief Sous-ensemble freestanding de <type_traits>.
+ *
+ * Voir <cstdint> pour la raison : la libstdc++ de l'hote n'est pas utilisable en
+ * cross-compilation. Seuls les traits reellement employes par le noyau sont
+ * fournis, et tous reposent sur des builtins du compilateur lorsque le langage
+ * seul ne permet pas de les exprimer.
+ */
+
+#include <cstddef>
+
+namespace std {
+
+// --- Constantes de type ---
+
+template <typename T, T Value>
+struct integral_constant {
+    static constexpr T value = Value;
+    using value_type = T;
+    using type = integral_constant;
+    constexpr operator value_type() const noexcept { return value; }
+    constexpr value_type operator()() const noexcept { return value; }
+};
+
+using true_type  = integral_constant<bool, true>;
+using false_type = integral_constant<bool, false>;
+
+template <bool B>
+using bool_constant = integral_constant<bool, B>;
+
+// --- Manipulation de qualificatifs ---
+
+template <typename T> struct remove_const          { using type = T; };
+template <typename T> struct remove_const<const T> { using type = T; };
+template <typename T> using  remove_const_t = typename remove_const<T>::type;
+
+template <typename T> struct remove_volatile             { using type = T; };
+template <typename T> struct remove_volatile<volatile T> { using type = T; };
+template <typename T> using  remove_volatile_t = typename remove_volatile<T>::type;
+
+template <typename T> struct remove_cv { using type = remove_volatile_t<remove_const_t<T>>; };
+template <typename T> using  remove_cv_t = typename remove_cv<T>::type;
+
+template <typename T> struct remove_reference      { using type = T; };
+template <typename T> struct remove_reference<T&>  { using type = T; };
+template <typename T> struct remove_reference<T&&> { using type = T; };
+template <typename T> using  remove_reference_t = typename remove_reference<T>::type;
+
+template <typename T> struct remove_cvref { using type = remove_cv_t<remove_reference_t<T>>; };
+template <typename T> using  remove_cvref_t = typename remove_cvref<T>::type;
+
+template <typename T> struct add_const { using type = const T; };
+template <typename T> using  add_const_t = typename add_const<T>::type;
+
+// --- Selection ---
+
+template <bool Condition, typename IfTrue, typename IfFalse>
+struct conditional { using type = IfTrue; };
+
+template <typename IfTrue, typename IfFalse>
+struct conditional<false, IfTrue, IfFalse> { using type = IfFalse; };
+
+template <bool Condition, typename IfTrue, typename IfFalse>
+using conditional_t = typename conditional<Condition, IfTrue, IfFalse>::type;
+
+template <bool Condition, typename T = void> struct enable_if {};
+template <typename T> struct enable_if<true, T> { using type = T; };
+template <bool Condition, typename T = void>
+using enable_if_t = typename enable_if<Condition, T>::type;
+
+// --- Identite de type ---
+
+template <typename T, typename U> struct is_same       : false_type {};
+template <typename T>             struct is_same<T, T> : true_type  {};
+template <typename T, typename U>
+inline constexpr bool is_same_v = is_same<T, U>::value;
+
+// --- Categories de types ---
+
+template <typename T> struct is_void : is_same<void, remove_cv_t<T>> {};
+template <typename T> inline constexpr bool is_void_v = is_void<T>::value;
+
+template <typename T> struct is_pointer_helper       : false_type {};
+template <typename T> struct is_pointer_helper<T*>   : true_type  {};
+template <typename T> struct is_pointer : is_pointer_helper<remove_cv_t<T>> {};
+template <typename T> inline constexpr bool is_pointer_v = is_pointer<T>::value;
+
+template <typename T> struct is_lvalue_reference      : false_type {};
+template <typename T> struct is_lvalue_reference<T&>  : true_type  {};
+template <typename T>
+inline constexpr bool is_lvalue_reference_v = is_lvalue_reference<T>::value;
+
+namespace detail {
+
+template <typename T> struct is_integral_base : false_type {};
+
+template <> struct is_integral_base<bool>               : true_type {};
+template <> struct is_integral_base<char>               : true_type {};
+template <> struct is_integral_base<signed char>        : true_type {};
+template <> struct is_integral_base<unsigned char>      : true_type {};
+template <> struct is_integral_base<char8_t>            : true_type {};
+template <> struct is_integral_base<char16_t>           : true_type {};
+template <> struct is_integral_base<char32_t>           : true_type {};
+template <> struct is_integral_base<wchar_t>            : true_type {};
+template <> struct is_integral_base<short>              : true_type {};
+template <> struct is_integral_base<unsigned short>     : true_type {};
+template <> struct is_integral_base<int>                : true_type {};
+template <> struct is_integral_base<unsigned int>       : true_type {};
+template <> struct is_integral_base<long>               : true_type {};
+template <> struct is_integral_base<unsigned long>      : true_type {};
+template <> struct is_integral_base<long long>          : true_type {};
+template <> struct is_integral_base<unsigned long long> : true_type {};
+
+} /* namespace detail */
+
+template <typename T> struct is_integral : detail::is_integral_base<remove_cv_t<T>> {};
+template <typename T> inline constexpr bool is_integral_v = is_integral<T>::value;
+
+// Ces trois-la ne sont pas exprimables dans le langage seul : le compilateur les
+// expose sous forme de builtins.
+template <typename T> struct is_enum  : bool_constant<__is_enum(T)>  {};
+template <typename T> inline constexpr bool is_enum_v = is_enum<T>::value;
+
+template <typename T> struct is_class : bool_constant<__is_class(T)> {};
+template <typename T> inline constexpr bool is_class_v = is_class<T>::value;
+
+template <typename From, typename To>
+struct is_convertible : bool_constant<__is_convertible(From, To)> {};
+template <typename From, typename To>
+inline constexpr bool is_convertible_v = is_convertible<From, To>::value;
+
+template <typename Base, typename Derived>
+struct is_base_of : bool_constant<__is_base_of(Base, Derived)> {};
+template <typename Base, typename Derived>
+inline constexpr bool is_base_of_v = is_base_of<Base, Derived>::value;
+
+template <typename T> struct underlying_type { using type = __underlying_type(T); };
+template <typename T> using  underlying_type_t = typename underlying_type<T>::type;
+
+// --- Signe ---
+
+template <typename T>
+struct is_signed : bool_constant<is_integral_v<T> && (T(-1) < T(0))> {};
+template <typename T> inline constexpr bool is_signed_v = is_signed<T>::value;
+
+template <typename T>
+struct is_unsigned : bool_constant<is_integral_v<T> && (T(0) < T(-1))> {};
+template <typename T> inline constexpr bool is_unsigned_v = is_unsigned<T>::value;
+
+// --- Proprietes triviales, utiles aux allocateurs ---
+
+// GCC et Clang ne nomment pas ce trait de la meme facon. Le test porte sur le
+// compilateur et non sur l'architecture : il a donc sa place dans un remplacant
+// de la bibliotheque standard.
+#if defined(__clang__)
+template <typename T>
+struct is_trivially_destructible : bool_constant<__is_trivially_destructible(T)> {};
+#else
+template <typename T>
+struct is_trivially_destructible : bool_constant<__has_trivial_destructor(T)> {};
+#endif
+template <typename T>
+inline constexpr bool is_trivially_destructible_v = is_trivially_destructible<T>::value;
+
+template <typename T>
+struct is_trivially_copyable : bool_constant<__is_trivially_copyable(T)> {};
+template <typename T>
+inline constexpr bool is_trivially_copyable_v = is_trivially_copyable<T>::value;
+
+// --- declval : ne sert que dans un contexte non evalue ---
+
+template <typename T>
+T&& declval() noexcept;
+
+} /* namespace std */

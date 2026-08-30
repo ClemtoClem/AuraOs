@@ -70,9 +70,67 @@
 - [ ] Sv48 (quatre niveaux) pour les plateformes à grand espace d'adressage.
 - [ ] Réveil des harts secondaires par l'extension SBI HSM.
 
+### Sous-système mémoire
+
+Construction d'un gestionnaire mémoire modulaire, cross-architecture et SMP-safe,
+en remplacement des deux replis provisoires actuels : le pool statique de 32
+trames de `HAL::MMU` et l'allocateur « bump » de `malloc`. Chaque jalon compile
+sur les trois architectures et embarque ses propres tests, exécutés au démarrage.
+
+#### Jalon 0 — Prérequis et framework de tests
+
+- [x] **1. Remplaçants freestanding de la bibliothèque standard** — `<type_traits>`,
+  `<utility>`, `<new>`, `<concepts>`, `<bit>`, sous `kernel/include/std/`.
+- [x] **2. Framework de tests** (`test/framework.hpp`) — `REGISTER_TEST`, phases
+  d'exécution ordonnées, assertions `KTEST_*`, lanceur trié.
+- [x] **3. Enregistrement par section** — les descripteurs sont déposés en
+  section `ktests` par les trois scripts d'édition de liens.
+- [x] **4. Intégration au démarrage** — `Runner::RunPhase` appelé aux points
+  correspondants de `kmain`, bilan en fin de séquence.
+- [x] **5. Intégration à `make test`** — un test noyau en échec fait échouer la
+  construction ; `make TESTS=0` retire les tests de l'image.
+- [x] **6. Tests du framework et de `<bit>`** — 10 tests en phase `Core`.
+
+#### Jalon 1 — Cœur et synchronisation
+
+- [ ] Types forts d'adresses : `PhysicalAddress`, `VirtualAddress`, `PhysicalPage`,
+  `VirtualPage`, non convertibles entre eux.
+- [ ] `PageSize` générique — aucune hypothèse `PAGE_SIZE == 4096`.
+- [ ] Attributs génériques : `MemoryPermissions`, `MemoryType`, `Privilege`.
+- [ ] `MemoryError` et `Result<T, E>`, sans exceptions.
+- [ ] `Atomic<T>`, `Spinlock`, `IrqSpinlock`, `LockGuard`.
+- [ ] `BootstrapAllocator` alimenté par `HAL::BootInfo`.
+
+#### Jalon 2 — Gestionnaire de mémoire physique
+
+- [ ] Concept `PhysicalAllocator`, allocateurs bitmap, free-list et buddy.
+- [ ] Zones physiques (`DMA`, `DMA32`, `Normal`) et contraintes d'allocation.
+- [ ] `PageMetadata` avec refcount SMP-safe, socle du Copy-on-Write.
+- [ ] Réservation de l'image du noyau, des tables de pages et du firmware.
+
+#### Jalon 3 — Backends d'architecture et mémoire virtuelle
+
+- [ ] Concept `HardwarePaging` (C++20, sans `virtual`).
+- [ ] Backends `arch/{x86_64,aarch64,riscv64}/paging.hpp`, absorbant les trois
+  `mmu.cpp` actuels ; `HAL::MMU` disparaît.
+- [ ] `AddressSpace`, `PageTable`, `VirtualMemoryArea`, `TlbManager`, page faults.
+
+#### Jalon 4 — Tas du noyau
+
+- [ ] Classes de tailles, allocateur slab, SLUB, `KernelHeap` composé par policies.
+- [ ] `malloc`/`free`/`new`/`delete` rebranchés ; l'allocateur « bump » disparaît.
+
+#### Jalon 5 — DMA, MMIO et SMP
+
+- [ ] Allocateur physiquement contigu, allocateur DMA, abstraction IOMMU.
+- [ ] Mappings MMIO en `MemoryType::Device`, gestion de cohérence de cache.
+- [ ] Caches per-CPU, TLB shootdown inter-cœurs.
+
+#### Jalon 6 — Mémoire virtuelle avancée
+
+- [ ] Allocation paresseuse, Copy-on-Write, `MemoryBacking`, `SwapBackend`, `mmap`.
+
 ### Reste à faire
-- [ ] Gestionnaire de mémoire physique (PMM), pour remplacer les allocateurs de secours de la HAL.
-- [ ] Tas dynamique : `malloc`/`free` sont pour l'instant un allocateur « bump » sans recyclage.
 - [ ] Ordonnanceur préemptif au-dessus de `HAL::Thread` et `HAL::Timer`.
 - [ ] Passage en Ring 3 / EL0 et appels système.
 
@@ -318,11 +376,13 @@ kernel/
     std/                    <cstdint>, <cstddef>, <cstdarg> sans extension (voir plus bas)
     cstdint.hpp ...         remplaçants bare-metal des en-têtes standard
     hal/                    l'interface que l'OS voit : la seule API stable
+    test/                   framework de tests exécutés au démarrage
     kernel/                 services du noyau indépendants du matériel
     arch/<arch>/            descriptions de registres, publiques mais spécifiques
   src/
     core/                   console formatée, panic, mémoire, chaînes, BootInfo,
                             lecteur de Device Tree partagé par ARM et RISC-V
+    test/                   lanceur de tests et suites du noyau
     arch/<arch>/            implémentation de la HAL pour une architecture
       boot/                 assembleur de démarrage, vecteurs, commutation de contexte
       include/              en-têtes privés à l'architecture (GDT, IDT, PIC, GIC…)
@@ -354,13 +414,86 @@ continue de rendre des services au noyau, qui s'exécute en mode superviseur.
 `HAL::EarlyInit()` absorbe ces trois protocoles ; le reste de `kmain()` est
 identique.
 
+### Le framework de tests (`test/framework.hpp`)
+
+Chaque composant livré embarque ses tests, exécutés **au démarrage du noyau**, sur
+les trois architectures.
+
+**Rôle.** Vérifier un composant dans les conditions réelles de son
+fonctionnement — même processeur, même MMU, même contrôleur d'interruptions —
+plutôt que sur une machine hôte au comportement différent.
+
+**Enregistrement.** Les scripts d'édition de liens du projet ne contiennent pas
+de `.init_array` : aucun constructeur statique n'est exécuté, et un objet global
+auto-inscrit ne fonctionnerait donc pas. `REGISTER_TEST` dépose à la place un
+descripteur constant dans une section dédiée `ktests`, que l'éditeur de liens
+concatène et borne par `__ktests_start` / `__ktests_end`. Le lanceur parcourt ce
+tableau : rien n'est alloué, rien n'est construit avant `kmain`.
+
+> L'alignement des descripteurs est forcé à 8 octets. Sans cela, le compilateur
+> aligne la section sur 32 octets et l'éditeur de liens insère du bourrage entre
+> les fragments issus de deux unités de compilation : le tableau serait alors
+> parcouru de travers. Le lanceur vérifie d'ailleurs à l'exécution que la taille
+> de la section est un multiple exact de celle d'un descripteur.
+
+**Ordre d'exécution.** Un test appartient à une `Phase`, qui correspond à un
+point précis de la séquence de démarrage — un test du gestionnaire physique ne
+peut pas s'exécuter avant que celui-ci n'existe. À l'intérieur d'une phase, le
+champ `order` départage. Le tri porte sur `(phase, order, suite, name)` : l'ordre
+est donc déterministe et indépendant de l'ordre d'édition de liens des objets.
+
+| Phase | Point de la séquence |
+| --- | --- |
+| `Core` | types, arithmétique, manipulation de bits — aucune dépendance |
+| `Sync` | atomiques et verrous, une fois les interruptions actives |
+| `Bootstrap`, `Pma`, `Vmm`, `Heap`, `Dma`, `Smp`, `Late` | après le sous-système correspondant |
+
+**Écrire un test.**
+
+```cpp
+REGISTER_TEST(bitmap, allocation_simple, kernel::test::Phase::Pma, 10) {
+    KTEST_ASSERT(bitmap.Initialise());          // interrompt le test si faux
+    KTEST_EXPECT_EQ(bitmap.FreeCount(), 128u);  // signale et poursuit
+}
+```
+
+`KTEST_ASSERT_*` interrompt le test dès que la suite n'aurait plus de sens ;
+`KTEST_EXPECT_*` poursuit, ce qui permet de récolter plusieurs erreurs d'un coup.
+Les comparaisons affichent les deux valeurs quand elles sont représentables sur
+64 bits. Attention : la vérification est comptabilisée *avant* l'évaluation des
+opérandes, ce qui se remarque uniquement si le test lit lui-même `ctx.Checks()`.
+
+**Sortie et intégration.** Un échec s'annonce par `[FAILED]`, le mot que la cible
+`make test` recherche déjà : un test noyau en échec fait donc échouer la
+construction, sans aucune modification du Makefile.
+
+```
+Tests -- phase Core (10) :
+  framework.enregistrement .................. OK  (2 verifications)
+  bit.puissances_de_deux .................... OK  (15 verifications)
+[FAILED] framework.comptage : ctx.Checks() == 3u -- gauche = 0x4, droite = 0x3  (self_test.cpp:35)
+[TESTS] phase Core : 9/10 reussis
+```
+
+`make TESTS=0` retire les tests de l'image : le corps de chaque test reste
+compilé — donc vérifié par le compilateur — mais n'est ni enregistré ni exécuté,
+et la section `ktests` est vide.
+
 ### Pourquoi des en-têtes standard maison
 
 La libstdc++ installée sur la machine de développement est compilée *pour cette
 machine* : ses en-têtes ne sont pas utilisables en cross-compilation. Le projet
-compile donc avec `-nostdinc++` et fournit ses propres `<cstdint>`, `<cstddef>`
-et `<cstdarg>`, qui se contentent de réexporter dans `std::` le `<stdint.h>`
-*freestanding* du compilateur.
+compile donc avec `-nostdinc++` et fournit ses propres remplaçants sous
+`kernel/include/std/` : `<cstdint>`, `<cstddef>`, `<cstdarg>`, `<type_traits>`,
+`<utility>`, `<new>`, `<concepts>` et `<bit>`. Ils réexportent dans `std::` ce
+que le compilateur fournit déjà en *freestanding*, et s'appuient sur ses builtins
+pour ce que le langage seul ne permet pas d'exprimer.
+
+Ce répertoire est le seul, avec `kernel/include/`, à figurer dans les chemins
+d'inclusion : tout en-tête du noyau s'inclut par son chemin complet
+(`memory/pma/buddy.hpp`), ce qui évite qu'un fichier homonyme d'une autre
+architecture — trois `arch/<arch>/paging.hpp`, par exemple — ne soit résolu au
+hasard de l'ordre des `-I`.
 
 ---
 
@@ -376,12 +509,14 @@ make test-all            # démarre chaque architecture sans interface et vérif
 make test ARCH=x86_64    # qu'elle atteint bien la couche OS
 
 make archs               # inventaire : média, compilateur, image produite
+make TESTS=0             # construit sans les tests noyau embarqués
 make clean / re / help
 ```
 
 L'architecture par défaut est celle de l'hôte quand elle est supportée : c'est
 la seule qui puisse bénéficier de l'accélération matérielle (`-enable-kvm`), et
-celle qu'on relance le plus souvent.
+celle qu'on relance le plus souvent. Préciser `ARCH=` en ligne de commande
+exprime une intention : seule cette architecture est alors construite.
 
 ### Ajouter une architecture
 

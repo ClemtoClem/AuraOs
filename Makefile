@@ -17,8 +17,8 @@
 #                       que le noyau atteint bien la couche OS
 # ============================================================================
 
-OSDIR     := os
 KERNELDIR := kernel
+OSDIR     := userland
 BUILDDIR  := build
 BINDIR    := $(BUILDDIR)/bin
 ISODIR    := $(BUILDDIR)/iso
@@ -41,6 +41,11 @@ endif
 # beneficier de l'acceleration materielle, et celle qu'on teste le plus souvent.
 HOST_ARCH := $(shell uname -m)
 ARCH ?= $(if $(filter $(HOST_ARCH),$(ARCHS)),$(HOST_ARCH),$(firstword $(ARCHS)))
+
+# Tests noyau embarques (voir kernel/include/test/framework.hpp). TESTS=0 les
+# retire de l'image : le corps des tests reste compile, donc verifie par le
+# compilateur, mais n'est ni enregistre ni execute.
+TESTS ?= 1
 KERNEL_ARCH_DIR := $(KERNELDIR)/src/arch/$(ARCH)
 
 ifeq ($(filter $(ARCH),$(ARCHS)),)
@@ -84,15 +89,24 @@ endif
 # -nostdinc++ : la libstdc++ de l'hote est compilee pour l'hote ; le projet
 #               fournit ses propres <cstdint>, <cstddef> et <cstdarg> dans
 #               kernel/include/std/.
-CXX_BASE_FLAGS := -std=c++20 -ffreestanding -nostdlib -nostdinc++ \
+CXX_BASE_FLAGS := -std=c++$(ARCH_CXX_VERSION) -ffreestanding -nostdlib -nostdinc++ \
                   -fno-stack-protector -fno-pic -fno-pie \
                   -fno-exceptions -fno-rtti -fno-threadsafe-statics \
                   -Wall -Wextra -O2 \
                   -DBAREMETAL -D$(ARCH_DEFINE) -DARCH_NAME=\"$(ARCH)\" \
+                  -DKERNEL_TESTS=$(TESTS) \
                   -MMD -MP
 
-KERNEL_PUBLIC_INCLUDE_DIRS := $(shell find $(KERNELDIR)/include -type d 2>/dev/null)
-KERNEL_PUBLIC_INCLUDES     := $(addprefix -I,$(KERNEL_PUBLIC_INCLUDE_DIRS))
+# Un seul chemin d'inclusion public : tous les en-tetes s'incluent par leur
+# chemin complet ("memory/pma/buddy.hpp"). Ajouter un -I par sous-repertoire
+# rendrait ambigus les fichiers homonymes — trois arch/<arch>/paging.hpp, par
+# exemple — et ferait dependre la resolution de l'ordre des -I.
+# Le second chemin est la racine des remplacants de la bibliotheque standard,
+# au meme titre que le repertoire C++ d'une chaine de compilation ordinaire :
+# c'est lui qui rend <cstdint>, <bit> ou <type_traits> resolvables sous
+# -nostdinc++. Il reste distinct du premier pour qu'aucun en-tete du noyau ne
+# puisse etre atteint sans son chemin complet.
+KERNEL_PUBLIC_INCLUDES := -I$(KERNELDIR)/include -I$(KERNELDIR)/include/std
 
 KERNEL_CORE_CXXFLAGS := $(CXX_BASE_FLAGS) $(ARCH_CXXFLAGS) $(KERNEL_PUBLIC_INCLUDES)
 KERNEL_ARCH_CXXFLAGS := $(KERNEL_CORE_CXXFLAGS) -I$(KERNEL_ARCH_DIR)/include
@@ -107,14 +121,17 @@ ASFLAGS := $(ARCH_ASFLAGS)
 # Seuls les fichiers de l'architecture selectionnee sont compiles : les autres
 # arch/ ne sont jamais vus par le compilateur.
 KERNEL_ASM_SRCS := $(shell find $(KERNEL_ARCH_DIR) -name '*.$(ARCH_ASM_EXT)' 2>/dev/null)
-KERNEL_CXX_SRCS := $(shell find $(KERNELDIR)/src/core $(KERNELDIR)/src/lib $(KERNEL_ARCH_DIR) \
-                                -name '*.cpp' 2>/dev/null) \
-                   $(wildcard $(KERNELDIR)/src/main.cpp)
+# Tout kernel/src/ hormis les architectures, puis la seule architecture
+# selectionnee. Un nouveau sous-repertoire (memory/, test/, ...) est ainsi pris
+# en compte sans toucher au Makefile.
+KERNEL_CXX_SRCS := $(shell find $(KERNELDIR)/src -name '*.cpp' \
+                                -not -path '$(KERNELDIR)/src/arch/*' 2>/dev/null) \
+                   $(shell find $(KERNEL_ARCH_DIR) -name '*.cpp' 2>/dev/null)
 OS_CXX_SRCS     := $(shell find $(OSDIR) -name '*.cpp' 2>/dev/null)
 
 KERNEL_ASM_OBJS := $(patsubst $(KERNELDIR)/%.$(ARCH_ASM_EXT),$(BINDIR)/$(ARCH)/kernel/%.o,$(KERNEL_ASM_SRCS))
 KERNEL_CXX_OBJS := $(patsubst $(KERNELDIR)/%.cpp,$(BINDIR)/$(ARCH)/kernel/%.o,$(KERNEL_CXX_SRCS))
-OS_CXX_OBJS     := $(patsubst $(OSDIR)/%.cpp,$(BINDIR)/$(ARCH)/os/%.o,$(OS_CXX_SRCS))
+OS_CXX_OBJS     := $(patsubst $(OSDIR)/%.cpp,$(BINDIR)/$(ARCH)/userland/%.o,$(OS_CXX_SRCS))
 
 DEPS := $(KERNEL_CXX_OBJS:.o=.d) $(OS_CXX_OBJS:.o=.d)
 
@@ -149,8 +166,14 @@ TEST_LOG       = $(LOGDIR)/$(ARCH)-serial.log
         $(addprefix run-,$(ARCHS)) $(addprefix test-,$(ARCHS)) \
         $(addprefix build-,$(ARCHS))
 
-# La cible par defaut construit *toutes* les architectures presentes.
-.DEFAULT_GOAL := world
+# Sans argument, la cible par defaut construit *toutes* les architectures.
+# Mais preciser ARCH= en ligne de commande exprime une intention contraire : on
+# ne construit alors que celle-la.
+ifeq ($(origin ARCH),command line)
+  .DEFAULT_GOAL := all
+else
+  .DEFAULT_GOAL := world
+endif
 
 # ----------------------------------------------------------------------------
 # Construction multi-architecture
@@ -194,7 +217,7 @@ $(BINDIR)/$(ARCH)/kernel/%.o: $(KERNELDIR)/%.cpp
 	@echo "[CXX:K]  $<"
 	@$(CXX) $(KERNEL_CORE_CXXFLAGS) -c $< -o $@
 
-$(BINDIR)/$(ARCH)/os/%.o: $(OSDIR)/%.cpp
+$(BINDIR)/$(ARCH)/userland/%.o: $(OSDIR)/%.cpp
 	@mkdir -p $(dir $@)
 	@echo "[CXX:OS] $<"
 	@$(CXX) $(OS_CXXFLAGS) -c $< -o $@
@@ -322,6 +345,7 @@ help:
 	@echo "  make ARCH=<arch>     Une seule architecture"
 	@echo "  make build-<arch>    Idem, en raccourci"
 	@echo "  make kernel          Edition de liens partielle du noyau seul"
+	@echo "  make TESTS=0         Construit sans les tests noyau embarques"
 	@echo ""
 	@echo "Execution :"
 	@echo "  make run ARCH=<arch> Demarre QEMU sur l'image choisie"

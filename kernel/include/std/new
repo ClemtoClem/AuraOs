@@ -1,0 +1,27 @@
+#pragma once
+
+/**
+ * @brief Sous-ensemble freestanding de <new>.
+ *
+ * Seul le « placement new » y figure : il n'alloue rien et se contente de
+ * construire un objet a une adresse imposee, ce dont un noyau a constamment
+ * besoin (structures materielles, objets batis dans une trame fraichement
+ * allouee). Les operateurs new/delete qui allouent reellement sont declares par
+ * kernel/memory.hpp et definis par le tas du noyau.
+ */
+
+#include <cstddef>
+
+[[nodiscard]] inline void* operator new(std::size_t, void* pointer) noexcept {
+    return pointer;
+}
+
+[[nodiscard]] inline void* operator new[](std::size_t, void* pointer) noexcept {
+    return pointer;
+}
+
+// Appeles par le compilateur si le constructeur leve — impossible ici, le noyau
+// etant compile en -fno-exceptions — mais leur absence ferait echouer certaines
+// instanciations.
+inline void operator delete(void*, void*) noexcept {}
+inline void operator delete[](void*, void*) noexcept {}

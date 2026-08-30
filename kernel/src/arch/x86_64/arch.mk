@@ -8,6 +8,7 @@ ARCH_SUPPORTED := yes
 # --- Chaine de compilation ---
 # Le compilateur natif de l'hote convient : il cible deja x86_64.
 ARCH_CXX := g++
+ARCH_CXX_VERSION := 23
 ARCH_LD  := ld
 
 # --- Assembleur ---

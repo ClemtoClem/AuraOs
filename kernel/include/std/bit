@@ -1,0 +1,110 @@
+#pragma once
+
+/**
+ * @brief Sous-ensemble freestanding de <bit>. Voir <cstdint> pour la raison.
+ *
+ * Les operations de comptage de bits sont au coeur des allocateurs (recherche
+ * d'une trame libre dans un bitmap, calcul d'un ordre buddy) : elles doivent se
+ * compiler en une seule instruction quand l'architecture en dispose, d'ou le
+ * recours aux builtins du compilateur.
+ */
+
+#include <concepts>
+#include <cstdint>
+#include <type_traits>
+
+namespace std {
+
+template <typename To, typename From>
+[[nodiscard]] constexpr To bit_cast(const From& source) noexcept {
+    static_assert(sizeof(To) == sizeof(From), "bit_cast exige des tailles egales");
+    return __builtin_bit_cast(To, source);
+}
+
+/// Nombre de bits a zero en partant du bit de poids fort.
+template <unsigned_integral T>
+[[nodiscard]] constexpr int countl_zero(T value) noexcept {
+    constexpr int WIDTH = static_cast<int>(sizeof(T) * 8);
+    if (value == 0) {
+        return WIDTH;
+    }
+    // Les builtins operent sur unsigned/unsigned long/unsigned long long : on
+    // corrige le decalage pour les types plus etroits.
+    if constexpr (sizeof(T) <= sizeof(unsigned int)) {
+        return __builtin_clz(static_cast<unsigned int>(value)) -
+               (static_cast<int>(sizeof(unsigned int) * 8) - WIDTH);
+    } else if constexpr (sizeof(T) <= sizeof(unsigned long)) {
+        return __builtin_clzl(static_cast<unsigned long>(value));
+    } else {
+        return __builtin_clzll(static_cast<unsigned long long>(value));
+    }
+}
+
+/// Nombre de bits a zero en partant du bit de poids faible.
+template <unsigned_integral T>
+[[nodiscard]] constexpr int countr_zero(T value) noexcept {
+    constexpr int WIDTH = static_cast<int>(sizeof(T) * 8);
+    if (value == 0) {
+        return WIDTH;
+    }
+    if constexpr (sizeof(T) <= sizeof(unsigned int)) {
+        return __builtin_ctz(static_cast<unsigned int>(value));
+    } else if constexpr (sizeof(T) <= sizeof(unsigned long)) {
+        return __builtin_ctzl(static_cast<unsigned long>(value));
+    } else {
+        return __builtin_ctzll(static_cast<unsigned long long>(value));
+    }
+}
+
+template <unsigned_integral T>
+[[nodiscard]] constexpr int countl_one(T value) noexcept {
+    return countl_zero(static_cast<T>(~value));
+}
+
+template <unsigned_integral T>
+[[nodiscard]] constexpr int countr_one(T value) noexcept {
+    return countr_zero(static_cast<T>(~value));
+}
+
+template <unsigned_integral T>
+[[nodiscard]] constexpr int popcount(T value) noexcept {
+    if constexpr (sizeof(T) <= sizeof(unsigned int)) {
+        return __builtin_popcount(static_cast<unsigned int>(value));
+    } else if constexpr (sizeof(T) <= sizeof(unsigned long)) {
+        return __builtin_popcountl(static_cast<unsigned long>(value));
+    } else {
+        return __builtin_popcountll(static_cast<unsigned long long>(value));
+    }
+}
+
+/// `true` si `value` est une puissance de deux non nulle.
+template <unsigned_integral T>
+[[nodiscard]] constexpr bool has_single_bit(T value) noexcept {
+    return value != 0 && (value & (value - 1)) == 0;
+}
+
+/// Nombre de bits necessaires pour representer `value` (0 pour la valeur 0).
+template <unsigned_integral T>
+[[nodiscard]] constexpr int bit_width(T value) noexcept {
+    return static_cast<int>(sizeof(T) * 8) - countl_zero(value);
+}
+
+/// Plus petite puissance de deux superieure ou egale a `value`.
+template <unsigned_integral T>
+[[nodiscard]] constexpr T bit_ceil(T value) noexcept {
+    if (value <= 1) {
+        return T{1};
+    }
+    return static_cast<T>(T{1} << bit_width(static_cast<T>(value - 1)));
+}
+
+/// Plus grande puissance de deux inferieure ou egale a `value`.
+template <unsigned_integral T>
+[[nodiscard]] constexpr T bit_floor(T value) noexcept {
+    if (value == 0) {
+        return T{0};
+    }
+    return static_cast<T>(T{1} << (bit_width(value) - 1));
+}
+
+} /* namespace std */

@@ -13,12 +13,14 @@ AARCH64_GCC := $(shell command -v aarch64-elf-g++ || command -v aarch64-none-elf
 
 ifneq ($(AARCH64_GCC),)
   ARCH_CXX      := $(AARCH64_GCC)
+  ARCH_CXX_VERSION := 23
   ARCH_LD       := $(patsubst %g++,%ld,$(AARCH64_GCC))
   ARCH_AS       := $(AARCH64_GCC)
   ARCH_OBJCOPY  := $(patsubst %g++,%objcopy,$(AARCH64_GCC))
   ARCH_CXXFLAGS := -mgeneral-regs-only -mstrict-align
 else
   ARCH_CXX      := clang++ --target=aarch64-none-elf
+  ARCH_CXX_VERSION := 23
   ARCH_LD       := ld.lld
   ARCH_AS       := clang --target=aarch64-none-elf
   # L'objcopy de binutils est compile pour l'hote et ne sait pas lire un ELF
@@ -51,5 +53,5 @@ ARCH_QEMU       := qemu-system-aarch64
 # Options communes a `make run` et `make test`.
 ARCH_QEMU_MACHINE := -machine virt -cpu cortex-a72 -m 128
 # La machine `virt` n'a pas de sortie graphique : la console est le port serie.
-ARCH_QEMU_DISPLAY := -nographic
-ARCH_QEMU_TEST    :=
+ARCH_QEMU_DISPLAY := -display sdl
+ARCH_QEMU_TEST    := -no-reboot

@@ -28,12 +28,14 @@ RISCV64_GCC := $(shell command -v riscv64-unknown-elf-g++ || command -v riscv64-
 
 ifneq ($(RISCV64_GCC),)
   ARCH_CXX      := $(RISCV64_GCC)
+  ARCH_CXX_VERSION := 23
   ARCH_LD       := $(patsubst %g++,%ld,$(RISCV64_GCC))
   ARCH_AS       := $(RISCV64_GCC)
   ARCH_OBJCOPY  := $(patsubst %g++,%objcopy,$(RISCV64_GCC))
   ARCH_CXXFLAGS := -march=$(ARCH_ISA) -mabi=lp64 -mcmodel=medany
 else
   ARCH_CXX      := clang++ --target=riscv64-unknown-elf
+  ARCH_CXX_VERSION := 23
   ARCH_LD       := ld.lld
   ARCH_AS       := clang --target=riscv64-unknown-elf
   ARCH_OBJCOPY  := $(shell command -v llvm-objcopy || command -v llvm-objcopy-18 \
@@ -61,8 +63,8 @@ ARCH_QEMU       := qemu-system-riscv64
 # Options communes a `make run` et `make test`. -bios default charge OpenSBI,
 # qui saute ensuite sur notre image.
 ARCH_QEMU_MACHINE := -machine virt -cpu rv64 -m 128 -bios default
-ARCH_QEMU_DISPLAY := -nographic
+ARCH_QEMU_DISPLAY := -display sdl
 # OpenSBI affiche sa propre banniere avant de nous passer la main : le demarrage
 # automatise a besoin de plus de temps que sur les autres architectures.
-ARCH_QEMU_TEST    :=
+ARCH_QEMU_TEST    := -no-reboot
 ARCH_TEST_TIMEOUT := 30

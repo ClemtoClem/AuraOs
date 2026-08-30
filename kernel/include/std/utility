@@ -1,0 +1,42 @@
+#pragma once
+
+/**
+ * @brief Sous-ensemble freestanding de <utility>. Voir <cstdint> pour la raison.
+ */
+
+#include <type_traits>
+
+namespace std {
+
+template <typename T>
+constexpr remove_reference_t<T>&& move(T&& value) noexcept {
+    return static_cast<remove_reference_t<T>&&>(value);
+}
+
+template <typename T>
+constexpr T&& forward(remove_reference_t<T>& value) noexcept {
+    return static_cast<T&&>(value);
+}
+
+template <typename T>
+constexpr T&& forward(remove_reference_t<T>&& value) noexcept {
+    static_assert(!is_lvalue_reference_v<T>,
+                  "forward ne peut pas transformer une rvalue en lvalue");
+    return static_cast<T&&>(value);
+}
+
+template <typename T>
+constexpr void swap(T& left, T& right) noexcept {
+    T temporary = move(left);
+    left        = move(right);
+    right       = move(temporary);
+}
+
+template <typename T, typename U = T>
+constexpr T exchange(T& target, U&& replacement) {
+    T previous = move(target);
+    target     = forward<U>(replacement);
+    return previous;
+}
+
+} /* namespace std */

@@ -1,0 +1,43 @@
+#pragma once
+
+/**
+ * @brief Sous-ensemble freestanding de <concepts>. Voir <cstdint> pour la raison.
+ *
+ * Les mots-cles `concept` et `requires` appartiennent au langage et ne demandent
+ * aucun en-tete ; seules les definitions de concepts standard sont fournies ici.
+ */
+
+#include <type_traits>
+
+namespace std {
+
+template <typename T, typename U>
+concept same_as = is_same_v<T, U> && is_same_v<U, T>;
+
+template <typename Derived, typename Base>
+concept derived_from = is_base_of_v<Base, Derived> &&
+                       is_convertible_v<const volatile Derived*, const volatile Base*>;
+
+template <typename From, typename To>
+concept convertible_to = is_convertible_v<From, To> &&
+                         requires { static_cast<To>(declval<From>()); };
+
+template <typename T>
+concept integral = is_integral_v<T>;
+
+template <typename T>
+concept signed_integral = integral<T> && is_signed_v<T>;
+
+template <typename T>
+concept unsigned_integral = integral<T> && is_unsigned_v<T>;
+
+template <typename T>
+concept destructible = requires(T& value) { value.~T(); };
+
+template <typename T, typename... Arguments>
+concept constructible_from = destructible<T> && requires { T(declval<Arguments>()...); };
+
+template <typename T>
+concept default_initializable = constructible_from<T> && requires { T{}; };
+
+} /* namespace std */
