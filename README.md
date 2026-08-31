@@ -8,1567 +8,538 @@
 
 ## Sommaire
 
-1. [TODO List](#1-todo-list)
-2. [Architecture](#2-architecture)
-3. [Bootstrapping (Multiboot2 / GRUB2)](#3-bootstrapping-multiboot2--grub2)
-4. [Détail des Architectures et Registres](#4-détail-des-architectures-et-registres)
-5. [Description des modules](#5-description-des-modules)
-6. [Compilation et exécution](#6-compilation-et-exécution)
+- [1. Feuille de route](#ch-feuille-de-route)
+  - [1.1. Le noyau](#todo-noyau)
+    - [1.1.1. Abstraction de base (HAL commune)](#todo-hal)
+    - [1.1.2. Implémentation x86_64](#todo-x86)
+    - [1.1.3. Implémentation AArch64](#todo-arm)
+    - [1.1.4. Implémentation RISC-V 64 (RV64IMAC)](#todo-riscv)
+    - [1.1.5. Sous-système mémoire](#todo-memoire)
+      - [Jalon 0 — Prérequis et framework de tests](#todo-jalon0)
+      - [Jalon 1 — Cœur et synchronisation](#todo-jalon1)
+      - [Jalon 2 — Gestionnaire de mémoire physique](#todo-jalon2)
+      - [Jalon 2 bis — NUMA](#todo-numa)
+      - [Jalon 3 — Backends d'architecture et mémoire virtuelle](#todo-jalon3)
+      - [Jalon 4 — Tas du noyau](#todo-jalon4)
+      - [Jalon 5 — DMA et MMIO](#todo-jalon5)
+      - [Jalon 6 — Mémoire virtuelle avancée](#todo-jalon6)
+    - [1.1.6. SMP, cœurs secondaires et multi-threading](#todo-smp)
+    - [1.1.7. Au-delà du noyau actuel](#todo-reste)
+  - [1.2. Le userland](#todo-userland)
+- [2. Vue d'ensemble](#ch-vue-ensemble)
+  - [2.1. Noyau et userland](#ch-noyau-et-userland)
+  - [2.2. Arborescence du dépôt](#mod-tree)
+- [3. Le noyau](#ch-noyau)
+  - [3.1. Amorçage (Multiboot2 / GRUB2)](#ch-amorcage)
+    - [3.1.1. Le processus de démarrage](#ch-le-processus-de-demarrage)
+  - [3.2. Architectures et registres](#ch-registres)
+    - [3.2.1. Architecture x86_64](#arch-x86)
+      - [3.2.1.1. L'Interrupt Descriptor Table (IDT) - Entrée 64-bits](#ch-l-interrupt-descriptor-table-idt-entree-64-bits)
+      - [3.2.1.2. Le registre EFER (Extended Feature Enable Register)](#ch-le-registre-efer-extended-feature-enable-registe)
+      - [3.2.1.3. Le Registre de Contrôle 0 (CR0)](#ch-le-registre-de-controle-0-cr0)
+      - [3.2.1.4. Le Registre de Contrôle 3 (CR3)](#ch-le-registre-de-controle-3-cr3)
+      - [3.2.1.5. Le Registre RFLAGS](#ch-le-registre-rflags)
+    - [3.2.2. Architecture AArch64 (ARMv8)](#arch-arm)
+      - [3.2.2.1. Registre SCTLR_EL1 (System Control Register)](#ch-registre-sctlr-el1-system-control-register)
+      - [3.2.2.2. PSTATE (Process State) / SPSR (Saved Program Status Register)](#ch-pstate-process-state-spsr-saved-program-status-r)
+      - [3.2.2.3. VBAR_EL1 (Vector Base Address Register)](#ch-vbar-el1-vector-base-address-register)
+      - [3.2.2.4. TCR_EL1 (Translation Control Register)](#ch-tcr-el1-translation-control-register)
+    - [3.2.3. Architecture RISC-V 64 bits (RV64)](#arch-riscv)
+      - [3.2.3.1. Le hart d'amorçage n'est pas le hart 0](#riscv-hart)
+      - [3.2.3.2. Le registre SATP (Supervisor Address Translation and Protection)](#ch-le-registre-satp-supervisor-address-translation)
+      - [3.2.3.3. Entrée de table de pages Sv39](#ch-entree-de-table-de-pages-sv39)
+      - [3.2.3.4. Le registre SSTATUS](#ch-le-registre-sstatus)
+      - [3.2.3.5. Le registre SCAUSE](#ch-le-registre-scause)
+  - [3.3. Modules implémentés](#modules)
+    - [3.3.1. La HAL (`kernel/include/hal/`)](#mod-hal)
+    - [3.3.2. La topologie des processeurs (`cpu/`)](#mod-cpu)
+      - [3.3.2.1. Deux types, précisément pour qu'ils ne se confondent pas](#ch-deux-types-precisement-pour-qu-ils-ne-se-confond)
+      - [3.3.2.2. L'invariant central : le cœur d'amorçage porte toujours `CpuId(0)`](#ch-l-invariant-central-le-c-ur-d-amorcage-porte-tou)
+      - [3.3.2.3. `CpuLocal` : ce qu'un cœur possède en propre](#ch-cpulocal-ce-qu-un-c-ur-possede-en-propre)
+      - [3.3.2.4. D'où vient la liste des processeurs](#ch-d-ou-vient-la-liste-des-processeurs)
+      - [3.3.2.5. Deux corrections rendues nécessaires par cette étape](#ch-deux-corrections-rendues-necessaires-par-cette-e)
+    - [3.3.3. Les types du cœur mémoire (`memory/core/`)](#mod-core)
+    - [3.3.4. La bibliothèque de base (`lib/`)](#mod-lib)
+    - [3.3.5. La synchronisation (`memory/sync/`)](#mod-sync)
+    - [3.3.6. Le gestionnaire de mémoire physique (`memory/pma/`)](#mod-pma)
+    - [3.3.7. Les backends de pagination (`arch/<arch>/paging.hpp`)](#mod-paging)
+    - [3.3.8. Les espaces d'adressage (`memory/vmm/`)](#mod-vmm)
+    - [3.3.9. Les fautes de page](#mod-fault)
+    - [3.3.10. Bascule des tables : une opération sans filet](#mod-bascule)
+    - [3.3.11. Le tas du noyau (`memory/heap/`)](#mod-heap)
+    - [3.3.12. Le DMA et les registres de périphériques (`memory/dma/`, `memory/mmio/`)](#mod-dma)
+    - [3.3.13. Le framework de tests (`test/framework.hpp`)](#mod-test)
+    - [3.3.14. Pourquoi des en-têtes standard maison](#mod-std)
+    - [3.3.15. Ce qui reste à bâtir (jalon 6)](#mod-jalon6)
+  - [3.4. Conception du sous-système SMP](#ch-smp)
+    - [État d'avancement du SMP](#smp-etat)
+    - [3.4.1. Définir le modèle abstrait d'un CPU](#smp-1)
+    - [3.4.2. Détecter les processeurs disponibles](#smp-2)
+    - [3.4.3. Créer le backend `SmpBackend`](#smp-3)
+    - [3.4.4. Démarrer le cœur secondaire x86_64](#smp-4)
+    - [3.4.5. Démarrer le cœur secondaire AArch64](#smp-5)
+    - [3.4.6. Démarrer les harts secondaires RISC-V64](#smp-6)
+    - [3.4.7. Initialisation commune d'un CPU secondaire](#smp-7)
+    - [3.4.8. Données per-CPU](#smp-8)
+    - [3.4.9. Interruptions inter-processeurs (IPI)](#smp-9)
+    - [3.4.10. Préemption](#smp-10)
+    - [3.4.11. Extension de `HAL::Thread`](#smp-11)
+    - [3.4.12. États d'un thread](#smp-12)
+    - [3.4.13. Thread Idle par CPU](#smp-13)
+    - [3.4.14. Scheduler local](#smp-14)
+    - [3.4.15. Timer par CPU](#smp-15)
+    - [3.4.16. Demande de rescheduling](#smp-16)
+    - [3.4.17. Affinité CPU](#smp-17)
+    - [3.4.18. Migration des threads](#smp-18)
+    - [3.4.19. Load balancing](#smp-19)
+    - [3.4.20. TLB Shootdown SMP](#smp-20)
+    - [3.4.21. Primitive générique `Cpu::Relax()`](#smp-21)
+    - [3.4.22. Synchronisation SMP avancée](#smp-22)
+    - [3.4.23. STUB](#smp-23)
+    - [3.4.24. Architecture du contexte d'exécution](#smp-24)
+    - [3.4.25. Première commutation de thread](#smp-25)
+    - [3.4.26. Première exécution multi-cœur](#smp-26)
+    - [3.4.27. Tests SMP obligatoires](#smp-27)
+    - [3.4.28. Critère de validation du chapitre](#smp-28)
+    - [3.4.29. Ordre strict d'implémentation](#smp-29)
+    - [3.4.30. Architecture cible finale](#smp-30)
+    - [3.4.31. Dépendances avec les autres jalons](#smp-deps)
+  - [3.5. Conception du NUMA](#ch-numa)
+    - [3.5.1. Rôle et organisation](#numa-role)
+    - [3.5.2. Interaction avec les autres systèmes de mémoire](#numa-interaction)
+    - [3.5.3. Les politiques de mémoire](#numa-politiques)
+    - [3.5.4. Ce que chaque étape recouvre](#numa-etapes)
+- [4. Le userland](#ch-userland)
+- [5. Compilation et exécution](#build)
+  - [5.1. Ajouter une architecture](#ch-ajouter-une-architecture)
+  - [5.2. Chaîne de compilation](#ch-chaine-de-compilation)
+  - [5.3. Pourquoi un média de démarrage différent par architecture](#ch-pourquoi-un-media-de-demarrage-different-par-arc)
+  - [5.4. Pourquoi une image brute sur AArch64](#ch-pourquoi-une-image-brute-sur-aarch64)
+  - [5.5. Le garde-fou d'édition de liens](#build-postlink)
+  - [5.6. Pourquoi les tests tournent sur quatre cœurs](#build-smp)
+  - [5.7. Ce que vérifie `make test`](#build-test)
 
 ---
 
-## 1. TODO List
+<a id="ch-feuille-de-route"></a>
 
-### Abstraction de base (HAL Commune)
-- [x] Interface `CPU` : `Halt`, `EnableInterrupts`, `DisableInterrupts`.
-- [x] ~~Interface `MMU`~~ — **absorbée par le jalon 3.** `hal/mmu.hpp` et les
-  trois `mmu.cpp` ont été supprimés ; la pagination passe désormais par le
-  Concept `HardwarePaging` et `AddressSpace`. La ligne est conservée barrée
-  plutôt que retirée : elle documente une étape réellement franchie.
-- [x] Interface `Thread` : Sauvegarde et restauration de contexte matériel.
-- [x] Interface `Timer` : Enregistrement de callbacks pour le multi-threading préemptif.
-- [x] Interface `Bus/IO` : Abstraction des accès I/O (Ports x86 vs Memory-Mapped ARM).
-- [x] Interface `Console` : Sortie de diagnostic disponible dès la première ligne de C++.
-- [x] Interface `BootInfo` : Carte mémoire normalisée, quel que soit le protocole de boot.
+## 1. Feuille de route
 
-### Implémentation x86_64
-- [x] En-tête Multiboot2 et stub de démarrage en assembleur 32-bits.
-- [x] Configuration de la Pagination à 4 niveaux (PML4) et passage en Long Mode (64-bits).
-- [x] Global Descriptor Table (GDT) 64-bits, avec TSS et pile IST pour la double faute.
-- [x] Interrupt Descriptor Table (IDT) 64-bits et Interrupt Service Routines (ISRs).
-- [x] Programmable Interrupt Controller (PIC) 8259A, remappé sur les vecteurs 32..47.
-- [ ] Advanced PIC (APIC) et IO-APIC, préalables au multi-cœur.
-- [x] Programmable Interval Timer (PIT) 8254.
-- [ ] HPET (source de temps de meilleure résolution).
+Cette liste ne porte que l'**état d'avancement**. Chaque rubrique renvoie au
+chapitre qui explique ce qui a été bâti, comment, et pourquoi de cette façon.
 
-### Implémentation AArch64 (ARMv8)
-- [x] Stub de démarrage et configuration du niveau d'exception (passage de EL2/EL3 à EL1).
-- [x] En-tête d'image Linux AArch64, pour que le chargeur transmette le Device Tree.
-- [x] Configuration de la MMU ARM et des tables de traduction (TTBR0/TTBR1).
-- [x] Table des vecteurs d'exceptions (VBAR_EL1), 16 entrées.
-- [x] Generic Interrupt Controller (GIC v2).
-- [ ] Generic Interrupt Controller v3 (registres système au lieu du MMIO).
-- [x] Generic Timer ARM (CNTV_*_EL0).
 
-### Implémentation RISC-V 64 (RV64IMAC)
+<a id="todo-noyau"></a>
 
-Étapes de programmation, dans l'ordre où elles ont été menées :
+### 1.1. Le noyau
 
-- [x] **1. Registres et CSR** (`arch/riscv64/arch_registers.hpp`) : macros d'accès aux CSR, bits de `sstatus`/`sie`/`scause`, format de `satp`, format des entrées de table Sv39.
-- [x] **2. Stub de démarrage** (`boot/boot.S`) : parquage des harts secondaires, chargement de `gp`, pile, effacement de `.bss`, armement de `stvec`.
-- [x] **3. Interface SBI** (`sbi.cpp`) : appels `ecall` au firmware en mode machine — minuterie, identification, arrêt.
-- [x] **4. Console** (`console.cpp`) : UART NS16550A projeté en mémoire, avec repli sur la console du firmware tant qu'il n'est pas initialisé.
-- [x] **5. Device Tree** : carte mémoire et `/cpus/timebase-frequency`, lues par le module partagé `kernel::DeviceTree`.
-- [x] **6. Point d'entrée des trappes** (`boot/trap.S`) : sauvegarde des 31 registres généraux et de l'état de la trappe, appel du répartiteur C++.
-- [x] **7. Répartiteur** (`interrupt.cpp`) : distinction interruption / exception par `scause`, réclamation de la source auprès du PLIC.
-- [x] **8. PLIC** (`plic.cpp`) : contexte superviseur, priorités, seuil, réclamation et acquittement.
-- [x] **9. Minuterie** (`timer.cpp`) : comparateur programmé par appel SBI, échéance calculée sans dérive.
-- [x] **10. MMU Sv39** (`mmu.cpp`) : trois niveaux de tables, méga- et giga-pages, activation par `satp`.
-- [x] **11. Commutation de contexte** (`boot/context.S`) : `ra` et `s0..s11`.
-- [ ] Sv48 (quatre niveaux) pour les plateformes à grand espace d'adressage.
-- [ ] Réveil des harts secondaires par l'extension SBI HSM.
+| Marque | Signification |
+| --- | --- |
+| `[x]` | écrit, compilé sur les trois architectures et couvert par des tests exécutés au démarrage |
+| `[ ]` | non commencé |
+| `[ ]` + *(partiel)* | une partie existe déjà, le reste est décrit dans le chapitre lié |
 
-### Sous-système mémoire
 
-Construction d'un gestionnaire mémoire modulaire, cross-architecture et SMP-safe, en remplacement des deux replis provisoires actuels : le pool statique de 32 trames de `HAL::MMU` et l'allocateur « bump » de `malloc`. Chaque jalon compile sur les trois architectures et embarque ses propres tests, exécutés au démarrage.
+<a id="todo-hal"></a>
 
-#### Jalon 0 — Prérequis et framework de tests
+#### 1.1.1. Abstraction de base (HAL commune) — [détails](#mod-hal)
 
-- [x] **1. Remplaçants freestanding de la bibliothèque standard** — `<type_traits>`,
-  `<utility>`, `<new>`, `<concepts>`, `<bit>`, sous `kernel/include/std/`.
-- [x] **2. Framework de tests** (`test/framework.hpp`) — `REGISTER_TEST`, phases d'exécution ordonnées, assertions `KTEST_*`, lanceur trié.
-- [x] **3. Enregistrement par section** — les descripteurs sont déposés en section `ktests` par les trois scripts d'édition de liens.
-- [x] **4. Intégration au démarrage** — `Runner::RunPhase` appelé aux points correspondants de `kmain`, bilan en fin de séquence.
-- [x] **5. Intégration à `make test`** — un test noyau en échec fait échouer la construction ; `make TESTS=0` retire les tests de l'image.
-- [x] **6. Tests du framework et de `<bit>`** — 10 tests en phase `Core`.
+- [x] `CPU` : arrêt, masquage des interruptions, identification.
+- [x] ~~`MMU`~~ — absorbée par le [jalon 3](#mod-paging) : `hal/mmu.hpp` et les
+  trois `mmu.cpp` ont été supprimés. La ligne reste barrée plutôt que retirée,
+  car elle documente une étape réellement franchie.
+- [x] `Thread` : sauvegarde et restauration du contexte matériel.
+- [x] `Timer` : enregistrement de callbacks pour la préemption à venir.
+- [x] `Bus/IO` : ports x86 contre projection mémoire ARM et RISC-V.
+- [x] `Console` : diagnostic disponible dès la première ligne de C++.
+- [x] `BootInfo` : carte mémoire et liste des processeurs normalisées.
 
-#### Jalon 1 — Cœur et synchronisation
 
-- [x] **1. Point de sélection d'architecture** (`arch/current.hpp`) — le seul fichier du sous-système autorisé à contenir un `#if` d'architecture ; chaque `arch/<arch>/memory.hpp` déclare ses bits d'adresse et ses tailles de page.
-- [x] **2. Types forts d'adresses** (`memory/core/address.hpp`) — `PhysicalAddress` et `VirtualAddress` non convertibles entre eux, arithmétique et alignement `constexpr`, validité et forme canonique vérifiables.
-- [x] **3. Pages** (`memory/core/page.hpp`) — `PageSize` codée en log2,  `PhysicalPage` et `VirtualPage` ; aucune hypothèse `PAGE_SIZE == 4096`.
-- [x] **4. Plages** (`memory/core/range.hpp`) — intervalles semi-ouverts, recouvrement, intersection, alignement vers l'intérieur ou l'extérieur.
-- [x] **5. Attributs génériques** (`memory/core/memory_attributes.hpp`) — `MemoryPermissions`, `MemoryType`, `Privilege` ; aucun bit matériel exposé.
-- [x] **6. `Option<T>`** (`lib/option.hpp`) — une valeur ou rien, sans pointeur nul.
-- [x] **7. `Result<T, E>`** (`lib/result.hpp`) — succès ou erreur, avec la spécialisation `Result<void, E>` ; interopère avec `Option<T>`.
-- [x] **8. `Ref<T>` et `RefMut<T>`** (`lib/ref.hpp`) — emprunts non propriétaires refusant de se lier à un temporaire.
-- [x] **9. `MemoryError`** (`memory/core/memory_error.hpp`) — erreurs du sous-système, `MemoryResult<T>` et `MemoryStatus`.
-- [x] **10. Tests** — 35 tests en phase `Core`, dont le cycle de vie des unions d'`Option` et de `Result`.
-- [x] **11. Atomiques** (`memory/sync/atomic.hpp`) — `Atomic<T>` sur les builtins
-  du compilateur, `MemoryOrder`, `Fence` ; l'absence de verrou est vérifiée à la
-  compilation, un type non atomique refuse de compiler.
-- [x] **12. Verrous** (`memory/sync/spinlock.hpp`) — `Spinlock` en
-  test-and-test-and-set avec `HAL::CPU::Relax()`, `IrqSpinlock` restaurant
-  l'état exact des interruptions, `NullLock` pour les allocateurs mono-cœur.
-- [x] **13. Gardes** (`memory/sync/lock_guard.hpp`) — `LockGuard` et
-  `TryLockGuard`, polymorphisme statique sur le type de verrou.
-- [x] **14. Allocateur d'amorçage** (`memory/pma/bootstrap.hpp`) — découpe la
-  carte mémoire pour trouver la plus grande plage libre, distribue linéairement,
-  puis se retire en rendant son reliquat au futur PMA.
-- [x] **15. Tests** — 15 tests de plus, en phases `Sync` et `Bootstrap` ; 50 au
-  total, verts sur les trois architectures.
+<a id="todo-x86"></a>
 
-#### Jalon 2 — Gestionnaire de mémoire physique
+#### 1.1.2. Implémentation x86_64 — [détails](#arch-x86)
 
-- [x] **1. Métadonnées par trame** (`memory/pma/page_metadata.hpp`) — seize
-  octets par trame : compteur de références atomique, chaînages, ordre, zone,
-  drapeaux. Socle du Copy-on-Write et de la fusion binaire.
-- [x] **2. Contrat commun** (`memory/pma/physical_allocator.hpp`) — Concept
-  C++20 `PhysicalAllocator` ; les couches supérieures sont paramétrées par leur
-  allocateur, sans le moindre appel indirect.
-- [x] **3. Balayage de la carte mémoire** (`memory/pma/memory_map.hpp`) —
-  `ObstacleSet` et `ForEachGap`, partagés par l'amorçage et le gestionnaire.
-- [x] **4. Allocateur à bitmap** (`memory/pma/bitmap.hpp`) — un bit par trame,
-  recherche par mots, réservation et libération de plages.
-- [x] **5. Allocateur à liste chaînée** (`memory/pma/free_list.hpp`) — temps
-  constant, trames isolées seulement ; les liens vivent dans les métadonnées et
-  non dans la page libre.
-- [x] **6. Allocateur binaire** (`memory/pma/buddy.hpp`) — découpe, fusion et
-  coalescence en temps constant, blocs jusqu'à 4 Mio, alignés sur leur taille.
-- [x] **7. Zones physiques** (`memory/pma/zone.hpp`) — `DMA`, `DMA32`, `Normal`,
-  contraintes d'allocation, repli automatique vers les zones basses.
-- [x] **8. Gestionnaire complet** — construit depuis `HAL::BootInfo`, réserve
-  l'image du noyau, le firmware et ce que l'amorçage a consommé, puis absorbe le
-  reliquat de ce dernier.
-- [x] **9. Garde-fou d'édition de liens** — contrôle que l'en-tête Multiboot2
-  reste dans les 32 Kio de tête ; un objet sur-aligné suffisait à l'en chasser et
-  à rendre la machine muette, sans aucun message.
-- [x] **10. Tests** — 16 tests en phase `Pma` ; 66 au total, verts sur les trois
-  architectures.
-- [ ] Allocateur par nœud NUMA.
-#### Jalon 3 — Backends d'architecture et mémoire virtuelle
+- [x] En-tête Multiboot2 et stub de démarrage 32 bits.
+- [x] Pagination à quatre niveaux (PML4) et passage en Long Mode.
+- [x] GDT 64 bits, TSS et pile IST pour la double faute.
+- [x] IDT 64 bits et routines de service.
+- [x] PIC 8259A, remappé sur les vecteurs 32 à 47.
+- [x] PIT 8254.
+- [x] Lecture ACPI : RSDP, RSDT/XSDT, MADT — [détails](#mod-cpu).
+- [ ] APIC local et IO-APIC — préalables au multi-cœur, voir [§3.4.4](#smp-4).
+- [ ] HPET, source de temps de meilleure résolution.
 
-- [x] **1. Contrat `HardwarePaging`** (`memory/vmm/hardware_paging.hpp`) —
-  Concept C++20, sans `virtual` : le choix d'architecture est connu à la
-  compilation et ne mérite aucune indirection sur le chemin le plus chaud.
-- [x] **2. Parcours générique** (`memory/vmm/page_table_walker.hpp`) — descente,
-  création des tables intermédiaires, choix de la plus grande page utilisable,
-  mappage, démappage, protection, traduction. Toute la logique, une seule fois.
-- [x] **3. Backend x86_64** (`arch/x86_64/paging.hpp`) — PML4 sur quatre
-  niveaux, bit NX actif bas, PS pour les blocs, CR3.
-- [x] **4. Backend AArch64** (`arch/aarch64/paging.hpp`) — champ AP, UXN/PXN
-  indépendants, index MAIR, TTBR0_EL1, TLBI.
-- [x] **5. Backend RISC-V** (`arch/riscv64/paging.hpp`) — Sv39 sur trois
-  niveaux, R/W/X indépendants, PPN décalé de dix bits, `satp`, `sfence.vma`.
-- [x] **6. Sélection unique** (`arch/current_paging.hpp`) — le seul fichier,
-  avec `arch/current.hpp`, où une architecture est nommée ; le contrat y est
-  vérifié une fois pour toutes.
-- [x] **7. Tests** — 8 tests en phase `Vmm`, dont la lecture des tables réelles
-  bâties par l'assembleur d'amorçage ; 74 au total.
-- [x] **8. Zones de mémoire virtuelle** (`memory/vmm/vma.hpp`) —
-  `VirtualMemoryArea`, `MemoryBacking`, table triée à recherche dichotomique ;
-  le conteneur est un paramètre de type, remplaçable par un arbre d'intervalles.
-- [x] **9. Espaces d'adressage** (`memory/vmm/address_space.hpp`) — zones
-  anonymes, à support physique et de garde ; placement automatique ; protection ;
-  destruction rendant tables et trames possédées, jamais les autres.
-- [x] **10. Gestion du TLB** (`memory/vmm/tlb.hpp`) — invalidation locale, par
-  plage, par contexte ; point d'extension pour le *shootdown* inter-cœurs.
-- [x] **11. Tests** — 12 tests de plus en phase `Vmm` ; 86 au total.
-- [x] **12. Fautes de page** (`memory/vmm/page_fault.hpp`) — `PageFault`
-  générique, décodé par chaque backend depuis le code d'erreur x86, `ESR_EL1`
-  ou `scause` ; gestionnaire nommant la zone concernée.
-- [x] **13. Espace d'adressage du noyau** (`memory/vmm/kernel_space.hpp`) —
-  bâtit les tables, les éprouve sur les adresses critiques, puis les active.
-- [x] **14. Suppression de `HAL::MMU`** — `hal/mmu.hpp` et les trois `mmu.cpp`
-  supprimés ; `kmain` passe par le VMM sur les trois architectures.
-- [ ] Durcissement : code en lecture-exécution, données sans exécution — exige
-  un mappage en pages de 4 Kio par section du script d'édition de liens.
-- [ ] Sv48 sur RISC-V, LA57 sur x86_64.
-#### Jalon 4 — Tas du noyau
 
-- [x] **1. Classes de tailles** (`memory/heap/size_classes.hpp`) — dix-sept
-  paliers de 8 à 2048 octets, resserrés sous 128 où se concentrent les objets
-  d'un noyau ; au-delà, la demande court-circuite les slabs.
-- [x] **2. Source de pages** (`memory/heap/page_source.hpp`) — Concept
-  `PageSource` et implémentation physique ; c'est le point où se branchera le
-  cache par cœur.
-- [x] **3. Allocateur slab** (`memory/heap/slab.hpp`) — chaînage libre dans les
-  objets eux-mêmes, listes vide / partiel / plein, rétention d'un slab vide.
-- [x] **4. Tas du noyau** (`memory/heap/kernel_heap.hpp`) — deux chemins selon
-  la taille, provenance retrouvée par les métadonnées de trame.
-- [x] **5. Rebranchement** — `malloc`, `free`, `new`, `delete` et leurs
-  surcharges dimensionnées et alignées passent par le tas ; l'allocateur
-  « bump » sur réserve statique a disparu.
-- [x] **6. Tests** — 9 tests en phase `Heap` ; 95 au total.
-- [ ] SLUB — reporté au jalon 5 bis, après le démarrage des cœurs secondaires :
-  ce qui le distingue du slab est son cache par cœur, qui n'a pas d'objet tant
-  qu'un seul cœur s'exécute.
+<a id="todo-arm"></a>
 
-#### Jalon 5 — DMA et MMIO
+#### 1.1.3. Implémentation AArch64 — [détails](#arch-arm)
 
-- [x] **1. `DeviceAddress`** (`memory/core/address.hpp`) — quatrième famille
-  d'adresses, distincte de la physique. Sans IOMMU les deux coïncident, mais les
-  confondre rendrait chaque pilote à reprendre le jour où une IOMMU s'interpose.
-- [x] **2. Entretien des caches** (`arch/<arch>/cache.hpp`, `current_cache.hpp`)
-  — `CleanRange`, `InvalidateRange`, `FlushRange`, barrières. Troisième et
-  dernier point de sélection d'architecture du sous-système.
-- [x] **3. Allocateur contigu** (`memory/dma/contiguous_allocator.hpp`) —
-  s'appuie sur l'allocateur binaire, qui garantit déjà contiguïté et alignement ;
-  plafonne à 4 Mio et le dit franchement.
-- [x] **4. Abstraction IOMMU** (`memory/dma/iommu.hpp`) — Concept
-  `IommuBackend` et implémentation `NoIommu` à traduction identité.
-- [x] **5. Tampons DMA** (`memory/dma/dma_allocator.hpp`) — trois adresses par
-  tampon, contraintes de portée et d'alignement, discipline de cohérence
-  `PrepareForDevice` / `CompleteFromDevice`.
-- [x] **6. Projection MMIO** (`memory/mmio/mmio_mapping.hpp`) —
-  `MemoryType::Device` obligatoire, accesseurs `Register`, `ReadOnly` et
-  `WriteOnly`. L'écriture seule n'étant représentable dans aucune entrée de
-  table de pages des trois architectures, elle est appliquée par le compilateur.
-- [x] **7. Tests** — 7 tests en phase `Dma` ; 102 au total.
-- [ ] Réserve contiguë dédiée, pour les tampons dépassant 4 Mio.
+- [x] Stub de démarrage et descente de EL2/EL3 vers EL1.
+- [x] En-tête d'image Linux AArch64, pour recevoir le Device Tree.
+- [x] MMU et tables de traduction (TTBR0/TTBR1).
+- [x] Table des vecteurs d'exceptions (VBAR_EL1), seize entrées.
+- [x] GICv2.
+- [x] Generic Timer (CNTV_*_EL0).
+- [ ] GICv3 : registres système au lieu du MMIO.
+- [ ] PSCI, pour le réveil des cœurs secondaires — voir [§3.4.5](#smp-5).
 
-#### Jalon 5 bis — SMP, cœurs secondaires, STUB et infrastructure multi-threading
 
-Cette étape constitue le socle le plus critique de l'OS. Le passage d'un système mono-cœur à un système SMP (Symmetric MultiProcessing) introduit la vraie concurrence. Une erreur ici se traduit par des Heisenbugs (bugs aléatoires invisibles au débogage) : corruptions mémoire, deadlocks, ou variables lues depuis le mauvais cœur.
+<a id="todo-riscv"></a>
 
-L'objectif est de construire une infrastructure **SMP (Symmetric MultiProcessing) cross-architecture** permettant au noyau de :
+#### 1.1.4. Implémentation RISC-V 64 (RV64IMAC) — [détails](#arch-riscv)
 
-* détecter les processeurs/cœurs disponibles ;
-* démarrer les cœurs secondaires (barrières mémoire) ;
-* identifier le cœur actuellement exécuté ;
-* fournir une pile et des données privées à chaque cœur ;
-* fournir un accès en temps constant et sans verrou aux données locales de chaque cœur (PerCpu).
-* envoyer des interruptions inter-processeurs (IPI) ;
-* arrêter ou mettre en veille un cœur ;
-* synchroniser plusieurs cœurs ;
-* exécuter un thread différent sur chaque cœur ;
-* préparer le futur ordonnanceur SMP ;
-* fournir les primitives nécessaires au STUB et au système de threading.
+- [x] **1.** Registres et CSR (`arch/riscv64/arch_registers.hpp`).
+- [x] **2.** Stub de démarrage (`boot/boot.S`) : hart d'amorçage désigné par
+  revendication atomique — [pourquoi](#riscv-hart).
+- [x] **3.** Interface SBI (`sbi.cpp`) : minuterie, identification, arrêt.
+- [x] **4.** Console (`console.cpp`) : UART NS16550A, repli sur le firmware.
+- [x] **5.** Device Tree : carte mémoire, `timebase-frequency`, `/cpus`.
+- [x] **6.** Point d'entrée des trappes (`boot/trap.S`).
+- [x] **7.** Répartiteur (`interrupt.cpp`) et réclamation PLIC.
+- [x] **8.** PLIC (`plic.cpp`) : contexte superviseur, priorités, seuil.
+- [x] **9.** Minuterie (`timer.cpp`) : échéance calculée sans dérive.
+- [x] **10.** MMU Sv39 (`mmu.cpp`), absorbée depuis par le [jalon 3](#mod-paging).
+- [x] **11.** Commutation de contexte (`boot/context.S`).
+- [ ] **12.** Sv48 — même ligne que la LA57 du [jalon 3](#todo-jalon3).
+- [ ] **13.** Réveil des harts par l'extension SBI HSM — voir [§3.4.6](#smp-6).
 
-Le principe fondamental est le même que pour la MMU :
 
-> **Le kernel générique décrit ce qu'il veut faire ; le backend d'architecture décrit comment le processeur le fait.**
+<a id="todo-memoire"></a>
 
-Le code commun ne doit donc jamais connaître directement `APIC`, `PSCI`, `SBI`, `ICR`, `MPIDR_EL1`, `mhartid`, etc.
+#### 1.1.5. Sous-système mémoire
 
----
+Un gestionnaire modulaire, cross-architecture et SMP-safe, en remplacement des
+deux replis provisoires d'origine : le pool statique de trente-deux trames de
+`HAL::MMU` et l'allocateur « bump » de `malloc`. Chaque jalon compile sur les
+trois architectures et embarque ses tests, exécutés au démarrage.
 
-##### 5 bis.1 — Définir le modèle abstrait d'un CPU
 
-Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni prévisibles (ex: les APIC IDs peuvent être 0, 2, 4, 8). Si'il sont utilisés comme index de tableau, ils corrompront la mémoire.
+<a id="todo-jalon0"></a>
 
-* [ ] **Créer `CpuId`** dans un module `cpu/` — **pas** dans `memory/core/`.
-  L'identité d'un processeur n'est pas un concept mémoire, et l'y ranger
-  brouillerait une séparation de couches jusqu'ici tenue.
+##### Jalon 0 — Prérequis et framework de tests — [détails](#mod-test)
 
-  Un `CpuId` doit représenter de manière abstraite l'identité logique d'un processeur. C'est un identifiant logique continu (0, 1, 2, 3...) généré par le noyau.
+- [x] **1.** Remplaçants freestanding de la bibliothèque standard (`include/std/`).
+- [x] **2.** Framework de tests (`test/framework.hpp`).
+- [x] **3.** Enregistrement par section `ktests`, dans les trois scripts de liens.
+- [x] **4.** `Runner::RunPhase` appelé aux points correspondants de `kmain`.
+- [x] **5.** Intégration à `make test` ; `make TESTS=0` retire les tests.
+- [x] **6.** Tests — 10 en phase `Core`.
 
-  Exemple conceptuel :
 
-  ```cpp
-  class CpuId {
-  public:
-      constexpr explicit CpuId(uint32_t value);
+<a id="todo-jalon1"></a>
 
-      constexpr uint32_t Value() const;
-  };
-  ```
+##### Jalon 1 — Cœur et synchronisation — [détails](#mod-core)
 
-  Ne pas utiliser directement :
+- [x] **1.** Point de sélection d'architecture (`arch/current.hpp`).
+- [x] **2.** Types forts d'adresses (`memory/core/address.hpp`).
+- [x] **3.** Pages (`memory/core/page.hpp`).
+- [x] **4.** Plages (`memory/core/range.hpp`).
+- [x] **5.** Attributs génériques (`memory/core/memory_attributes.hpp`).
+- [x] **6.** `Option<T>` (`lib/option.hpp`) — [détails](#mod-lib).
+- [x] **7.** `Result<T, E>` (`lib/result.hpp`).
+- [x] **8.** `Ref<T>` et `RefMut<T>` (`lib/ref.hpp`).
+- [x] **9.** `MemoryError` (`memory/core/memory_error.hpp`).
+- [x] **10.** Tests — 35 en phase `Core`.
+- [x] **11.** Atomiques (`memory/sync/atomic.hpp`) — [détails](#mod-sync).
+- [x] **12.** Verrous (`memory/sync/spinlock.hpp`).
+- [x] **13.** Gardes (`memory/sync/lock_guard.hpp`).
+- [x] **14.** Allocateur d'amorçage (`memory/pma/bootstrap.hpp`) — [détails](#mod-pma).
+- [x] **15.** Tests — 15 de plus, phases `Sync` et `Bootstrap` ; 50 au total.
 
-  * APIC ID x86 ;
-  * MPIDR ARM ;
-  * hart ID RISC-V ;
 
-  dans les couches génériques.
+<a id="todo-jalon2"></a>
 
-  Le backend transforme l'identifiant matériel en identifiant logique utilisé par le kernel.
+##### Jalon 2 — Gestionnaire de mémoire physique — [détails](#mod-pma)
 
-* [ ] **Définir `CpuLocal`**
+- [x] **1.** Métadonnées par trame (`memory/pma/page_metadata.hpp`).
+- [x] **2.** Contrat `PhysicalAllocator` (`memory/pma/physical_allocator.hpp`).
+- [x] **3.** Balayage de la carte mémoire (`memory/pma/memory_map.hpp`).
+- [x] **4.** Allocateur à bitmap (`memory/pma/bitmap.hpp`).
+- [x] **5.** Allocateur à liste chaînée (`memory/pma/free_list.hpp`).
+- [x] **6.** Allocateur binaire (`memory/pma/buddy.hpp`).
+- [x] **7.** Zones physiques (`memory/pma/zone.hpp`).
+- [x] **8.** Gestionnaire complet, bâti depuis `HAL::BootInfo`.
+- [x] **9.** Garde-fou d'édition de liens — [pourquoi](#build-postlink).
+- [x] **10.** Tests — 16 en phase `Pma` ; 66 au total.
 
-  Chaque CPU doit posséder un état logiciel indépendant :
 
-  > Nommé `CpuLocal` et non `CpuState` : ce dernier désignait aussi
-  > l'énumération `Offline` / `Starting` / `Online` / `Stopping` / `Halted` juste
-  > en dessous. Deux entités homonymes dans le même module se confondraient à la
-  > première relecture ; l'énumération devient `CpuStatus`.
+<a id="todo-numa"></a>
 
-  ```text
-  CpuLocal
-  ├── CpuId
-  ├── état Online/Offline
-  ├── pointeur vers la pile noyau
-  ├── pointeur vers le thread courant
-  ├── pointeur vers le thread idle
-  ├── scheduler local
-  ├── données per-CPU
-  └── statistiques
-  ```
+##### Jalon 2 bis — NUMA — [détails](#numa-etapes)
 
-  Exemple :
+- [ ] **1.** Sources firmware : `SRAT` ACPI, `numa-node-id` du Device Tree.
+- [ ] **2.** Distances entre nœuds : `SLIT`, `numa-distance-map-v1`.
+- [ ] **3.** Extension de `BootInfo` : plages et affinités normalisées.
+- [ ] **4.** Type fort `NodeId`.
+- [ ] **5.** `NumaTopology` (`memory/pma/numa.hpp`).
+- [ ] **6.** Zones par nœud dans `PhysicalMemoryManager`.
+- [ ] **7.** Nœud d'une trame déduit de l'adresse, non stocké.
+- [ ] **8.** Nœud et politique dans `PhysicalAllocationConstraints`.
+- [ ] **9.** Politiques `DEFAULT`, `BIND`, `INTERLEAVE`, `PREFERRED`.
+- [ ] **10.** Liste de secours triée par distance.
+- [ ] **11.** Statistiques locales contre distantes.
+- [ ] **12.** Environnement de test : QEMU multi-nœuds.
+- [ ] **13.** Tests en phase `Pma`.
+- [ ] **14.** Documentation.
 
-  ```cpp
-  enum class CpuStatus {
-      Offline,
-      Starting,
-      Online,
-      Stopping,
-      Halted
-  };
-  ```
+> Les étapes 8 à 11 ne se valident qu'une fois le [chapitre 6](#smp-etat)
+> acquis : « le nœud local » ne veut rien dire tant qu'un seul cœur s'exécute.
 
-  L'état doit permettre de synchroniser proprement le boot des cœurs secondaires.
 
-* [ ] Créer `CpuTopology` : Un registre global qui mappe les IDs matériels vers les CpuId logiques.
-  
+<a id="todo-jalon3"></a>
+
+##### Jalon 3 — Backends d'architecture et mémoire virtuelle — [détails](#mod-paging)
+
+- [x] **1.** Contrat `HardwarePaging` (`memory/vmm/hardware_paging.hpp`).
+- [x] **2.** Parcours générique (`memory/vmm/page_table_walker.hpp`).
+- [x] **3.** Backend x86_64 (`arch/x86_64/paging.hpp`).
+- [x] **4.** Backend AArch64 (`arch/aarch64/paging.hpp`).
+- [x] **5.** Backend RISC-V (`arch/riscv64/paging.hpp`).
+- [x] **6.** Sélection unique (`arch/current_paging.hpp`).
+- [x] **7.** Tests — 8 en phase `Vmm` ; 74 au total.
+- [x] **8.** Zones de mémoire virtuelle (`memory/vmm/vma.hpp`) — [détails](#mod-vmm).
+- [x] **9.** Espaces d'adressage (`memory/vmm/address_space.hpp`).
+- [x] **10.** Gestion du TLB (`memory/vmm/tlb.hpp`).
+- [x] **11.** Tests — 12 de plus en phase `Vmm` ; 86 au total.
+- [x] **12.** Fautes de page (`memory/vmm/page_fault.hpp`) — [détails](#mod-fault).
+- [x] **13.** Espace d'adressage du noyau (`memory/vmm/kernel_space.hpp`) — [détails](#mod-bascule).
+- [x] **14.** Suppression de `HAL::MMU` sur les trois architectures.
+- [ ] **15.** Durcissement : code en lecture-exécution, données sans exécution.
+  Exige un mappage en pages de 4 Kio par section du script d'édition de liens.
+- [ ] **16.** Sv48 sur RISC-V, LA57 sur x86_64.
+
+
+<a id="todo-jalon4"></a>
+
+##### Jalon 4 — Tas du noyau — [détails](#mod-heap)
+
+- [x] **1.** Classes de tailles (`memory/heap/size_classes.hpp`).
+- [x] **2.** Source de pages (`memory/heap/page_source.hpp`).
+- [x] **3.** Allocateur slab (`memory/heap/slab.hpp`).
+- [x] **4.** Tas du noyau (`memory/heap/kernel_heap.hpp`).
+- [x] **5.** Rebranchement de `malloc`, `free`, `new` et `delete`.
+- [x] **6.** Tests — 9 en phase `Heap` ; 95 au total.
+- [ ] **7.** SLUB — reporté après le démarrage des cœurs secondaires : ce qui le
+  distingue du slab est son cache par cœur, sans objet tant qu'un seul cœur
+  s'exécute. Voir [§3.4.31](#smp-deps).
+
+
+<a id="todo-jalon5"></a>
+
+##### Jalon 5 — DMA et MMIO — [détails](#mod-dma)
+
+- [x] **1.** `DeviceAddress` (`memory/core/address.hpp`).
+- [x] **2.** Entretien des caches (`arch/<arch>/cache.hpp`).
+- [x] **3.** Allocateur contigu (`memory/dma/contiguous_allocator.hpp`).
+- [x] **4.** Abstraction IOMMU (`memory/dma/iommu.hpp`).
+- [x] **5.** Tampons DMA (`memory/dma/dma_allocator.hpp`).
+- [x] **6.** Projection MMIO (`memory/mmio/mmio_mapping.hpp`).
+- [x] **7.** Tests — 7 en phase `Dma` ; 102 au total.
+- [ ] **8.** Réserve contiguë dédiée, pour les tampons dépassant 4 Mio.
+
+
+<a id="todo-jalon6"></a>
+
+##### Jalon 6 — Mémoire virtuelle avancée — [détails](#mod-jalon6)
+
+- [ ] **1.** Allocation paresseuse.
+- [ ] **2.** Copy-on-Write, au-dessus du compteur de références du jalon 2.
+- [ ] **3.** Formes restantes de `MemoryBacking` : `Shared`, `CopyOnWrite`, `File`.
+- [ ] **4.** `SwapBackend`, puis `mmap` et `munmap`.
+
+
+<a id="todo-smp"></a>
+
+#### 1.1.6. SMP, cœurs secondaires et multi-threading — [détails](#smp-etat)
+
+- [x] **1.** Modèle abstrait d'un CPU — [détails](#smp-1).
+- [x] **2.** Détection des processeurs — [détails](#smp-2).
+- [ ] **3.** Backend `SmpBackend` — [détails](#smp-3).
+- [ ] **4.** Démarrage du cœur secondaire x86_64 — [détails](#smp-4).
+- [ ] **5.** Démarrage du cœur secondaire AArch64 — [détails](#smp-5).
+- [ ] **6.** Démarrage des harts secondaires RISC-V — [détails](#smp-6).
+- [ ] **7.** Initialisation commune d'un cœur secondaire — [détails](#smp-7).
+- [ ] **8.** Données per-CPU — [détails](#smp-8).
+- [ ] **9.** Interruptions inter-processeurs — [détails](#smp-9).
+- [ ] **10.** Préemption — [détails](#smp-10).
+- [ ] **11.** Séparation `ThreadContext` / `Thread` — [détails](#smp-11).
+- [ ] **12.** États d'un thread — [détails](#smp-12).
+- [ ] **13.** Thread de repos par cœur — [détails](#smp-13).
+- [ ] **14.** Ordonnanceur local — [détails](#smp-14).
+- [ ] **15.** Minuterie par cœur *(partiel : ARM et RISC-V le sont déjà)* — [détails](#smp-15).
+- [ ] **16.** Demande de rescheduling — [détails](#smp-16).
+- [ ] **17.** Affinité CPU — [détails](#smp-17).
+- [ ] **18.** Migration des threads — [détails](#smp-18).
+- [ ] **19.** Équilibrage de charge — [détails](#smp-19).
+- [ ] **20.** TLB shootdown — [détails](#smp-20).
+- [ ] **21.** `Cpu::Relax()` *(partiel : les trois backends existent)* — [détails](#smp-21).
+- [ ] **22.** Synchronisation SMP avancée — [détails](#smp-22).
+- [ ] **23.** STUB — [détails](#smp-23).
+- [ ] **24.** Architecture du contexte d'exécution — [détails](#smp-24).
+- [ ] **25.** Première commutation de thread — [détails](#smp-25).
+- [ ] **26.** Première exécution multi-cœur — [détails](#smp-26).
+- [ ] **27.** Tests SMP *(2 des 18 écrits)* — [détails](#smp-27).
+- [ ] **28.** Critère de validation *(la moitié du contrôle est en place)* — [détails](#smp-28).
+
+L'ordre d'implémentation n'est pas libre : il est fixé en [§3.4.29](#smp-29), avec
+les deux corrections qu'une relecture y a rendues nécessaires.
+
+
+<a id="todo-reste"></a>
+
+#### 1.1.7. Au-delà du noyau actuel
+
+- [ ] Passage en Ring 3 / EL0, appels système, espaces d'adressage utilisateur.
+- [ ] Processus, au-dessus des fils du [§3.4](#ch-smp).
 
 ---
 
-##### 5 bis.2 — Détecter les processeurs disponibles
 
-* [ ] **Étendre `BootInfo` afin de représenter les CPU disponibles.**
+<a id="todo-userland"></a>
 
-  La HAL doit pouvoir fournir une liste abstraite :
+### 1.2. Le userland
 
-  ```text
-  CPU 0 → Boot CPU
-  CPU 1 → Secondary
-  CPU 2 → Secondary
-  CPU 3 → Secondary
-  ...
-  ```
+Le userland est aujourd'hui un **catalogue d'intentions** : 43 fichiers de
+commandes existent et se compilent, mais ne contiennent qu'un commentaire
+décrivant ce que la commande devra faire. Rien n'est exécutable — voir
+[§4](#ch-userland) pour l'inventaire exact.
 
-* [ ] **Créer une abstraction `CpuTopology`.**
+L'ordre ci-dessous n'est pas libre : la moitié des commandes prévues suppose des
+sous-systèmes que le noyau n'a pas encore.
 
-  Elle doit permettre de connaître :
+- [ ] **1.** `OsMain` — le point d'entrée. Le noyau l'appelle déjà s'il existe :
+  le symbole est déclaré faible dans `kernel/src/main.cpp`, et l'éditeur de liens
+  le résout à zéro tant que le userland ne le définit pas.
+- [ ] **2.** Enregistrement des commandes — `userland/include/shell/register_command.hpp`
+  ne contient qu'un `namespace` vide. Le mécanisme peut reprendre celui du
+  framework de tests : une section dédiée remplie à la compilation, sans
+  constructeur statique.
+- [ ] **3.** Boucle de lecture — lecture de ligne, découpage en arguments,
+  historique. Elle ne dépend que de la console, déjà disponible.
+- [ ] **4.** Commandes autonomes — `help`, `clear`, `date`, `sleep`, `test`,
+  `system.info`, `memory.info`, `system.uptime`, `system.reboot`,
+  `system.poweroff` : toutes réalisables avec ce que le noyau expose aujourd'hui.
+- [ ] **5.** Commandes de tâches — `task.list`, `task.info`, `task.kill`,
+  `task.manager` : elles supposent les fils d'exécution du
+  [§3.4](#ch-smp).
+- [ ] **6.** Appels système et passage en Ring 3 / EL0 — sans quoi le userland
+  reste du code noyau qui en porte seulement le nom.
+- [ ] **7.** Système de fichiers — les dix-sept commandes `file.*`,
+  `directory.*`, `disk.*`, plus `copy`, `move`, `remove` et `rename`, n'ont
+  aucun sens avant lui.
+- [ ] **8.** Pilotes et périphériques — `device.*` et `driver.*` supposent un
+  registre de pilotes, qui n'existe pas.
+- [ ] **9.** Comptes utilisateurs — `user.*` suppose une notion d'identité, donc
+  des processus, donc le Ring 3.
 
-  ```cpp
-  CpuTopology::Count()
-  CpuTopology::BootCpu()
-  CpuTopology::GetCpu(index)
-  CpuTopology::OnlineCount()
-  ```
 
-* [ ] **Ne pas supposer que les identifiants matériels sont continus.**
+<a id="ch-vue-ensemble"></a>
 
-  Exemple :
+## 2. Vue d'ensemble
 
-  ```text
-  x86 APIC IDs : 0, 2, 4, 8
-  ARM MPIDR    : valeurs hiérarchiques
-  RISC-V hart : 0, 1, 4, 7
-  ```
+Ce chapitre situe les deux moitiés du projet l'une par rapport à l'autre. Le
+détail du noyau occupe le [§3](#ch-noyau), celui du userland le
+[§4](#ch-userland).
 
-  Le kernel doit utiliser un index logique :
 
-  ```text
-  LogicalCpu 0 → HardwareCpu A
-  LogicalCpu 1 → HardwareCpu B
-  ...
-  ```
+<a id="ch-noyau-et-userland"></a>
 
----
+### 2.1. Noyau et userland
 
-##### 5 bis.3 — Créer le backend `SmpBackend`
+Le système se sépare en deux moitiés, et cette séparation gouverne aussi bien
+l'arborescence du dépôt que l'ordre d'édition de liens.
 
-* [ ] **Créer un Concept `SmpBackend`.**
+| | Le noyau | Le userland |
+| --- | --- | --- |
+| Rôle | faire la transition entre le matériel et le logiciel | rendre le système utilisable |
+| Connaît | l'architecture, les registres, les tables de pages | la seule HAL |
+| Privilège visé | Ring 0, EL1, mode S | Ring 3, EL0, mode U |
+| État | trois architectures portées, sous-système mémoire complet | catalogue de commandes, rien d'exécutable |
+| Détail | [§3](#ch-noyau) | [§4](#ch-userland) |
 
-  Le contrat doit fournir au minimum :
+Le noyau expose une HAL identique sur x86_64, AArch64 et RISC-V ; le userland
+s'appuie sur elle sans jamais savoir laquelle des trois s'exécute sous lui.
 
-  ```cpp
-  template<typename T>
-  concept SmpBackend = requires {
-      T::Initialize();
-      T::CpuCount();
-      T::CurrentCpu();
-      T::StartCpu(CpuId, PhysicalAddress entry_point, VirtualAddress stack_top);
-      T::StopCpu(...);
-      T::SendIpi(CpuId, IpiReason);
-  };
-  ```
-
-  Les signatures exactes doivent utiliser les types forts du kernel.
-
-* [ ] Implémenter les backends spécifiques :
-
-  - x86_64 : Local APIC (Séquence INIT-SIPI-SIPI). Le trampoline doit être en 16-bits (Real Mode) puis repasser en 64-bits.
-
-  - AArch64 : Appel SMC/HVC via PSCI (CPU_ON).
-
-  - RISC-V64 : Appel ecall via OpenSBI (extension HSM, sbi_hart_start).
-
-* [ ] **Créer un point de sélection unique :**
-
-  ```text
-  arch/current_smp.hpp
-  ```
-
-  Ce fichier doit être l'unique endroit où le code générique sélectionne :
-
-  ```text
-  x86_64
-  aarch64
-  riscv64
-  ```
-
-* [ ] **Interdire les `#ifdef ARCH_*` dans le SMP générique.**
-
-  Les différences doivent rester dans :
-
-  ```text
-  arch/x86_64/
-  arch/aarch64/
-  arch/riscv64/
-  ```
+> **La séparation de privilèges n'existe pas encore.** Le userland est
+> aujourd'hui compilé avec les en-têtes du noyau et s'exécute au même niveau que
+> lui : « userland » désigne pour l'instant une séparation de **sources**, pas de
+> privilèges. Le passage en Ring 3 / EL0 est inscrit en
+> [§1.2](#todo-userland), étape 6.
 
 ---
 
-##### 5 bis.4 — Démarrer le cœur secondaire x86_64
 
-* [ ] **Implémenter le Local APIC.**
-
-  Remplacer progressivement le PIC comme mécanisme principal des interruptions SMP.
-
-* [ ] **Implémenter l'initialisation du Local APIC.**
-
-  Le backend doit gérer notamment :
-
-  ```text
-  APIC ID
-  APIC base
-  LVT
-  Timer
-  ICR
-  EOI
-  ```
-
-* [ ] **Implémenter l'énumération des processeurs.**
-
-  Prévoir une abstraction permettant ultérieurement d'utiliser les informations ACPI/MADT.
-
-* [ ] **Implémenter la séquence INIT/SIPI.**
-
-  Le CPU BSP doit pouvoir :
-
-  ```text
-  BSP
-   │
-   ├── INIT
-   │
-   ├── SIPI
-   │
-   └── SIPI si nécessaire
-         ↓
-      AP démarre
-  ```
-
-* [ ] **Créer un trampoline SMP x86_64.**
-
-  Le trampoline doit être minimal et indépendant du kernel C++ complexe.
-
-  > **Deux contraintes matérielles à connaître avant de l'écrire.** Le vecteur
-  > d'un SIPI est un numéro de page sur huit bits : l'adresse de démarrage vaut
-  > `vecteur << 12` et ne peut donc **pas dépasser 1 Mio**. Le cœur secondaire y
-  > démarre en **mode réel 16 bits**, sans pagination ni GDT — le trampoline doit
-  > refaire lui-même tout le chemin qu'a parcouru `boot.asm`.
-  >
-  > Or `InitialiseKernelSpace` projette aujourd'hui `[0, DEVICE_LIMIT)` — le
-  > premier mégaoctet — avec `Attributes::DeviceRegisters`, soit
-  > `MemoryPermissions::ReadWrite` : **non exécutable**. En l'état, le trampoline
-  > ne pourrait pas s'exécuter là où le matériel impose de le placer.
-  >
-  > Il faudra donc réserver une page basse, y recopier le trampoline au
-  > démarrage, et la mapper en mémoire normale exécutable. C'est une
-  > modification du plan d'adressage du noyau, à prévoir dans le jalon, et non
-  > un détail d'implémentation du pilote.
-
-  Il doit notamment :
-
-  ```text
-  entrer dans l'état CPU attendu
-  charger la GDT nécessaire
-  charger la pile du CPU
-  initialiser les registres nécessaires
-  établir le contexte CPU-local
-  appeler le bootstrap C++
-  ```
-
-* [ ] **Ne pas faire démarrer directement un AP dans `kmain()`.**
-
-  Le code doit passer par une abstraction générique :
-
-  ```cpp
-  Smp::StartCpu(cpu_id, entry_point, context);
-  ```
-
----
-
-##### 5 bis.5 — Démarrer le cœur secondaire AArch64
-
-* [ ] **Créer le backend PSCI.**
-
-  AArch64 doit utiliser PSCI lorsque la plateforme le fournit.
-
-* [ ] **Implémenter `CPU_ON`.**
-
-  Le BSP doit pouvoir demander au firmware :
-
-  ```text
-  CPU_ON(target_cpu, entry_point, context)
-  ```
-
-* [ ] **Créer le trampoline ARM64.**
-
-  Il doit initialiser :
-
-  ```text
-  SP
-  TPIDR_EL1
-  contexte CPU-local
-  état d'exception
-  ```
-
-  avant d'appeler le code C++ générique.
-
-* [ ] **Vérifier le contexte MMU du CPU secondaire.**
-
-  Tous les CPU doivent rejoindre le kernel avec un espace d'adressage cohérent.
-
-* [ ] **Documenter les barrières nécessaires lors du démarrage.**
-
-  Le BSP doit publier les données de démarrage avant de demander au CPU secondaire de les consommer.
-
----
-
-##### 5 bis.6 — Démarrer les harts secondaires RISC-V64
-
-* [ ] **Implémenter le backend SBI HSM.**
-
-  Utiliser :
-
-  ```text
-  sbi_hart_start()
-  ```
-
-  pour réveiller les harts secondaires.
-
-* [ ] **Créer le trampoline RISC-V64.**
-
-  Il doit récupérer :
-
-  ```text
-  hartid
-  contexte de démarrage
-  stack
-  page table
-  ```
-
-* [ ] **Initialiser `tp` avec les données CPU-locales.**
-
-  Le registre `tp` peut servir de base efficace pour accéder aux données per-CPU.
-
-* [ ] **Vérifier l'état de `satp` et du TLB.**
-
-  Le hart secondaire doit rejoindre le kernel avec un contexte MMU valide.
-
----
-
-##### 5 bis.7 — Initialisation commune d'un CPU secondaire
-
-* [ ] **Créer `Cpu::EarlyInit()` générique.**
-
-* [ ] **Créer `Cpu::SecondaryInit()` générique.**
-
-  Séquence souhaitée :
-
-  ```text
-  CPU démarre
-      ↓
-  trampoline architecture-specific
-      ↓
-  stack CPU-local
-      ↓
-  identification CPU
-      ↓
-  initialisation CPU-local
-      ↓
-  GDT / exception state / CSR / registres
-      ↓
-  MMU
-      ↓
-  interrupt controller
-      ↓
-  timer local
-      ↓
-  scheduler local
-      ↓
-  CPU → Online
-  ```
-
-* [ ] **Créer une barrière de synchronisation BSP/AP.**
-
-  Le BSP doit pouvoir attendre :
-
-  ```cpp
-  while (OnlineCount() != ExpectedCpuCount()) {
-      Cpu::Relax();
-  }
-  ```
-
-  sans dépendre d'un mutex bloquant.
-
----
-
-##### 5 bis.8 — Données per-CPU
-
-* [ ] **Créer un système `PerCpu<T>`.**
-
-  Le but est de pouvoir déclarer :
-
-  ```cpp
-  PerCpu<Scheduler> scheduler;
-  PerCpu<Thread*> current_thread;
-  PerCpu<CpuStats> statistics;
-  ```
-
-  avec une instance différente par CPU.
-
-* [ ] **Créer `CpuLocal` comme structure racine.**
-
-  Exemple :
-
-  ```text
-  CpuLocal
-  ├── CpuId
-  ├── current_thread
-  ├── idle_thread
-  ├── scheduler
-  ├── interrupt nesting
-  ├── preemption counter
-  ├── kernel stack
-  └── architecture-specific data
-  ```
-
-* [ ] **Fournir `Cpu::Current()` sans indirection globale coûteuse.**
-
-  Utiliser le mécanisme adapté à chaque architecture :
-
-  ```text
-  x86_64 → GS base / MSR
-  AArch64 → TPIDR_EL1
-  RISC-V → tp
-  ```
-
-  Le code générique ne doit cependant jamais connaître ces registres.
-
-* [ ] **Créer un backend `PerCpuBackend`.**
-
----
-
-##### 5 bis.9 — Interruptions inter-processeurs (IPI)
-
-Les IPI constituent le mécanisme fondamental permettant aux CPU de communiquer rapidement entre eux.
-
-* [ ] **Créer une abstraction générique `Ipi`.**
-
-  Exemple :
-
-  ```cpp
-  enum class IpiReason {
-      Reschedule,
-      TlbShootdown,
-      Stop,
-      Wakeup,
-      Debug
-  };
-  ```
-
-* [ ] **Créer :**
-
-  ```cpp
-  SendIpi(CpuId cpu, IpiReason reason);
-  SendIpiAll(IpiReason reason);
-  SendIpiOthers(IpiReason reason);
-  ```
-
-* [ ] **Backend x86_64 :**
-
-  ```text
-  Local APIC ICR
-  ```
-
-* [ ] **Backend AArch64 :**
-
-  ```text
-  GIC SGI
-  ```
-
-* [ ] **Backend RISC-V64 :**
-
-  utiliser le mécanisme d'IPI fourni par la plateforme/SBI ou par l'extension matérielle disponible.
-
-* [ ] **Ajouter un handler générique IPI.**
-
-  Le dispatcher doit transformer :
-
-  ```text
-  interruption matérielle
-        ↓
-  raison IPI
-        ↓
-  action kernel
-  ```
-
----
-
-##### 5 bis.10 — Préemption
-
-Avant l'ordonnanceur, créer les primitives nécessaires à la préemption.
-
-* [ ] **Créer un compteur `preempt_disable`.**
-
-  Exemple :
-
-  ```cpp
-  Cpu::DisablePreemption();
-  Cpu::EnablePreemption();
-  ```
-
-* [ ] **La préemption doit être CPU-local.**
-
-* [ ] **Empêcher un thread de migrer pendant certaines sections critiques.**
-
-* [ ] **Créer :**
-
-  ```cpp
-  Cpu::PreemptionEnabled()
-  ```
-
-* [ ] **Définir précisément les interactions :**
-
-  ```text
-  Interrupts
-  Spinlocks
-  Preemption
-  Scheduler
-  ```
-
-  afin d'éviter les deadlocks.
-
----
-
-##### 5 bis.11 — Extension de `HAL::Thread`
-
-L'interface `HAL::Thread` existe déjà et représente actuellement le contexte matériel nécessaire à la commutation de contexte.
-
-* [ ] **Séparer `ThreadContext` et `Thread`.**
-
-  `ThreadContext` représente uniquement l'état CPU :
-
-  ```text
-  registers
-  stack pointer
-  instruction pointer
-  flags/status
-  architecture state
-  ```
-
-  `Thread` représente l'objet kernel complet :
-
-  ```text
-  Thread
-  ├── ThreadId
-  ├── état
-  ├── priorité
-  ├── stack
-  ├── contexte
-  ├── AddressSpace
-  ├── CPU préféré
-  └── CPU actuel
-  ```
-
-* [ ] **Conserver le contexte architecture-specific dans :**
-
-  ```text
-  arch/<arch>/thread_context.hpp
-  ```
-
-* [ ] **Ne pas exposer les registres matériels à l'ordonnanceur.**
-
----
-
-##### 5 bis.12 — États d'un thread
-
-* [ ] **Créer une machine d'état générique.**
-
-  Exemple :
-
-  ```cpp
-  enum class ThreadState {
-      Created,
-      Ready,
-      Running,
-      Blocked,
-      Sleeping,
-      Terminated
-  };
-  ```
-
-* [ ] **Définir les transitions autorisées.**
-
-  Exemple :
-
-  ```text
-  Created → Ready
-  Ready → Running
-  Running → Ready
-  Running → Blocked
-  Blocked → Ready
-  Running → Terminated
-  ```
-
-* [ ] **Interdire les transitions invalides par des assertions/debug checks.**
-
----
-
-##### 5 bis.13 — Thread Idle par CPU
-
-* [ ] **Créer un thread `idle` pour chaque CPU.**
-
-  Il ne doit jamais y avoir de CPU sans tâche exécutable.
-
-* [ ] **Créer :**
-
-  ```text
-  idle_cpu0
-  idle_cpu1
-  idle_cpu2
-  ...
-  ```
-
-* [ ] **L'Idle Thread doit utiliser l'instruction d'attente adaptée à l'architecture.**
-
-  Exemples :
-
-  ```text
-  x86_64 → HLT / PAUSE selon le contexte
-  AArch64 → WFI
-  RISC-V → mécanisme d'attente approprié
-  ```
-
-* [ ] **L'Idle Thread ne doit pas être considéré comme une tâche utilisateur normale.**
-
----
-
-##### 5 bis.14 — Scheduler local
-
-Avant de créer un scheduler global, implémenter un scheduler local par CPU.
-
-* [ ] **Créer :**
-
-  ```text
-  Scheduler
-  ```
-
-* [ ] **Chaque CPU possède son propre scheduler.**
-
-  ```text
-  CPU0 → Scheduler0
-  CPU1 → Scheduler1
-  CPU2 → Scheduler2
-  CPU3 → Scheduler3
-  ```
-
-* [ ] **Créer une runqueue locale.**
-
-  Elle contient les threads prêts à s'exécuter sur le CPU.
-
-* [ ] **Première implémentation : round-robin.**
-
-  Objectif :
-
-  ```text
-  Thread A
-      ↓
-  timer tick
-      ↓
-  Thread B
-      ↓
-  timer tick
-      ↓
-  Thread C
-  ```
-
-* [ ] **La runqueue doit être protégée par un mécanisme adapté au SMP.**
-
-  Si elle est strictement CPU-local, son accès peut être beaucoup moins coûteux qu'une queue globale.
-
----
-
-##### 5 bis.15 — Timer par CPU
-
-* [ ] **Transformer le timer en véritable timer local SMP.**
-
-  Le timer global ne doit pas être utilisé comme unique source de préemption.
-
-* [ ] **x86_64 :** utiliser le mécanisme de timer local APIC ou une source équivalente.
-
-* [x] **AArch64 :** le Generic Timer est **déjà** par cœur. `CNTV_CVAL_EL0` et
-  `CNTV_CTL_EL0` sont des registres bancarisés : chaque cœur programme le sien,
-  et `kernel/src/arch/aarch64/timer.cpp` les emploie depuis le portage initial.
-  Il ne reste qu'à donner à chaque cœur son propre gestionnaire de tick.
-
-* [x] **RISC-V64 :** `sbi_set_timer` agit **déjà** sur le hart appelant, et le
-  CSR `time` lui est propre. Même remarque que ci-dessus.
-
-> Seul le PIT du x86_64 est réellement global, et c'est donc la seule
-> architecture pour laquelle ce point représente un vrai portage — vers le timer
-> de l'APIC local. Traiter les trois comme équivalentes surestimerait le travail
-> des deux tiers.
-
-* [ ] **Créer :**
-
-  ```cpp
-  CpuTimer::SetDeadline(...)
-  CpuTimer::Cancel()
-  ```
-
-* [ ] **Un timer peut déclencher :**
-
-  ```text
-  interruption
-      ↓
-  scheduler_tick()
-      ↓
-  besoin de reschedule ?
-      ↓
-  scheduler
-  ```
-
----
-
-##### 5 bis.16 — Demande de rescheduling
-
-* [ ] **Ajouter un indicateur CPU-local :**
-
-  ```cpp
-  need_reschedule
-  ```
-
-* [ ] **Le timer positionne cet indicateur.**
-
-* [ ] **Le scheduler effectue la commutation à un point sûr.**
-
-* [ ] **Ajouter un IPI `Reschedule`.**
-
-  Lorsqu'un CPU doit réveiller un thread ou modifier l'état d'un thread actuellement exécuté sur un autre CPU :
-
-  ```text
-  CPU0
-    │
-    ├── thread devient Ready
-    │
-    ├── CPU1 possède le meilleur CPU
-    │
-    └── SendIpi(CPU1, Reschedule)
-                     ↓
-                  CPU1
-                     ↓
-                scheduler
-  ```
-
----
-
-##### 5 bis.17 — Affinité CPU
-
-* [ ] **Ajouter une affinité CPU aux threads.**
-
-  Exemple :
-
-  ```cpp
-  CpuMask affinity;
-  ```
-
-* [ ] **Supporter :**
-
-  ```text
-  CPU unique
-  ensemble de CPUs
-  tous les CPUs
-  ```
-
-* [ ] **Le scheduler ne doit exécuter un thread que sur un CPU autorisé.**
-
-* [ ] **Préparer les futures API :**
-
-  ```cpp
-  SetAffinity(thread, mask);
-  GetAffinity(thread);
-  ```
-
----
-
-##### 5 bis.18 — Migration des threads
-
-* [ ] **Permettre à un thread Ready de migrer entre CPUs.**
-
-  Exemple :
-
-  ```text
-  CPU0
-    ↓
-  thread Ready
-    ↓
-  migration
-    ↓
-  CPU2 runqueue
-  ```
-
-* [ ] **Interdire la migration d'un thread actuellement Running sans mécanisme explicite de préemption/commutation.**
-
-* [ ] **Protéger les opérations de migration par des locks compatibles SMP.**
-
-* [ ] **Prévoir les règles d'ordre des locks.**
-
-  Les migrations sont une source importante de deadlocks ; définir une convention globale avant d'ajouter un load balancing complexe.
-
----
-
-##### 5 bis.19 — Load balancing
-
-Une fois le scheduler local fonctionnel :
-
-* [ ] **Mesurer la charge de chaque CPU.**
-
-* [ ] **Ajouter un compteur de threads Ready par CPU.**
-
-* [ ] **Créer un mécanisme de migration périodique.**
-
-* [ ] **Implémenter un load balancing simple.**
-
-  Exemple :
-
-  ```text
-  CPU0 : 8 threads
-  CPU1 : 1 thread
-  CPU2 : 2 threads
-  CPU3 : 1 thread
-
-          ↓
-
-  migration
-
-          ↓
-
-  CPU0 : 4
-  CPU1 : 3
-  CPU2 : 3
-  CPU3 : 2
-  ```
-
-* [ ] **Ne pas implémenter immédiatement un algorithme complexe.**
-
-  Commencer avec un équilibrage périodique simple puis optimiser après mesure.
-
----
-
-##### 5 bis.20 — TLB Shootdown SMP
-
-Le mécanisme de TLB du VMM possède déjà un point d'extension prévu pour le shootdown inter-cœurs.
-
-* [ ] **Connecter `TlbManager::Shootdown()` au système IPI.**
-
-* [ ] Lorsqu'un CPU modifie une table de pages :
-
-  ```text
-  CPU0
-    │
-    ├── modification page table
-    │
-    ├── SendIpi(CPU1, TlbShootdown)
-    ├── SendIpi(CPU2, TlbShootdown)
-    │
-    └── attente éventuelle des ACK
-  ```
-
-* [ ] **Créer un mécanisme d'ACK.**
-
-* [ ] **Éviter les invalidations inutiles.**
-
-* [ ] **Supporter :**
-
-  ```text
-  invalidation d'une adresse
-  invalidation d'une plage
-  invalidation d'un contexte
-  ```
-
-* [ ] **Définir précisément les barrières mémoire nécessaires avant/après la publication des nouvelles tables.**
-
----
-
-##### 5 bis.21 — Primitive générique `Cpu::Relax()`
-
-Le système possède déjà un mécanisme utilisé par les spinlocks via `HAL::CPU::Relax()`.
-
-* [x] **Les trois backends existent déjà** et sont employés par les verrous
-  depuis le jalon 1 :
-
-  ```text
-  x86_64  → PAUSE
-  AArch64 → YIELD
-  RISC-V  → hint Zihintpause, encodé de façon à rester un `fence` inoffensif
-            sur les cœurs qui ne l'implémentent pas
-  ```
-
-* [ ] Il ne reste qu'à documenter `HAL::CPU::Relax()` comme primitive publique,
-  et à l'employer dans les nouvelles boucles d'attente SMP.
-
-* [ ] **Cette primitive doit être utilisable par :**
-
-  ```text
-  spinlocks
-  attente SMP
-  scheduler
-  idle
-  synchronisation bootstrap
-  ```
-
----
-
-##### 5 bis.22 — Synchronisation SMP avancée
-
-* [ ] Vérifier que `Atomic<T>` fonctionne réellement sur plusieurs cœurs.
-
-* [ ] Ajouter des tests de concurrence.
-
-* [ ] Tester :
-
-  ```text
-  atomic increment
-  compare_exchange
-  memory ordering
-  acquire/release
-  fences
-  ```
-
-* [ ] **Créer des tests SMP qui exécutent réellement plusieurs CPU.**
-
-  Exemple :
-
-  ```text
-  CPU0 ─┐
-  CPU1 ─┤
-  CPU2 ─┼── increment atomique
-  CPU3 ─┘
-  ```
-
-  puis vérifier la valeur finale.
-
-* [ ] Tester les spinlocks sous forte contention.
-
-* [ ] Tester les cas :
-
-  ```text
-  lock + interrupt
-  lock + preemption
-  lock + scheduler
-  lock + IPI
-  ```
-
----
-
-##### 5 bis.23 — STUB
-
-Le STUB doit être construit au-dessus de l'infrastructure SMP et ne doit pas contenir de logique spécifique à une architecture.
-
-* [ ] **Définir précisément le rôle du STUB.**
-
-  Le STUB doit être le composant minimal permettant de :
-
-  ```text
-  démarrer un CPU
-       ↓
-  établir son environnement minimal
-       ↓
-  enregistrer son CpuLocal
-       ↓
-  appeler le kernel
-  ```
-
-* [ ] **Créer une interface :**
-
-  ```cpp
-  Stub::Start()
-  Stub::SecondaryEntry()
-  ```
-
-* [ ] **Séparer le trampoline assembleur du STUB C++.**
-
-  ```text
-  boot.S
-    ↓
-  trampoline
-    ↓
-  stub_entry()
-    ↓
-  Cpu::SecondaryInit()
-    ↓
-  Scheduler
-  ```
-
-* [ ] **Le trampoline ne doit faire que le minimum nécessaire.**
-
-* [ ] **Tout ce qui peut être fait en C++ doit sortir du trampoline assembleur.**
-
----
-
-##### 5 bis.24 — Architecture du contexte d'exécution
-
-Définir clairement la séparation suivante :
-
-```text
-CPU
- │
- ├── CpuLocal
- │
- ├── Scheduler
- │
- ├── Current Thread
- │       │
- │       ├── ThreadContext
- │       ├── Kernel Stack
- │       └── AddressSpace
- │
- └── Interrupt Context
+<a id="mod-tree"></a>
+
+### 2.2. Arborescence du dépôt
+
+Le dépôt sépare les deux moitiés du système dès le premier niveau : `kernel/`
+d'un côté, `userland/` de l'autre, sans qu'aucun fichier n'appartienne aux deux.
+
+```
+kernel/                     le noyau : seul à connaître le matériel
+  src/main.cpp              kmain() : séquence de démarrage, identique aux trois architectures
+  include/
+    std/                    <cstdint>, <cstddef>, <cstdarg>, <type_traits>, <utility>,
+                            <new>, <concepts>, <bit>, <functional> — freestanding (§3.3.15)
+    hal/                    l'interface que le userland voit : la seule API stable
+    cpu/                    identité des processeurs et registre de topologie
+    lib/                    Option, Result, Ref, conteneurs, chaînes
+    memory/                 core, sync, pma, vmm, heap, dma, mmio
+    kernel/                 services du noyau indépendants du matériel
+    test/                   framework de tests exécutés au démarrage
+    arch/<arch>/            descriptions de registres, publiques mais spécifiques
+  src/
+    core/                   console formatée, panic, mémoire, chaînes, BootInfo,
+                            lecteur de Device Tree partagé par ARM et RISC-V
+    cpu/                    construction de la table de topologie
+    lib/                    implémentations non modélisées
+    memory/                 le sous-système mémoire, un répertoire par étage
+    test/                   lanceur de tests et suites du noyau
+    arch/<arch>/            implémentation de la HAL pour une architecture
+      boot/                 assembleur de démarrage, vecteurs, commutation de contexte
+      include/              en-têtes privés à l'architecture (GDT, IDT, PIC, GIC, ACPI…)
+      arch.mk               chaîne de compilation, drapeaux, script de liens, QEMU
+      linker.ld             disposition mémoire de l'image
+
+userland/                   la couche au-dessus, sans accès direct au matériel
+  include/
+    version.hpp             nom et version du système
+    shell/                  enregistrement des commandes (encore vide)
+    std/                    trois en-têtes aujourd'hui inatteignables (§4)
+  src/shell/commands/       43 commandes, à l'état de catalogue
+
+Makefile                    construction et test des trois architectures
+grub.cfg                    configuration GRUB2 de l'image ISO x86_64
 ```
 
-* [ ] **Un `ThreadContext` représente uniquement le contexte sauvegardable.**
+> Le sens de dépendance est imposé par la construction, et pas seulement par
+> convention : le noyau est **lié partiellement avant** que le userland n'entre
+> en jeu, ce qui interdit toute référence du noyau vers le userland. Voir
+> [§4](#ch-userland).
 
-* [ ] **Un `InterruptContext` représente l'état sauvegardé lors d'une interruption.**
+<a id="ch-noyau"></a>
 
-* [ ] **Ne pas mélanger les deux.**
+## 3. Le noyau
 
-* [ ] Documenter quels registres sont :
+Tout ce chapitre décrit du code qui s'exécute au niveau le plus privilégié —
+Ring 0, EL1 ou mode superviseur — et qui est le seul à connaître le matériel.
 
-  * caller-saved ;
-  * callee-saved ;
-  * sauvegardés par l'exception ;
-  * sauvegardés par le scheduler ;
-  * sauvegardés par le trampoline.
+Les sections [3.1](#ch-amorcage) à [3.3](#modules) décrivent ce qui est
+**écrit** ; les sections [3.4](#ch-smp) et [3.5](#ch-numa) ce qui est **conçu**
+et pas encore écrit.
 
----
 
-##### 5 bis.25 — Première commutation de thread
+<a id="ch-amorcage"></a>
 
-* [ ] Créer deux threads kernel statiques.
-
-* [ ] Les placer dans la runqueue.
-
-* [ ] Démarrer le scheduler.
-
-* [ ] Vérifier :
-
-  ```text
-  Thread A
-      ↓
-  Thread B
-      ↓
-  Thread A
-      ↓
-  Thread B
-  ```
-
-* [ ] Ajouter un compteur par thread :
-
-  ```cpp
-  volatile / atomic execution_counter
-  ```
-
-* [ ] Vérifier que chaque thread progresse.
-
----
-
-##### 5 bis.26 — Première exécution multi-cœur
-
-Une fois les CPU secondaires opérationnels :
-
-* [ ] Créer au moins un thread par CPU.
-
-* [ ] Vérifier que :
-
-  ```text
-  CPU0 → Thread0
-  CPU1 → Thread1
-  CPU2 → Thread2
-  CPU3 → Thread3
-  ```
-
-* [ ] Afficher périodiquement :
-
-  ```text
-  [SMP] CPU 0 online
-  [SMP] CPU 1 online
-  [SMP] CPU 2 online
-  [SMP] CPU 3 online
-
-  [SCHED] CPU0 running Thread0
-  [SCHED] CPU1 running Thread1
-  [SCHED] CPU2 running Thread2
-  [SCHED] CPU3 running Thread3
-  ```
-
-* [ ] Vérifier que le système reste stable sous interruptions simultanées.
-
----
-
-##### 5 bis.27 — Tests SMP obligatoires
-
-Ajouter des tests dans la phase :
-
-```cpp
-kernel::test::Phase::Smp
-```
-
-Le framework possède déjà une phase `Smp`, ce qui permet de conserver la même stratégie de tests embarqués que pour `Core`, `Pma`, `Vmm` et `Heap`.
-
-Tests minimum :
-
-* [ ] Détection du nombre de CPU.
-* [ ] BSP correctement identifié.
-* [ ] Tous les CPU secondaires démarrent.
-* [ ] Chaque CPU possède un `CpuLocal` différent.
-* [ ] `Cpu::Current()` retourne le bon CPU.
-* [ ] Chaque CPU possède une pile distincte.
-* [ ] Chaque CPU possède un Idle Thread.
-* [ ] IPI CPU → CPU.
-* [ ] IPI broadcast.
-* [ ] IPI reschedule.
-* [ ] Atomic increment concurrent.
-* [ ] Spinlock concurrent.
-* [ ] Création simultanée de threads.
-* [ ] Exécution simultanée de threads.
-* [ ] Commutation de contexte.
-* [ ] Migration de thread.
-* [ ] TLB shootdown.
-* [ ] Arrêt propre d'un CPU secondaire.
-
----
-
-##### 5 bis.28 — Critère de validation du Jalon 5 bis
-
-Le jalon est considéré comme terminé lorsque le kernel peut démarrer sous QEMU sur les trois architectures et afficher quelque chose de similaire à :
-
-```text
-[SMP] detected CPUs: 4
-[SMP] boot CPU: 0
-
-[SMP] starting CPU 1 ... OK
-[SMP] starting CPU 2 ... OK
-[SMP] starting CPU 3 ... OK
-
-[SMP] online CPUs: 4/4
-
-[SMP] CPU 0 online
-[SMP] CPU 1 online
-[SMP] CPU 2 online
-[SMP] CPU 3 online
-
-[SCHED] scheduler initialized
-[SCHED] CPU 0 -> idle
-[SCHED] CPU 1 -> idle
-[SCHED] CPU 2 -> idle
-[SCHED] CPU 3 -> idle
-
-[SCHED] thread 1 -> CPU 0
-[SCHED] thread 2 -> CPU 1
-[SCHED] thread 3 -> CPU 2
-[SCHED] thread 4 -> CPU 3
-
-[SMP] IPI test ............ OK
-[SMP] atomic test .......... OK
-[SMP] spinlock test ........ OK
-[SMP] context switch ....... OK
-```
-
-Le kernel doit rester stable après plusieurs milliers de commutations et interruptions.
-
----
-
-##### 5 bis.29 — Ordre strict d'implémentation
-
-Pour éviter de créer des dépendances circulaires, respecter cet ordre :
-
-```text
-1. CpuId
-       ↓
-2. CpuTopology
-       ↓
-3. SmpBackend
-       ↓
-4. démarrage CPU secondaires
-       ↓
-5. CpuLocal / PerCpu
-       ↓
-6. IPI
-       ↓
-7. TLB shootdown        ← voir la note ci-dessous
-       ↓
-8. timer local
-       ↓
-9. préemption
-       ↓
-10. ThreadContext
-       ↓
-11. Thread
-       ↓
-12. Idle Thread
-       ↓
-13. Scheduler local
-       ↓
-14. context switch
-       ↓
-15. round-robin
-       ↓
-16. reschedule IPI
-       ↓
-17. migration
-       ↓
-18. load balancing
-       ↓
-19. SLUB / caches per-CPU
-```
-
-Ne pas implémenter le load balancing avant d'avoir une commutation de contexte fiable.
-
-Ne pas implémenter le SLUB avant que `PerCpu` et le SMP fonctionnent correctement.
-
-Ne pas implémenter le TLB shootdown avant que les IPI soient fiables — mais ne
-pas le repousser au-delà non plus.
-
-> **Correction d'ordre.** Le *shootdown* figurait initialement en dix-huitième
-> position, après la migration et l'équilibrage de charge. Ce n'est pas une
-> optimisation de fin de parcours mais une **condition de correction**, effective
-> à la seconde où le deuxième cœur démarre : dès lors que deux cœurs partagent
-> l'espace d'adressage du noyau, toute modification de table non propagée laisse
-> l'un d'eux traduire par une entrée périmée. Il vient donc immédiatement après
-> les IPI, dont il est le premier client.
-
----
-
-##### 5 bis.30 — Architecture cible finale
-
-L'infrastructure doit progressivement converger vers :
-
-```text
-                         Kernel
-                           │
-             ┌─────────────┴─────────────┐
-             │                           │
-          Scheduler                    VMM
-             │                           │
-      ┌──────┼──────┐             TLB Manager
-      │      │      │                   │
-    CPU0   CPU1   CPU2 ...              │
-      │      │      │                   │
-  CpuLocal CpuLocal CpuLocal            │
-      │      │      │                   │
-      └──────┼──────┴───────────────────┘
-             │
-            IPI
-             │
-      ┌──────┼─────────┐
-      │      │         │
-    x86_64 AArch64 RISC-V64
-      │      │         │
-    APIC    GIC       SBI/HW
-```
-
-La règle architecturale reste :
-
-```text
-                    GENERIC KERNEL
-                         │
-             ┌───────────┴───────────┐
-             │                       │
-        SMP abstraction        Scheduler
-             │
-             ▼
-       SmpBackend concept
-             │
-       ┌─────┼──────┐
-       │     │      │
-      x86   ARM   RISC-V
-       │     │      │
-      APIC  GIC    SBI/HW
-```
-
-Le scheduler, les threads, les runqueues, les mécanismes de migration et les primitives de synchronisation ne doivent jamais dépendre directement de l'APIC, du GIC ou de la SBI.
-
----
-
-### Dépendances avec les autres jalons
-
-Le développement SMP doit également servir de fondation aux futures étapes du projet :
-
-```text
-Jalon 5 bis — SMP
-       │
-       ├──→ SLUB / Per-CPU caches
-       │
-       ├──→ TLB Shootdown
-       │
-       ├──→ Scheduler
-       │
-       ├──→ Threading
-       │
-       ├──→ Ring 3 / EL0 / User mode
-       │
-       └──→ Processus
-
-SMP
- │
- ├── Atomic
- ├── Spinlock
- ├── IPI
- ├── Timer
- ├── Thread Context
- └── Per-CPU
-        │
-        ▼
-    Scheduler
-        │
-        ▼
-    Multi-threading
-        │
-        ▼
-    Multi-process
-```
-
-Le **STUB doit donc rester minimal** : son rôle est de transformer un CPU fraîchement réveillé en CPU capable d'entrer dans l'infrastructure générique du kernel. La politique d'exécution appartient ensuite au scheduler et non au STUB.
-
-
-#### Jalon 6 — Mémoire virtuelle avancée
-
-- [ ] Allocation paresseuse : une zone déclarée sans pages mappées, peuplées à
-  la première faute. Le gestionnaire de fautes du jalon 3 nomme déjà la zone
-  concernée ; il ne lui manque que le droit de la peupler au lieu de paniquer.
-- [ ] Copy-on-Write, au-dessus du compteur de références du jalon 2.
-- [ ] Honorer les formes de `MemoryBacking` restantes. **L'abstraction existe
-  déjà** (`memory/vmm/vma.hpp`) et déclare `Shared`, `CopyOnWrite` et `File` ;
-  seules `Anonymous` et `Physical` sont aujourd'hui peuplées.
-- [ ] `SwapBackend`, puis `mmap` / `munmap`.
-
-### Reste à faire
-
-- [ ] Passage en Ring 3 / EL0, appels système et espaces d'adressage utilisateur.
-- [ ] Processus, au-dessus des fils du jalon 5 bis.
-
----
-
-## 2. Architecture
-
-L'architecture du système d'exploitation se sépare en deux parties : le **kernel** et l'**os**.
-
-Le kernel permet de faire la transition entre le matériel et le logiciel en proposant une HAL virtuelle sur laquelle se basent toutes les architectures de processeurs (x86_64, aarch64, risc-v, ...). L'OS (Ring 0 ou Ring 3) utilise ces interfaces abstraites sans se soucier du matériel sous-jacent.
-
----
-
-## 3. Bootstrapping (Multiboot2 / GRUB2)
+### 3.1. Amorçage (Multiboot2 / GRUB2)
 
 Pour que le noyau soit chargé par GRUB2 sur une machine x86, il faut utiliser le standard **Multiboot2**. 
 
-### Le processus de démarrage :
+
+<a id="ch-le-processus-de-demarrage"></a>
+
+#### 3.1.1. Le processus de démarrage
 1. **BIOS / UEFI** : Le firmware de la carte mère initialise le matériel de base et charge le bootloader (GRUB2) depuis le disque.
 2. **GRUB2** : Il lit le fichier `grub.cfg`, trouve notre fichier `kernel.bin` et le charge en mémoire.
 3. **Détection Multiboot2** : GRUB2 scanne les 32768 premiers octets du noyau à la recherche d'un **Magic Number** (`0xE85250D6`). S'il le trouve, il sait comment démarrer le noyau.
@@ -1584,11 +555,20 @@ Pour que le noyau soit chargé par GRUB2 sur une machine x86, il faut utiliser l
 
 ---
 
-## 4. Détail des Architectures et Registres
 
-### 4.1. Architecture X86_64
+<a id="ch-registres"></a>
 
-#### L'Interrupt Descriptor Table (IDT) - Entrée 64-bits
+### 3.2. Architectures et registres
+
+
+<a id="arch-x86"></a>
+
+#### 3.2.1. Architecture x86_64
+
+
+<a id="ch-l-interrupt-descriptor-table-idt-entree-64-bits"></a>
+
+##### 3.2.1.1. L'Interrupt Descriptor Table (IDT) - Entrée 64-bits
 
 Chaque entrée de l'IDT (Gate) prend 16 octets pour stocker les adresses de routine sur 64 bits.
 
@@ -1606,7 +586,10 @@ Chaque entrée de l'IDT (Gate) prend 16 octets pour stocker les adresses de rout
 | 64 - 95 | **Offset High** : Bits 32-63 de l'adresse de la routine. |
 | 96 - 127 | **Réservé** : Doit être à 0. |
 
-#### Le registre EFER (Extended Feature Enable Register)
+
+<a id="ch-le-registre-efer-extended-feature-enable-registe"></a>
+
+##### 3.2.1.2. Le registre EFER (Extended Feature Enable Register)
 
 Un registre spécifique au modèle (MSR 0xC0000080) vital pour activer le 64-bits.
 
@@ -1617,7 +600,10 @@ Un registre spécifique au modèle (MSR 0xC0000080) vital pour activer le 64-bit
 | 10 | **LMA** | Long Mode Active : Le CPU met ce bit à 1 quand le Long Mode est opérationnel. |
 | 11 | **NXE** | No-Execute Enable : Active la protection de la mémoire contre l'exécution (bit NX dans les pages). |
 
-#### Le Registre de Contrôle 0 (CR0)
+
+<a id="ch-le-registre-de-controle-0-cr0"></a>
+
+##### 3.2.1.3. Le Registre de Contrôle 0 (CR0)
 
 Contrôle les modes de fonctionnement fondamentaux du CPU.
 
@@ -1629,14 +615,20 @@ Contrôle les modes de fonctionnement fondamentaux du CPU.
 | 16 | **WP** | Write Protect : Interdit au Ring 0 d'écrire dans des pages en lecture seule (vital pour la sécurité). |
 | 31 | **PG** | Paging : 1 = Pagination activée (la MMU traduit les adresses virtuelles en physiques). |
 
-#### Le Registre de Contrôle 3 (CR3)
+
+<a id="ch-le-registre-de-controle-3-cr3"></a>
+
+##### 3.2.1.4. Le Registre de Contrôle 3 (CR3)
 
 | Bits | Description |
 | --- | --- |
 | 0 - 2 | Flags de cache (PWT, PCD). |
 | 12 - 51 | **Adresse Physique** de la table PML4 (Page Map Level 4). Le CPU lit ce registre à chaque accès mémoire pour la traduction. |
 
-#### Le Registre RFLAGS
+
+<a id="ch-le-registre-rflags"></a>
+
+##### 3.2.1.5. Le Registre RFLAGS
 
 | Bit | Nom | Description |
 | --- | --- | --- |
@@ -1647,7 +639,10 @@ Contrôle les modes de fonctionnement fondamentaux du CPU.
 
 ---
 
-### 4.2. Architecture AArch64 (ARMv8)
+
+<a id="arch-arm"></a>
+
+#### 3.2.2. Architecture AArch64 (ARMv8)
 
 Contrairement au x86, ARM utilise un modèle d'**Exception Levels (EL)** :
 - **EL0** : Applications Utilisateur (Ring 3 x86).
@@ -1657,7 +652,10 @@ Contrairement au x86, ARM utilise un modèle d'**Exception Levels (EL)** :
 
 Notre HAL doit configurer le noyau pour tourner en **EL1**.
 
-#### Registre SCTLR_EL1 (System Control Register)
+
+<a id="ch-registre-sctlr-el1-system-control-register"></a>
+
+##### 3.2.2.1. Registre SCTLR_EL1 (System Control Register)
 
 Contrôle les fonctionnalités architecturales globales au niveau d'exception 1.
 
@@ -1669,7 +667,10 @@ Contrôle les fonctionnalités architecturales globales au niveau d'exception 1.
 | 12 | **I** | Instruction Cache : Active le cache d'instructions. |
 | 25 | **EE** | Exception Endianness : 0 = Little-endian, 1 = Big-endian. |
 
-#### PSTATE (Process State) / SPSR (Saved Program Status Register)
+
+<a id="ch-pstate-process-state-spsr-saved-program-status-r"></a>
+
+##### 3.2.2.2. PSTATE (Process State) / SPSR (Saved Program Status Register)
 
 Contient l'état actuel du processeur (équivalent au RFLAGS du x86).
 
@@ -1683,7 +684,10 @@ Contient l'état actuel du processeur (équivalent au RFLAGS du x86).
 | 9 | **D** | Debug mask : 1 = Désactive les exceptions de débogage. |
 | 28 - 31 | **NZCV** | Flags arithmétiques : N (Négatif), Z (Zéro), C (Carry), V (Overflow). |
 
-#### VBAR_EL1 (Vector Base Address Register)
+
+<a id="ch-vbar-el1-vector-base-address-register"></a>
+
+##### 3.2.2.3. VBAR_EL1 (Vector Base Address Register)
 
 Sur ARM, il n'y a pas d'IDT avec des descripteurs complexes. VBAR_EL1 pointe simplement vers l'adresse de base d'une table dans le code source. Chaque type d'exception a un offset fixe (tous les 0x80 octets) depuis cette adresse.
 
@@ -1691,7 +695,10 @@ Sur ARM, il n'y a pas d'IDT avec des descripteurs complexes. VBAR_EL1 pointe sim
 | --- | --- |
 | 11 - 63 | **Adresse de base** : Pointeur physique/virtuel vers la table des vecteurs d'exceptions EL1. Les bits 0-10 sont réservés (la table doit être alignée sur 2 Ko). |
 
-#### TCR_EL1 (Translation Control Register)
+
+<a id="ch-tcr-el1-translation-control-register"></a>
+
+##### 3.2.2.4. TCR_EL1 (Translation Control Register)
 
 Configure la structure de la pagination (MMU) sur ARM, qui gère deux espaces simultanés (TTBR0 pour l'espace User, TTBR1 pour l'espace Kernel).
 
@@ -1704,7 +711,10 @@ Configure la structure de la pagination (MMU) sur ARM, qui gère deux espaces si
 
 ---
 
-### 4.3. Architecture RISC-V 64 bits (RV64)
+
+<a id="arch-riscv"></a>
+
+#### 3.2.3. Architecture RISC-V 64 bits (RV64)
 
 RISC-V raisonne, comme ARM, en niveaux de privilège, mais il n'en compte que
 trois — et surtout, celui du dessus reste **résident** pendant toute la vie du
@@ -1720,7 +730,36 @@ firmware ARM disparaissent une fois la main passée, OpenSBI reste là : le noya
 lui demande de programmer la minuterie, d'éteindre la machine ou de réveiller
 un cœur, par l'instruction `ecall`.
 
-#### Le registre SATP (Supervisor Address Translation and Protection)
+
+<a id="riscv-hart"></a>
+
+##### 3.2.3.1. Le hart d'amorçage n'est pas le hart 0
+
+C'est la conséquence la plus contre-intuitive de cette résidence du firmware, et
+elle a coûté un démarrage entièrement muet.
+
+Le stub filtrait initialement sur `hartid == 0` et parquait tous les autres. Or
+**c'est OpenSBI qui choisit le hart qu'il démarre**, et rien ne l'oblige à
+prendre le zéro : avec quatre harts, il annonce couramment `Boot HART ID : 3`.
+Le seul hart en vie était donc parqué, et la machine ne disait plus rien —
+aucun message, aucune faute, rien à déboguer.
+
+Le premier arrivé revendique désormais le rôle par un `amoswap` sur un drapeau
+en `.data`, quel que soit son numéro. La revendication atomique couvre du même
+coup le cas d'un firmware qui relâcherait *tous* les harts au même point
+d'entrée, ce qui existe sur d'autres plateformes.
+
+> Le drapeau est en `.data` et non en `.bss` : il est consulté **avant**
+> l'effacement de `.bss`, qui n'a pas encore eu lieu à ce point du stub.
+
+Ce défaut serait resté invisible avec `-smp 1`, où le hart d'amorçage est
+toujours le zéro. Il n'est apparu que le jour où les tests sont passés à quatre
+cœurs — voir [§5.6](#build-smp).
+
+
+<a id="ch-le-registre-satp-supervisor-address-translation"></a>
+
+##### 3.2.3.2. Le registre SATP (Supervisor Address Translation and Protection)
 
 `satp` réunit en un seul registre ce que le x86 répartit entre `CR0.PG` et
 `CR3` : écrire un mode non nul active la pagination immédiatement.
@@ -1731,7 +770,10 @@ un cœur, par l'instruction `ecall`.
 | 44 - 59 | **ASID** | Identifiant d'espace d'adressage, pour éviter de purger tout le TLB. |
 | 60 - 63 | **MODE** | 0 = pas de traduction, 8 = Sv39 (3 niveaux), 9 = Sv48 (4 niveaux). |
 
-#### Entrée de table de pages Sv39
+
+<a id="ch-entree-de-table-de-pages-sv39"></a>
+
+##### 3.2.3.3. Entrée de table de pages Sv39
 
 | Bits | Nom | Description |
 | --- | --- | --- |
@@ -1749,7 +791,10 @@ Une entrée dont **R, W et X sont tous nuls** ne décrit pas une page : elle
 pointe vers la table du niveau inférieur. C'est ce qui distingue une feuille
 d'un nœud, là où x86 utilise un bit dédié (PS) et ARM le bit 1.
 
-#### Le registre SSTATUS
+
+<a id="ch-le-registre-sstatus"></a>
+
+##### 3.2.3.4. Le registre SSTATUS
 
 | Bit | Nom | Description |
 | --- | --- | --- |
@@ -1759,7 +804,10 @@ d'un nœud, là où x86 utilise un bit dédié (PS) et ARM le bit 1.
 | 18 | **SUM** | Autorise le noyau à lire les pages marquées « utilisateur ». |
 | 19 | **MXR** | Rend lisibles les pages seulement exécutables. |
 
-#### Le registre SCAUSE
+
+<a id="ch-le-registre-scause"></a>
+
+##### 3.2.3.5. Le registre SCAUSE
 
 Il n'existe ni IDT ni table de vecteurs : en mode direct, **toutes** les causes
 arrivent sur l'unique adresse inscrite dans `stvec`, et c'est `scause` qui dit
@@ -1784,33 +832,18 @@ Les registres compagnons sont `sepc` (adresse de reprise), `stval` (adresse ou i
 
 ---
 
-## 5. Description des modules
 
-### Arborescence
+<a id="modules"></a>
 
-```
-kernel/
-  src/main.cpp              kmain() : séquence de démarrage, identique à toutes les architectures
-  include/
-    std/                    <cstdint>, <cstddef>, <cstdarg> sans extension (voir plus bas)
-    cstdint.hpp ...         remplaçants bare-metal des en-têtes standard
-    hal/                    l'interface que l'OS voit : la seule API stable
-    test/                   framework de tests exécutés au démarrage
-    kernel/                 services du noyau indépendants du matériel
-    arch/<arch>/            descriptions de registres, publiques mais spécifiques
-  src/
-    core/                   console formatée, panic, mémoire, chaînes, BootInfo,
-                            lecteur de Device Tree partagé par ARM et RISC-V
-    test/                   lanceur de tests et suites du noyau
-    arch/<arch>/            implémentation de la HAL pour une architecture
-      boot/                 assembleur de démarrage, vecteurs, commutation de contexte
-      include/              en-têtes privés à l'architecture (GDT, IDT, PIC, GIC…)
-      arch.mk               chaîne de compilation, drapeaux, script de liens, QEMU
-      linker.ld             disposition mémoire de l'image
-os/                         couche au-dessus du noyau (point d'entrée OsMain)
-```
+### 3.3. Modules implémentés
 
-### La HAL (`kernel/include/hal/`)
+Ce chapitre décrit ce qui est **réellement écrit** dans le noyau. Ce qui est
+seulement conçu se trouve aux chapitres [6](#smp-etat) et [3.5.1](#numa-role).
+
+
+<a id="mod-hal"></a>
+
+#### 3.3.1. La HAL (`kernel/include/hal/`)
 
 | Module | Rôle | x86_64 | AArch64 | RISC-V 64 |
 | --- | --- | --- | --- | --- |
@@ -1821,7 +854,7 @@ os/                         couche au-dessus du noyau (point d'entrée OsMain)
 | `io` | Accès aux périphériques | `in`/`out` + MMIO | MMIO seul (`HasPortIo()` renvoie `false`) | MMIO seul |
 | `thread` | Contexte matériel d'un fil | pile + rbx/rbp/r12-r15 | pile + x19-x30 | pile + ra/s0-s11 |
 | `console` | Diagnostic précoce | VGA texte 80x25 + UART 16550 | UART PL011 | UART NS16550A projeté en mémoire |
-| `boot_info` | Carte mémoire normalisée | tags Multiboot2 | Device Tree aplati | Device Tree aplati |
+| `boot_info` | Carte mémoire et liste des processeurs, normalisées | tags Multiboot2, puis MADT via le RSDP ACPI | Device Tree aplati (`/memory`, `/cpus`) | Device Tree aplati (`/memory`, `/cpus`) |
 
 Trois façons très différentes de recevoir la main s'y trouvent réunies : sur
 x86_64, le noyau est un exécutable Multiboot2 que GRUB2 charge en mode protégé 32 bits, à charge pour lui de passer en Long Mode ; sur AArch64, le firmware saute directement sur l'image, éventuellement à un niveau d'exception trop élevé ; sur RISC-V, un firmware en mode machine (OpenSBI) reste résident et continue de rendre des services au noyau, qui s'exécute en mode superviseur.
@@ -1829,10 +862,245 @@ x86_64, le noyau est un exécutable Multiboot2 que GRUB2 charge en mode protég�
 `HAL::EarlyInit()` absorbe ces trois protocoles ; le reste de `kmain()` est
 identique.
 
-### Le gestionnaire de mémoire physique (`memory/pma/`)
+
+<a id="mod-cpu"></a>
+
+#### 3.3.2. La topologie des processeurs (`cpu/`)
+
+Le module `cpu/` répond à une seule question, mais elle conditionne tout le SMP :
+**comment le noyau nomme-t-il un cœur ?**
+
+Chaque architecture a sa réponse, et aucune n'est utilisable telle quelle :
+
+| | Identifiant matériel | Forme | Continu ? |
+| --- | --- | --- | --- |
+| x86_64 | APIC ID (`CPUID.1:EBX[31:24]`) | 8 bits, ou 32 en x2APIC | non — `0, 2, 4, 8` sur une machine à SMT désactivé |
+| AArch64 | affinité de `MPIDR_EL1` | hiérarchique, `Aff3.Aff2.Aff1.Aff0` | non — `0x0, 0x1, 0x100, 0x101` avec deux clusters |
+| RISC-V | numéro de hart | entier | non — le hart 0 peut être un cœur de service |
+
+Employer ces valeurs comme indices de tableau, c'est écrire hors bornes à la
+première machine qui ne commence pas à zéro. Le noyau les traduit donc une fois
+pour toutes, à l'amorçage, en identifiants logiques **denses** : `CpuId`.
+
+
+<a id="ch-deux-types-precisement-pour-qu-ils-ne-se-confond"></a>
+
+##### 3.3.2.1. Deux types, précisément pour qu'ils ne se confondent pas
+
+`CpuId` et `HardwareCpuId` sont deux classes distinctes, toutes deux réduites à
+un entier. Elles ne se convertissent pas l'une en l'autre : passer un numéro de
+hart là où un `CpuId` est attendu ne compile pas. C'est exactement l'erreur que
+la section vise à rendre impossible, et le seul moyen fiable de l'empêcher est
+que le compilateur la refuse — un commentaire ne l'aurait pas fait.
+
+La traduction dans les deux sens appartient à `CpuTopology`, et à elle seule :
+`Lookup(HardwareCpuId) → Option<CpuId>` pour le sens que les couches génériques
+empruntent, `CpuLocal::HardwareId()` pour celui dont les backends ont besoin
+quand ils s'adressent réellement au matériel.
+
+
+<a id="ch-l-invariant-central-le-c-ur-d-amorcage-porte-tou"></a>
+
+##### 3.3.2.2. L'invariant central : le cœur d'amorçage porte toujours `CpuId(0)`
+
+Rien n'oblige le firmware à citer en premier le cœur qui exécute le noyau. La
+table le place donc en tête d'office, puis numérote les autres dans l'ordre où
+le firmware les déclare. Sur RISC-V, où OpenSBI choisit librement son hart
+d'amorçage, l'effet est visible d'un démarrage à l'autre :
+
+```
+Boot HART ID : 0                     Boot HART ID : 3
+[SMP] processeurs detectes : 4       [SMP] processeurs detectes : 4
+      CPU 0   materiel 0x0  ...            CPU 0   materiel 0x3  (amorcage)
+      CPU 1   materiel 0x1                 CPU 1   materiel 0x0
+      CPU 2   materiel 0x2                 CPU 2   materiel 0x1
+      CPU 3   materiel 0x3                 CPU 3   materiel 0x2
+```
+
+Le noyau démarre donc sur le cœur zéro *par construction*, et non par chance.
+
+
+<a id="ch-cpulocal-ce-qu-un-c-ur-possede-en-propre"></a>
+
+##### 3.3.2.3. `CpuLocal` : ce qu'un cœur possède en propre
+
+Un `CpuLocal` par cœur, et un seul : identité, état d'avancement, pile noyau,
+fil courant, fil de repos, ordonnanceur local, compteurs. Les objets sont
+statiques et appartiennent à `CpuTopology` — ils ne sont jamais alloués,
+libérés ni déplacés, ce qui est indispensable : un cœur secondaire aura besoin
+du sien avant que le tas n'existe de son point de vue.
+
+L'alignement est celui d'une ligne de cache. Deux cœurs qui incrémentent leurs
+compteurs respectifs ne doivent pas se disputer la même ligne : c'est du faux
+partage, invisible à la lecture du code et coûteux à l'exécution.
+
+**Garanties SMP.** Un seul champ est lu ou écrit par un cœur autre que son
+propriétaire — `status`, que le cœur d'amorçage observe pour savoir où en est un
+cœur secondaire. Il est atomique. Tout le reste appartient au cœur propriétaire.
+
+L'énumération s'appelle `CpuStatus` et non `CpuState` : ce dernier nom
+désignerait tout aussi bien l'état logiciel complet du cœur, qui est `CpuLocal`.
+
+
+<a id="ch-d-ou-vient-la-liste-des-processeurs"></a>
+
+##### 3.3.2.4. D'où vient la liste des processeurs
+
+`HAL::BootInfo` porte désormais, à côté de la carte mémoire, la liste des cœurs
+déclarés par le firmware. Les trois sources n'ont rien en commun :
+
+- **x86_64** — GRUB2 recopie le RSDP ACPI dans un tag Multiboot2 (14 ou 15). Le
+  noyau y suit le RSDT ou le XSDT jusqu'à la table `APIC` (la MADT), et en lit
+  les enregistrements *Local APIC* (type 0) et *Local x2APIC* (type 9). Le
+  module `arch/x86_64/acpi.cpp` n'implémente pas l'ACPI : il n'y a ni
+  interpréteur AML ni gestion d'énergie, seulement les deux choses sans
+  lesquelles le SMP est impossible — l'énumération des cœurs et l'adresse du
+  Local APIC, dont le jalon suivant aura besoin.
+- **AArch64 et RISC-V** — les nœuds `/cpus/cpu@N` du Device Tree, dont le `reg`
+  porte l'affinité MPIDR ou le numéro de hart, et dont le `status` peut déclarer
+  le cœur inutilisable (`disabled`, `fail`).
+
+Un cœur déclaré mais non démarrable reste dans la table : le retirer décalerait
+la numérotation logique, et le noyau ne saurait plus dire *lequel* manque.
+
+Faute de source exploitable, la HAL inscrit le seul cœur dont l'existence n'est
+pas discutable : celui qui exécute le code.
+
+
+<a id="ch-deux-corrections-rendues-necessaires-par-cette-e"></a>
+
+##### 3.3.2.5. Deux corrections rendues nécessaires par cette étape
+
+**Le lecteur de Device Tree ne suivait que les cellules de la racine.** Le `reg`
+d'un nœud se lit avec le `#address-cells` de son **parent** — et `/cpus` déclare
+`<1>` là où la racine déclare `<2>`. Lire un numéro de hart avec les cellules de
+la racine aurait renvoyé deux fois trop d'octets. Le lecteur suit désormais une
+pile de cellules par profondeur ; le comportement pour les enfants directs de la
+racine, seul cas exercé jusqu'ici, est inchangé.
+
+**`HAL::CPU::CoreId()` ne renvoyait sur AArch64 que `MPIDR_EL1.Aff0`.** Or c'est
+l'affinité complète que le Device Tree publie dans le `reg` d'un `cpu@N` : sur
+une machine à plusieurs clusters, deux cœurs distincts auraient partagé le même
+identifiant. Les quatre champs d'affinité sont maintenant recollés, à
+l'exclusion des bits de statut du registre.
+
+
+<a id="mod-core"></a>
+
+#### 3.3.3. Les types du cœur mémoire (`memory/core/`)
+
+**Rôle.** Donner un type à chaque chose que le sous-système manipule, pour que
+le compilateur refuse les confusions que la relecture laisse passer.
+
+**Quatre familles d'adresses, incompatibles entre elles.** `PhysicalAddress`,
+`VirtualAddress`, `DeviceAddress` et leurs équivalents en pages ne se
+convertissent pas implicitement. Passer une adresse physique à une fonction qui
+attend une virtuelle est l'erreur la plus banale d'un noyau, et la plus
+difficile à diagnostiquer : elle ne se manifeste qu'à la traduction, très loin
+de son origine. Le typage la transforme en erreur de compilation.
+
+Toute l'arithmétique est `constexpr` : décalage, alignement vers le haut ou vers
+le bas, test d'alignement, conversion adresse ↔ page. Une adresse mal alignée
+peut donc être rejetée avant même que le noyau ne démarre.
+
+**Les bornes ne sont pas figées à 64 bits.** `VirtualAddress::BITS` vient de
+`arch/<arch>/memory.hpp` : 48 bits sur x86_64 et AArch64, 39 sur RISC-V en Sv39.
+`IsCanonical()` vérifie l'extension de signe qu'exige le matériel — sur x86_64,
+une adresse non canonique ne provoque pas une faute de page ordinaire mais une
+`#GP`, autrement dit un diagnostic qui ne nomme pas l'adresse fautive.
+
+**Les pages sont exprimées en log2.** `PageSize` est un exposant, pas une
+taille : aucune ligne du sous-système ne suppose `PAGE_SIZE == 4096`, ce qui
+laisse la porte ouverte aux granules de 16 et 64 Kio d'AArch64.
+
+**Les plages sont semi-ouvertes.** `Range` exclut sa borne haute. C'est le seul
+choix qui rend l'adjacence exprimable sans arithmétique de ±1, et qui laisse une
+plage vide se distinguer d'une plage d'un octet.
+
+**Les attributs sont génériques.** `MemoryPermissions`, `MemoryType` et
+`Privilege` ne portent aucun bit matériel : c'est le backend de pagination qui
+traduit, et lui seul. `MemoryPermissions` n'offre d'ailleurs pas d'écriture
+seule — aucune des trois architectures ne sait l'exprimer dans une entrée de
+table ; elle est rendue par le compilateur, voir [§3.3.12](#mod-dma).
+
+
+<a id="mod-lib"></a>
+
+#### 3.3.4. La bibliothèque de base (`lib/`)
+
+**Rôle.** Fournir les quelques types que tout le noyau emploie, dans des
+versions compatibles avec un environnement sans exceptions, sans allocation
+implicite et sans bibliothèque standard.
+
+**`Option<T>` — une valeur, ou rien, sans pointeur nul.** Un allocateur qui
+échoue ne renvoie pas `nullptr` : il renvoie `NONE`. La différence est que le
+compilateur oblige à traverser `IsSome()`, `Match()` ou `UnwrapOr()` avant
+d'atteindre la valeur. Le stockage est une union anonyme : rien n'est construit
+dans l'état vide, et `Option<T>` ne coûte donc pas plus qu'un `T` accompagné
+d'un booléen.
+
+**`Result<T, E>` — succès ou erreur, jamais un code de retour muet.** La
+spécialisation `Result<void, E>` couvre les opérations qui ne rendent rien mais
+peuvent échouer, ce qui est le cas de la moitié du sous-système mémoire.
+`MemoryResult<T>` et `MemoryStatus` en sont les deux formes employées partout.
+
+> Le choix de ne pas utiliser d'exceptions n'est pas idéologique : le noyau est
+> compilé avec `-fno-exceptions`, et le déroulement de pile exigerait des tables
+> `.eh_frame` que les scripts d'édition de liens rejettent. Un `Result` rend
+> l'échec visible dans la signature, ce qu'un code de retour entier ne fait pas.
+
+**`Ref<T>` et `RefMut<T>` — des emprunts qui refusent les temporaires.** Leur
+constructeur est supprimé pour les rvalues : lier une référence à un temporaire
+qui meurt à la fin de l'instruction devient une erreur de compilation, et non un
+pointeur pendouillant à découvrir six mois plus tard.
+
+
+<a id="mod-sync"></a>
+
+#### 3.3.5. La synchronisation (`memory/sync/`)
+
+**Rôle.** Les primitives sur lesquelles reposera tout le reste dès qu'un second
+cœur démarrera. Elles sont écrites et testées **avant** le SMP, précisément pour
+qu'elles ne soient pas improvisées le jour où elles deviendront critiques.
+
+**`Atomic<T>` n'est pas `std::atomic`.** L'essentiel de `std::atomic` n'est pas
+une bibliothèque : c'est le compilateur qui émet les instructions, via les
+builtins `__atomic_*`. Cette classe n'en est que la façade typée. Elle ajoute
+une garantie que la version hôte ne donne pas :
+
+> `__atomic_always_lock_free` est vérifié **à la compilation**. Un type trop
+> large pour être traité atomiquement par l'architecture ne compile pas, au lieu
+> de retomber silencieusement sur un verrou caché. Un tel verrou, employé dans
+> un gestionnaire d'interruption, bloquerait le cœur contre lui-même.
+
+**`Spinlock` en test-and-test-and-set.** La boucle d'attente lit avant de tenter
+d'écrire : tant que le verrou est pris, elle ne fait que lire une ligne de cache
+partagée, sans la faire migrer d'un cœur à l'autre à chaque tour. `HAL::CPU::Relax()`
+y émet `pause`, `yield` ou le hint Zihintpause selon l'architecture.
+
+**`IrqSpinlock` retient l'état précédent.** Il masque les interruptions à la
+prise et restaure **exactement** l'état antérieur au relâchement — et non « les
+réactive ». La nuance décide du sort de tout verrou pris dans une section déjà
+critique : les réactiver de force y ouvrirait une fenêtre d'interruption que
+l'appelant croyait fermée.
+
+**`NullLock` a un coût nul.** Les allocateurs sont paramétrés par leur politique
+de verrouillage ; une instance strictement locale à un cœur choisit `NullLock`,
+dont toutes les opérations sont vides et disparaissent à la compilation. C'est
+ce qui permettra aux caches par cœur du SLUB de ne rien payer.
+
+
+<a id="mod-pma"></a>
+
+#### 3.3.6. Le gestionnaire de mémoire physique (`memory/pma/`)
 
 **Rôle.** Distribuer et reprendre des trames de RAM. Il ne connaît ni processus,
 ni espaces d'adressage, ni permissions : uniquement des adresses physiques.
+
+**Un contrat, pas une classe de base.** `PhysicalAllocator` est un Concept
+C++20 : les couches supérieures sont *paramétrées* par leur allocateur au lieu
+de le joindre par un pointeur. Le choix est connu à la compilation, et il ne
+reste aucun appel indirect sur le chemin le plus fréquenté du noyau.
 
 **Trois allocateurs, trois compromis.**
 
@@ -1854,6 +1122,13 @@ d'exiger une recherche.
 > ce qui garantit qu'un bloc d'ordre n est réellement aligné sur 2^n trames dans
 > l'espace physique, ce qu'exige un contrôleur DMA. Une numérotation relative
 > n'obligerait à aligner que la plage, gaspillant jusqu'à 4 Mio à son début.
+
+**Un seul balayage pour deux clients.** `ObstacleSet` et `ForEachGap`
+(`memory/pma/memory_map.hpp`) décrivent la carte comme une suite d'obstacles —
+image du noyau, firmware, framebuffer, mémoire déjà consommée — et énumèrent les
+intervalles qui restent. L'allocateur d'amorçage et le gestionnaire s'en servent
+tous les deux : deux balayages séparés auraient fini par diverger, et c'est
+précisément sur cette divergence que se perdent des trames.
 
 **Métadonnées.** Seize octets par trame — 0,4 % de la mémoire décrite. La table
 couvre l'intervalle des trames *utilisables*, et son indexation part de la
@@ -1882,7 +1157,10 @@ reliquat. La part qu'il a consommée rejoint les obstacles *avant* tout versemen
 un allocateur binaire ayant déjà fusionné ses blocs, il serait impossible de l'en
 retrancher après coup.
 
-### Les backends de pagination (`arch/<arch>/paging.hpp`)
+
+<a id="mod-paging"></a>
+
+#### 3.3.7. Les backends de pagination (`arch/<arch>/paging.hpp`)
 
 **Ce que les trois architectures partagent.** Beaucoup plus qu'il n'y paraît :
 toutes découpent l'adresse virtuelle en tranches de neuf bits indexant des
@@ -1890,8 +1168,16 @@ tables de 512 entrées, toutes autorisent une entrée à désigner soit la table
 niveau inférieur, soit directement un bloc de mémoire.
 
 Ce qui diffère tient entièrement dans **l'encodage d'une entrée**. La logique de
-parcours vit donc une seule fois, dans `PageTableWalker`, et chaque backend ne
-fournit qu'un descripteur de format d'une centaine de lignes.
+parcours vit donc une seule fois, dans `PageTableWalker` — descente, création des
+tables intermédiaires, choix de la plus grande page utilisable, mappage,
+démappage, protection, traduction — et chaque backend ne fournit qu'un
+descripteur de format d'une centaine de lignes.
+
+Le contrat qui les relie, `HardwarePaging` (`memory/vmm/hardware_paging.hpp`),
+est là encore un Concept et non une classe abstraite : l'architecture est connue
+à la compilation, et une table virtuelle sur le chemin d'un défaut de page
+n'apporterait qu'une indirection. `arch/current_paging.hpp` est le seul endroit
+où une architecture est nommée, et le seul où le contrat est vérifié.
 
 | | x86_64 | AArch64 | RISC-V Sv39 |
 | --- | --- | --- | --- |
@@ -1923,7 +1209,10 @@ Lire correctement un format qu'on n'a pas écrit soi-même prouve que le décoda
 est juste, et pas seulement symétrique de l'encodage — une erreur miroir
 passerait inaperçue à travers un simple aller-retour.
 
-### Les espaces d'adressage (`memory/vmm/`)
+
+<a id="mod-vmm"></a>
+
+#### 3.3.8. Les espaces d'adressage (`memory/vmm/`)
 
 **Ce qu'ils ajoutent au backend.** Le backend sait poser une traduction ; il ne
 sait pas ce que *représente* une plage, ni où en trouver une de libre, ni qui
@@ -1936,6 +1225,12 @@ que ce qui est mappé à l'instant présent. Cette différence porte tout le res
 c'est parce qu'une zone existe sans que ses pages soient mappées qu'on pourra
 réserver sans consommer, et parce qu'elle sait d'où vient son contenu qu'une
 faute de page pourra le fabriquer.
+
+**Le conteneur est un paramètre de type.** Les VMA sont aujourd'hui rangées
+dans une table triée à recherche dichotomique, suffisante pour la dizaine de
+zones d'un espace noyau. Le jour où un espace utilisateur en comptera des
+milliers, un arbre d'intervalles la remplacera sans qu'`AddressSpace` change
+d'une ligne : c'est un paramètre de gabarit, pas une classe en dur.
 
 **Qui possède quoi** — la question la plus facile à se tromper :
 
@@ -1957,7 +1252,20 @@ révélerait.
 mapper : toute référence faute. Placée sous une pile, elle transforme un
 débordement silencieux — qui corromprait la structure voisine — en faute franche.
 
-### Les fautes de page
+**Le TLB est traité à part** (`memory/vmm/tlb.hpp`). Il offre l'invalidation
+d'une adresse, d'une plage et d'un contexte entier, chacune renvoyée au backend
+qui sait l'exprimer — `invlpg`, `tlbi`, `sfence.vma`. Une quatrième opération est
+déclarée mais vide : le *shootdown* inter-cœurs. C'est un point d'extension
+délibéré, dont le [§3.4.20](#smp-20) décrit le raccordement aux IPI.
+
+> Tant qu'un seul cœur s'exécute, l'invalidation locale suffit et l'absence de
+> shootdown ne se voit pas. Elle deviendra une faute de correction — et non une
+> perte de performance — à la seconde où un second cœur partagera ces tables.
+
+
+<a id="mod-fault"></a>
+
+#### 3.3.9. Les fautes de page
 
 Trois architectures, trois mécanismes sans rien de commun — et un seul
 diagnostic :
@@ -1977,7 +1285,10 @@ Le gestionnaire nomme la **zone** concernée quand il y en a une, ce qui dit
 beaucoup plus qu'une adresse : `pile-garde [0x…] --- (garde)` désigne un
 débordement de pile, là où l'adresse seule n'aurait rien appris.
 
-### Bascule des tables : une opération sans filet
+
+<a id="mod-bascule"></a>
+
+#### 3.3.10. Bascule des tables : une opération sans filet
 
 Activer des tables incomplètes ne produit aucun message. Le processeur faute sur
 l'instruction suivante, faute à nouveau en tentant de traiter cette faute, et la
@@ -1986,11 +1297,24 @@ machine redémarre en boucle — écran muet. Les nouvelles tables sont donc
 noyau : le code courant, ses données, la pile, la table des métadonnées. Une
 seule sonde manquante annule la bascule et rapporte laquelle.
 
-### Le tas du noyau (`memory/heap/`)
+
+<a id="mod-heap"></a>
+
+#### 3.3.11. Le tas du noyau (`memory/heap/`)
+
+**Dix-sept classes de tailles.** De 8 à 2048 octets, resserrées sous 128 où se
+concentrent les objets d'un noyau : une liste, un nœud d'arbre, un descripteur
+tiennent presque toujours dans cet intervalle. Une classe trop large gaspille à
+chaque allocation ; trop de classes dispersent les objets sur trop de pages.
 
 **Deux chemins.** Sous 2 Kio, la demande passe par le cache de slabs de sa
 classe : allocation et libération en temps constant. Au-delà — ou si
 l'alignement dépasse celui d'un objet — elle va droit au gestionnaire de pages.
+
+**D'où viennent les pages.** Le tas ne connaît pas le gestionnaire physique
+directement : il est paramétré par un Concept `PageSource`
+(`memory/heap/page_source.hpp`). C'est là que se branchera le cache par cœur du
+SLUB, sans que le slab ni le tas n'aient à changer.
 
 **Le chaînage vit dans les objets libres.** Un bloc libre n'a pas de contenu à
 préserver : autant y ranger l'index du suivant. Allouer devient un dépilage,
@@ -2016,7 +1340,57 @@ et reprendrait une page à chaque aller-retour. `Trim()` force la restitution.
 > avait tort, pas le tas — mais il aura fallu la vérification du compte de trames
 > pour le voir.
 
-### Le framework de tests (`test/framework.hpp`)
+
+<a id="mod-dma"></a>
+
+#### 3.3.12. Le DMA et les registres de périphériques (`memory/dma/`, `memory/mmio/`)
+
+**Rôle.** Donner à un pilote de quoi parler à un périphérique : de la mémoire
+que celui-ci peut atteindre, et un accès discipliné à ses registres.
+
+**Trois adresses pour un seul tampon.** Un tampon DMA porte son adresse
+virtuelle (celle du noyau), son adresse physique (celle de la RAM) et son
+adresse *de bus* — celle que le périphérique doit écrire. Sans IOMMU les deux
+dernières coïncident, et c'est exactement le piège : les confondre marche, et ne
+cesse de marcher que le jour où une IOMMU s'interpose. `DeviceAddress` est donc
+un type distinct dès aujourd'hui, pour que ce jour-là aucun pilote ne soit à
+reprendre.
+
+**La cohérence des caches n'est pas la même partout.** C'est la différence
+d'architecture la plus dangereuse du sous-système, parce qu'elle ne se voit pas :
+
+| | Cohérence DMA | Conséquence |
+| --- | --- | --- |
+| x86_64 | matérielle | les opérations d'entretien sont des non-opérations |
+| AArch64 | non garantie | `dc cvac` avant, `dc ivac` après, sous peine de lire du périmé |
+| RISC-V | dépend de la plateforme | Zicbom absent de QEMU `virt` ; on suppose cohérent et on le dit |
+
+Un pilote écrit et testé sur x86_64 sans discipline de cache fonctionnera
+parfaitement, puis échouera sur ARM de façon intermittente. D'où
+`PrepareForDevice` et `CompleteFromDevice`, à appeler **toujours**, même là où
+elles ne font rien.
+
+**La contiguïté vient de l'allocateur binaire.** Un périphérique qui ne sait pas
+suivre une liste de dispersion exige des trames physiquement consécutives : le
+buddy les garantit déjà, alignées sur leur taille. Le plafond est de 4 Mio et le
+module le dit franchement plutôt que d'échouer obscurément — au-delà, il faudra
+une réserve dédiée constituée au démarrage.
+
+**Le MMIO n'est pas de la mémoire.** `MapDevice()` impose `MemoryType::Device` :
+projeter des registres en mémoire normale autoriserait le processeur à fusionner
+deux écritures, à les réordonner ou à les rejouer — trois libertés qui, sur un
+registre d'acquittement, se paient par une interruption perdue.
+
+**L'écriture seule est appliquée par le compilateur.** Aucune des trois
+architectures ne sait exprimer « écriture sans lecture » dans une entrée de
+table de pages. `WriteOnly<T>` n'expose donc pas d'opérateur de lecture : la
+garantie est de type, pas de matériel — et c'est dit comme tel, plutôt que
+laissé croire au lecteur qu'une protection matérielle existe.
+
+
+<a id="mod-test"></a>
+
+#### 3.3.13. Le framework de tests (`test/framework.hpp`)
 
 Chaque composant livré embarque ses tests, exécutés **au démarrage du noyau**, sur les trois architectures.
 
@@ -2061,16 +1435,1728 @@ Tests -- phase Core (10) :
 `make TESTS=0` retire les tests de l'image : le corps de chaque test reste
 compilé — donc vérifié par le compilateur — mais n'est ni enregistré ni exécuté, et la section `ktests` est vide.
 
-### Pourquoi des en-têtes standard maison
+
+<a id="mod-std"></a>
+
+#### 3.3.14. Pourquoi des en-têtes standard maison
 
 La libstdc++ installée sur la machine de développement est compilée *pour cette machine* : ses en-têtes ne sont pas utilisables en cross-compilation. Le projet compile donc avec `-nostdinc++` et fournit ses propres remplaçants sous `kernel/include/std/` : `<cstdint>`, `<cstddef>`, `<cstdarg>`, `<type_traits>`, `<utility>`, `<new>`, `<concepts>` et `<bit>`. Ils réexportent dans `std::` ce que le compilateur fournit déjà en *freestanding*, et s'appuient sur ses builtins pour ce que le langage seul ne permet pas d'exprimer.
 
 Ce répertoire est le seul, avec `kernel/include/`, à figurer dans les chemins
 d'inclusion : tout en-tête du noyau s'inclut par son chemin complet (`memory/pma/buddy.hpp`), ce qui évite qu'un fichier homonyme d'une autre architecture — trois `arch/<arch>/paging.hpp`, par exemple — ne soit résolu au hasard de l'ordre des `-I`.
 
+
+<a id="mod-jalon6"></a>
+
+#### 3.3.15. Ce qui reste à bâtir (jalon 6)
+
+Quatre mécanismes manquent encore, et chacun a déjà son point d'accroche dans le
+code — c'est ce qui rend leur ordre naturel.
+
+**Allocation paresseuse.** Une zone déclarée sans pages mappées, peuplée à la
+première faute. Le gestionnaire de fautes [§3.3.9](#mod-fault) nomme déjà la zone
+concernée ; il ne lui manque que le droit de la peupler au lieu de paniquer.
+
+**Copy-on-Write.** Le compteur de références atomique de `PageMetadata` existe
+depuis le [jalon 2](#todo-jalon2) et n'a été écrit que pour cela. Il ne manque
+que la faute en écriture sur une trame partagée, et la duplication qu'elle
+déclenche.
+
+**Les formes restantes de `MemoryBacking`.** L'énumération de
+`memory/vmm/vma.hpp` déclare déjà `Shared`, `CopyOnWrite` et `File` ; seules
+`Anonymous` et `Physical` sont aujourd'hui peuplées. Les autres branches
+existent et renvoient une erreur explicite, plutôt que de ne pas exister.
+
+**`SwapBackend`, puis `mmap` et `munmap`.** Le dernier étage, et le seul qui
+suppose un système de fichiers.
+
 ---
 
-## 6. Compilation et exécution
+
+<a id="ch-smp"></a>
+
+### 3.4. Conception du sous-système SMP
+
+Ce chapitre porte la conception du multi-cœur : ce que chaque étape doit faire,
+pourquoi, et ce qui en est déjà écrit. Les cases à cocher correspondantes sont
+en [§1.1.6](#todo-smp) ; on ne les trouvera pas ici, pour qu'un seul endroit fasse
+autorité sur l'état d'avancement.
+
+Cette étape constitue le socle le plus critique de l'OS. Le passage d'un système mono-cœur à un système SMP (Symmetric MultiProcessing) introduit la vraie concurrence. Une erreur ici se traduit par des Heisenbugs (bugs aléatoires invisibles au débogage) : corruptions mémoire, deadlocks, ou variables lues depuis le mauvais cœur.
+
+L'objectif est de construire une infrastructure **SMP (Symmetric MultiProcessing) cross-architecture** permettant au noyau de :
+
+* détecter les processeurs/cœurs disponibles ;
+* démarrer les cœurs secondaires (barrières mémoire) ;
+* identifier le cœur actuellement exécuté ;
+* fournir une pile et des données privées à chaque cœur ;
+* fournir un accès en temps constant et sans verrou aux données locales de chaque cœur (PerCpu).
+* envoyer des interruptions inter-processeurs (IPI) ;
+* arrêter ou mettre en veille un cœur ;
+* synchroniser plusieurs cœurs ;
+* exécuter un thread différent sur chaque cœur ;
+* préparer le futur ordonnanceur SMP ;
+* fournir les primitives nécessaires au STUB et au système de threading.
+
+Le principe fondamental est le même que pour la MMU :
+
+> **Le kernel générique décrit ce qu'il veut faire ; le backend d'architecture décrit comment le processeur le fait.**
+
+Le code commun ne doit donc jamais connaître directement `APIC`, `PSCI`, `SBI`, `ICR`, `MPIDR_EL1`, `mhartid`, etc.
+
+
+<a id="smp-etat"></a>
+
+#### État d'avancement du SMP
+
+| Étapes | État | Ce qui existe dans le noyau |
+| --- | --- | --- |
+| 3.4.1 – 3.4.2 | **fait** | `cpu/cpu_id.hpp`, `cpu/cpu_local.hpp`, `cpu/topology.hpp`, `src/cpu/topology.cpp`, lecture MADT et Device Tree, 9 tests en phase `Smp` |
+| 3.4.15, 3.4.21 | **partiel** | le Generic Timer ARM et le comparateur SBI sont déjà par cœur ; `HAL::CPU::Relax()` existe sur les trois architectures depuis le jalon 1 |
+| 3.4.3 – 3.4.14, 3.4.16 – 3.4.30 | à faire | rien n'est écrit |
+
+Autrement dit : le noyau **sait** aujourd'hui combien de cœurs la machine
+possède et comment les nommer, mais il n'en démarre encore aucun. La description
+détaillée de ce qui est implémenté est en [§3.3.2](#mod-cpu).
+
+---
+
+
+<a id="smp-1"></a>
+
+#### 3.4.1. Définir le modèle abstrait d'un CPU
+
+Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni prévisibles (ex: les APIC IDs peuvent être 0, 2, 4, 8). S'ils sont utilisés comme index de tableau, ils corrompront la mémoire.
+
+- **Créer `CpuId`** dans un module `cpu/` — **pas** dans `memory/core/`.
+  L'identité d'un processeur n'est pas un concept mémoire, et l'y ranger
+  brouillerait une séparation de couches jusqu'ici tenue.
+
+  Un `CpuId` doit représenter de manière abstraite l'identité logique d'un processeur. C'est un identifiant logique continu (0, 1, 2, 3...) généré par le noyau.
+
+  Exemple conceptuel :
+
+  ```cpp
+  class CpuId {
+  public:
+      constexpr explicit CpuId(uint32_t value);
+
+      constexpr uint32_t Value() const;
+  };
+  ```
+
+  Ne pas utiliser directement :
+
+  * APIC ID x86 ;
+  * MPIDR ARM ;
+  * hart ID RISC-V ;
+
+  dans les couches génériques.
+
+  Le backend transforme l'identifiant matériel en identifiant logique utilisé par le kernel.
+
+- **Définir `CpuLocal`**
+
+  Chaque CPU doit posséder un état logiciel indépendant :
+
+  > Nommé `CpuLocal` et non `CpuState` : ce dernier désignait aussi
+  > l'énumération `Offline` / `Starting` / `Online` / `Stopping` / `Halted` juste
+  > en dessous. Deux entités homonymes dans le même module se confondraient à la
+  > première relecture ; l'énumération devient `CpuStatus`.
+
+  ```text
+  CpuLocal
+  ├── CpuId
+  ├── état Online/Offline
+  ├── pointeur vers la pile noyau
+  ├── pointeur vers le thread courant
+  ├── pointeur vers le thread idle
+  ├── scheduler local
+  ├── données per-CPU
+  └── statistiques
+  ```
+
+  Exemple :
+
+  ```cpp
+  enum class CpuStatus {
+      Offline,
+      Starting,
+      Online,
+      Stopping,
+      Halted
+  };
+  ```
+
+  L'état doit permettre de synchroniser proprement le boot des cœurs secondaires.
+
+- Créer `CpuTopology` : Un registre global qui mappe les IDs matériels vers les CpuId logiques.
+  
+
+---
+
+
+<a id="smp-2"></a>
+
+#### 3.4.2. Détecter les processeurs disponibles
+
+- **Étendre `BootInfo` afin de représenter les CPU disponibles.**
+
+  La HAL doit pouvoir fournir une liste abstraite :
+
+  ```text
+  CPU 0 → Boot CPU
+  CPU 1 → Secondary
+  CPU 2 → Secondary
+  CPU 3 → Secondary
+  ...
+  ```
+
+- **Créer une abstraction `CpuTopology`.**
+
+  Elle doit permettre de connaître :
+
+  ```cpp
+  CpuTopology::Count()
+  CpuTopology::BootCpu()
+  CpuTopology::GetCpu(index)
+  CpuTopology::OnlineCount()
+  ```
+
+- **Ne pas supposer que les identifiants matériels sont continus.**
+
+  Exemple :
+
+  ```text
+  x86 APIC IDs : 0, 2, 4, 8
+  ARM MPIDR    : valeurs hiérarchiques
+  RISC-V hart : 0, 1, 4, 7
+  ```
+
+  Le kernel doit utiliser un index logique :
+
+  ```text
+  LogicalCpu 0 → HardwareCpu A
+  LogicalCpu 1 → HardwareCpu B
+  ...
+  ```
+
+- **Tests** — 9 tests en phase `Smp` ; 111 au total, verts sur les trois
+  architectures. Ils portent sur l'invariant `CpuId(0) = cœur d'amorçage`, la
+  densité de la numérotation, l'unicité des identifiants matériels, la
+  réversibilité de la traduction et le rejet des identifiants hors bornes.
+
+- **`make test` contrôle la détection.** La cible exige que le nombre de
+  cœurs annoncés par le noyau soit exactement celui passé à QEMU (`CPUS`, 4 par
+  défaut). Vérifié en désaccordant volontairement les deux nombres — voir [§5.7](#build-test).
+
+> **Ce que l'étape a fait apparaître.** Deux défauts dormants, tous deux
+> invisibles tant qu'on ne lisait qu'un seul cœur : le lecteur de Device Tree
+> n'utilisait que les cellules d'adresse de la racine, alors que `/cpus` déclare
+> les siennes ; et `CoreId()` ne renvoyait sur AArch64 que `MPIDR_EL1.Aff0`, ce
+> qui aurait confondu deux cœurs de clusters différents. Le détail est en [§3.3.3](#mod-cpu).
+
+---
+
+
+<a id="smp-3"></a>
+
+#### 3.4.3. Créer le backend `SmpBackend`
+
+- **Créer un Concept `SmpBackend`.**
+
+  Le contrat doit fournir au minimum :
+
+  ```cpp
+  template<typename T>
+  concept SmpBackend = requires {
+      T::Initialize();
+      T::CurrentHardwareId();
+      T::StartCpu(HardwareCpuId, PhysicalAddress entry, VirtualAddress stack_top);
+      T::StopCpu(HardwareCpuId);
+      T::SendIpi(HardwareCpuId, IpiReason);
+  };
+  ```
+
+  Les signatures exactes doivent utiliser les types forts du kernel.
+
+  > **Correction du contrat.** La première rédaction confiait aussi au backend un
+  > `CpuCount()` et un `CurrentCpu()`. C'est une erreur de découpage : depuis le
+  > [§3.4.2](#smp-2), le nombre de cœurs appartient à `CpuTopology`, seule détentrice
+  > traduction matériel → logique. Un backend qui les exposerait également
+  > créerait une seconde source de vérité, et les deux divergeraient le jour où
+  > le firmware déclarerait un cœur inutilisable. Le backend ne parle donc que
+  > d'identifiants **matériels** ; la traduction reste à la topologie, et
+  > `Cpu::Current()` au registre per-CPU du [§3.4.8](#smp-8).
+
+- Implémenter les backends spécifiques :
+
+  - x86_64 : Local APIC (Séquence INIT-SIPI-SIPI). Le trampoline doit être en 16-bits (Real Mode) puis repasser en 64-bits.
+
+  - AArch64 : Appel SMC/HVC via PSCI (CPU_ON).
+
+  - RISC-V64 : Appel ecall via OpenSBI (extension HSM, sbi_hart_start).
+
+- **Créer un point de sélection unique :**
+
+  ```text
+  arch/current_smp.hpp
+  ```
+
+  Ce fichier doit être l'unique endroit où le code générique sélectionne :
+
+  ```text
+  x86_64
+  aarch64
+  riscv64
+  ```
+
+- **Interdire les `#ifdef ARCH_*` dans le SMP générique.**
+
+  Les différences doivent rester dans :
+
+  ```text
+  arch/x86_64/
+  arch/aarch64/
+  arch/riscv64/
+  ```
+
+---
+
+
+<a id="smp-4"></a>
+
+#### 3.4.4. Démarrer le cœur secondaire x86_64
+
+- **Implémenter le Local APIC.**
+
+  Remplacer progressivement le PIC comme mécanisme principal des interruptions SMP.
+
+- **Implémenter l'initialisation du Local APIC.**
+
+  Le backend doit gérer notamment :
+
+  ```text
+  APIC ID
+  APIC base
+  LVT
+  Timer
+  ICR
+  EOI
+  ```
+
+- **Énumération des processeurs — déjà faite au [§3.4.2](#smp-2).** La MADT est lue
+  depuis le RSDP que le chargeur recopie, et l'adresse du Local APIC en est
+  extraite et conservée. Il ne reste qu'à s'en servir.
+
+- **Implémenter la séquence INIT/SIPI.**
+
+  Le CPU BSP doit pouvoir :
+
+  ```text
+  BSP
+   │
+   ├── INIT
+   │
+   ├── SIPI
+   │
+   └── SIPI si nécessaire
+         ↓
+      AP démarre
+  ```
+
+- **Créer un trampoline SMP x86_64.**
+
+  Le trampoline doit être minimal et indépendant du kernel C++ complexe.
+
+  > **Deux contraintes matérielles à connaître avant de l'écrire.** Le vecteur
+  > d'un SIPI est un numéro de page sur huit bits : l'adresse de démarrage vaut
+  > `vecteur << 12` et ne peut donc **pas dépasser 1 Mio**. Le cœur secondaire y
+  > démarre en **mode réel 16 bits**, sans pagination ni GDT — le trampoline doit
+  > refaire lui-même tout le chemin qu'a parcouru `boot.asm`.
+  >
+  > Or `InitialiseKernelSpace` projette aujourd'hui `[0, DEVICE_LIMIT)` — le
+  > premier mégaoctet — avec `Attributes::DeviceRegisters`, soit
+  > `MemoryPermissions::ReadWrite` : **non exécutable**. En l'état, le trampoline
+  > ne pourrait pas s'exécuter là où le matériel impose de le placer.
+  >
+  > Il faudra donc réserver une page basse, y recopier le trampoline au
+  > démarrage, et la mapper en mémoire normale exécutable. C'est une
+  > modification du plan d'adressage du noyau, à prévoir dans le jalon, et non
+  > un détail d'implémentation du pilote.
+
+  Il doit notamment :
+
+  ```text
+  entrer dans l'état CPU attendu
+  charger la GDT nécessaire
+  charger la pile du CPU
+  initialiser les registres nécessaires
+  établir le contexte CPU-local
+  appeler le bootstrap C++
+  ```
+
+- **Ne pas faire démarrer directement un AP dans `kmain()`.**
+
+  Le code doit passer par une abstraction générique :
+
+  ```cpp
+  Smp::StartCpu(cpu_id, entry_point, context);
+  ```
+
+---
+
+
+<a id="smp-5"></a>
+
+#### 3.4.5. Démarrer le cœur secondaire AArch64
+
+- **Créer le backend PSCI.**
+
+  AArch64 doit utiliser PSCI lorsque la plateforme le fournit.
+
+- **Implémenter `CPU_ON`.**
+
+  Le BSP doit pouvoir demander au firmware :
+
+  ```text
+  CPU_ON(target_cpu, entry_point, context)
+  ```
+
+- **Créer le trampoline ARM64.**
+
+  Il doit initialiser :
+
+  ```text
+  SP
+  TPIDR_EL1
+  contexte CPU-local
+  état d'exception
+  ```
+
+  avant d'appeler le code C++ générique.
+
+- **Vérifier le contexte MMU du CPU secondaire.**
+
+  Tous les CPU doivent rejoindre le kernel avec un espace d'adressage cohérent.
+
+- **Documenter les barrières nécessaires lors du démarrage.**
+
+  Le BSP doit publier les données de démarrage avant de demander au CPU secondaire de les consommer.
+
+---
+
+
+<a id="smp-6"></a>
+
+#### 3.4.6. Démarrer les harts secondaires RISC-V64
+
+- **Implémenter le backend SBI HSM.**
+
+  Utiliser :
+
+  ```text
+  sbi_hart_start()
+  ```
+
+  pour réveiller les harts secondaires.
+
+- **Créer le trampoline RISC-V64.**
+
+  Il doit récupérer :
+
+  ```text
+  hartid
+  contexte de démarrage
+  stack
+  page table
+  ```
+
+- **Initialiser `tp` avec les données CPU-locales.**
+
+  Le registre `tp` peut servir de base efficace pour accéder aux données per-CPU.
+
+- **Vérifier l'état de `satp` et du TLB.**
+
+  Le hart secondaire doit rejoindre le kernel avec un contexte MMU valide.
+
+---
+
+
+<a id="smp-7"></a>
+
+#### 3.4.7. Initialisation commune d'un CPU secondaire
+
+- **Créer `Cpu::EarlyInit()` générique.**
+
+- **Créer `Cpu::SecondaryInit()` générique.**
+
+  Séquence souhaitée :
+
+  ```text
+  CPU démarre
+      ↓
+  trampoline architecture-specific
+      ↓
+  stack CPU-local
+      ↓
+  identification CPU
+      ↓
+  initialisation CPU-local
+      ↓
+  GDT / exception state / CSR / registres
+      ↓
+  MMU
+      ↓
+  interrupt controller
+      ↓
+  timer local
+      ↓
+  scheduler local
+      ↓
+  CPU → Online
+  ```
+
+- **Créer une barrière de synchronisation BSP/AP.**
+
+  Le BSP doit pouvoir attendre :
+
+  ```cpp
+  while (OnlineCount() != ExpectedCpuCount()) {
+      Cpu::Relax();
+  }
+  ```
+
+  sans dépendre d'un mutex bloquant.
+
+---
+
+
+<a id="smp-8"></a>
+
+#### 3.4.8. Données per-CPU
+
+- **Créer un système `PerCpu<T>`.**
+
+  Le but est de pouvoir déclarer :
+
+  ```cpp
+  PerCpu<Scheduler> scheduler;
+  PerCpu<Thread*> current_thread;
+  PerCpu<CpuStats> statistics;
+  ```
+
+  avec une instance différente par CPU.
+
+- **Compléter `CpuLocal`, créée au [§3.4.1](#smp-1).**
+
+  La structure existe et porte déjà identité, état, pile noyau, fil courant, fil
+  de repos, ordonnanceur local et statistiques. Il lui manque les deux compteurs
+  qu'exigera la préemption :
+
+  ```text
+  CpuLocal
+  ├── CpuId
+  ├── current_thread
+  ├── idle_thread
+  ├── scheduler
+  ├── interrupt nesting
+  ├── preemption counter
+  ├── kernel stack
+  └── architecture-specific data
+  ```
+
+- **Fournir `Cpu::Current()` sans indirection globale coûteuse.**
+
+  Utiliser le mécanisme adapté à chaque architecture :
+
+  ```text
+  x86_64 → GS base / MSR
+  AArch64 → TPIDR_EL1
+  RISC-V → tp
+  ```
+
+  Le code générique ne doit cependant jamais connaître ces registres.
+
+- **Créer un backend `PerCpuBackend`.**
+
+---
+
+
+<a id="smp-9"></a>
+
+#### 3.4.9. Interruptions inter-processeurs (IPI)
+
+Les IPI constituent le mécanisme fondamental permettant aux CPU de communiquer rapidement entre eux.
+
+- **Créer une abstraction générique `Ipi`.**
+
+  Exemple :
+
+  ```cpp
+  enum class IpiReason {
+      Reschedule,
+      TlbShootdown,
+      Stop,
+      Wakeup,
+      Debug
+  };
+  ```
+
+- **Créer :**
+
+  ```cpp
+  SendIpi(CpuId cpu, IpiReason reason);
+  SendIpiAll(IpiReason reason);
+  SendIpiOthers(IpiReason reason);
+  ```
+
+- **Backend x86_64 :**
+
+  ```text
+  Local APIC ICR
+  ```
+
+- **Backend AArch64 :**
+
+  ```text
+  GIC SGI
+  ```
+
+- **Backend RISC-V64 :**
+
+  utiliser le mécanisme d'IPI fourni par la plateforme/SBI ou par l'extension matérielle disponible.
+
+- **Ajouter un handler générique IPI.**
+
+  Le dispatcher doit transformer :
+
+  ```text
+  interruption matérielle
+        ↓
+  raison IPI
+        ↓
+  action kernel
+  ```
+
+---
+
+
+<a id="smp-10"></a>
+
+#### 3.4.10. Préemption
+
+Avant l'ordonnanceur, créer les primitives nécessaires à la préemption.
+
+- **Créer un compteur `preempt_disable`.**
+
+  Exemple :
+
+  ```cpp
+  Cpu::DisablePreemption();
+  Cpu::EnablePreemption();
+  ```
+
+- **La préemption doit être CPU-local.**
+
+- **Empêcher un thread de migrer pendant certaines sections critiques.**
+
+- **Créer :**
+
+  ```cpp
+  Cpu::PreemptionEnabled()
+  ```
+
+- **Définir précisément les interactions :**
+
+  ```text
+  Interrupts
+  Spinlocks
+  Preemption
+  Scheduler
+  ```
+
+  afin d'éviter les deadlocks.
+
+---
+
+
+<a id="smp-11"></a>
+
+#### 3.4.11. Extension de `HAL::Thread`
+
+L'interface `HAL::Thread` existe déjà et représente actuellement le contexte matériel nécessaire à la commutation de contexte.
+
+- **Séparer `ThreadContext` et `Thread`.**
+
+  `ThreadContext` représente uniquement l'état CPU :
+
+  ```text
+  registers
+  stack pointer
+  instruction pointer
+  flags/status
+  architecture state
+  ```
+
+  `Thread` représente l'objet kernel complet :
+
+  ```text
+  Thread
+  ├── ThreadId
+  ├── état
+  ├── priorité
+  ├── stack
+  ├── contexte
+  ├── AddressSpace
+  ├── CPU préféré
+  └── CPU actuel
+  ```
+
+- **Conserver le contexte architecture-specific dans :**
+
+  ```text
+  arch/<arch>/thread_context.hpp
+  ```
+
+- **Ne pas exposer les registres matériels à l'ordonnanceur.**
+
+---
+
+
+<a id="smp-12"></a>
+
+#### 3.4.12. États d'un thread
+
+- **Créer une machine d'état générique.**
+
+  Exemple :
+
+  ```cpp
+  enum class ThreadState {
+      Created,
+      Ready,
+      Running,
+      Blocked,
+      Sleeping,
+      Terminated
+  };
+  ```
+
+- **Définir les transitions autorisées.**
+
+  Exemple :
+
+  ```text
+  Created → Ready
+  Ready → Running
+  Running → Ready
+  Running → Blocked
+  Blocked → Ready
+  Running → Terminated
+  ```
+
+- **Interdire les transitions invalides par des assertions/debug checks.**
+
+---
+
+
+<a id="smp-13"></a>
+
+#### 3.4.13. Thread Idle par CPU
+
+- **Créer un thread `idle` pour chaque CPU.**
+
+  Il ne doit jamais y avoir de CPU sans tâche exécutable.
+
+- **Créer :**
+
+  ```text
+  idle_cpu0
+  idle_cpu1
+  idle_cpu2
+  ...
+  ```
+
+- **L'Idle Thread doit utiliser l'instruction d'attente adaptée à l'architecture.**
+
+  Exemples :
+
+  ```text
+  x86_64 → HLT / PAUSE selon le contexte
+  AArch64 → WFI
+  RISC-V → mécanisme d'attente approprié
+  ```
+
+- **L'Idle Thread ne doit pas être considéré comme une tâche utilisateur normale.**
+
+---
+
+
+<a id="smp-14"></a>
+
+#### 3.4.14. Scheduler local
+
+Avant de créer un scheduler global, implémenter un scheduler local par CPU.
+
+- **Créer :**
+
+  ```text
+  Scheduler
+  ```
+
+- **Chaque CPU possède son propre scheduler.**
+
+  ```text
+  CPU0 → Scheduler0
+  CPU1 → Scheduler1
+  CPU2 → Scheduler2
+  CPU3 → Scheduler3
+  ```
+
+- **Créer une runqueue locale.**
+
+  Elle contient les threads prêts à s'exécuter sur le CPU.
+
+- **Première implémentation : round-robin.**
+
+  Objectif :
+
+  ```text
+  Thread A
+      ↓
+  timer tick
+      ↓
+  Thread B
+      ↓
+  timer tick
+      ↓
+  Thread C
+  ```
+
+- **La runqueue doit être protégée par un mécanisme adapté au SMP.**
+
+  Si elle est strictement CPU-local, son accès peut être beaucoup moins coûteux qu'une queue globale.
+
+---
+
+
+<a id="smp-15"></a>
+
+#### 3.4.15. Timer par CPU
+
+- **Transformer le timer en véritable timer local SMP.**
+
+  Le timer global ne doit pas être utilisé comme unique source de préemption.
+
+- **x86_64 :** utiliser le mécanisme de timer local APIC ou une source équivalente.
+
+- **AArch64 :** le Generic Timer est **déjà** par cœur. `CNTV_CVAL_EL0` et
+  `CNTV_CTL_EL0` sont des registres bancarisés : chaque cœur programme le sien,
+  et `kernel/src/arch/aarch64/timer.cpp` les emploie depuis le portage initial.
+  Il ne reste qu'à donner à chaque cœur son propre gestionnaire de tick.
+
+- **RISC-V64 :** `sbi_set_timer` agit **déjà** sur le hart appelant, et le
+  CSR `time` lui est propre. Même remarque que ci-dessus.
+
+> Seul le PIT du x86_64 est réellement global, et c'est donc la seule
+> architecture pour laquelle ce point représente un vrai portage — vers le timer
+> de l'APIC local. Traiter les trois comme équivalentes surestimerait le travail
+> des deux tiers.
+
+- **Créer :**
+
+  ```cpp
+  CpuTimer::SetDeadline(...)
+  CpuTimer::Cancel()
+  ```
+
+- **Un timer peut déclencher :**
+
+  ```text
+  interruption
+      ↓
+  scheduler_tick()
+      ↓
+  besoin de reschedule ?
+      ↓
+  scheduler
+  ```
+
+---
+
+
+<a id="smp-16"></a>
+
+#### 3.4.16. Demande de rescheduling
+
+- **Ajouter un indicateur CPU-local :**
+
+  ```cpp
+  need_reschedule
+  ```
+
+- **Le timer positionne cet indicateur.**
+
+- **Le scheduler effectue la commutation à un point sûr.**
+
+- **Ajouter un IPI `Reschedule`.**
+
+  Lorsqu'un CPU doit réveiller un thread ou modifier l'état d'un thread actuellement exécuté sur un autre CPU :
+
+  ```text
+  CPU0
+    │
+    ├── thread devient Ready
+    │
+    ├── CPU1 possède le meilleur CPU
+    │
+    └── SendIpi(CPU1, Reschedule)
+                     ↓
+                  CPU1
+                     ↓
+                scheduler
+  ```
+
+---
+
+
+<a id="smp-17"></a>
+
+#### 3.4.17. Affinité CPU
+
+- **Ajouter une affinité CPU aux threads.**
+
+  Exemple :
+
+  ```cpp
+  CpuMask affinity;
+  ```
+
+- **Supporter :**
+
+  ```text
+  CPU unique
+  ensemble de CPUs
+  tous les CPUs
+  ```
+
+- **Le scheduler ne doit exécuter un thread que sur un CPU autorisé.**
+
+- **Préparer les futures API :**
+
+  ```cpp
+  SetAffinity(thread, mask);
+  GetAffinity(thread);
+  ```
+
+---
+
+
+<a id="smp-18"></a>
+
+#### 3.4.18. Migration des threads
+
+- **Permettre à un thread Ready de migrer entre CPUs.**
+
+  Exemple :
+
+  ```text
+  CPU0
+    ↓
+  thread Ready
+    ↓
+  migration
+    ↓
+  CPU2 runqueue
+  ```
+
+- **Interdire la migration d'un thread actuellement Running sans mécanisme explicite de préemption/commutation.**
+
+- **Protéger les opérations de migration par des locks compatibles SMP.**
+
+- **Prévoir les règles d'ordre des locks.**
+
+  Les migrations sont une source importante de deadlocks ; définir une convention globale avant d'ajouter un load balancing complexe.
+
+---
+
+
+<a id="smp-19"></a>
+
+#### 3.4.19. Load balancing
+
+Une fois le scheduler local fonctionnel :
+
+- **Mesurer la charge de chaque CPU.**
+
+- **Ajouter un compteur de threads Ready par CPU.**
+
+- **Créer un mécanisme de migration périodique.**
+
+- **Implémenter un load balancing simple.**
+
+  Exemple :
+
+  ```text
+  CPU0 : 8 threads
+  CPU1 : 1 thread
+  CPU2 : 2 threads
+  CPU3 : 1 thread
+
+          ↓
+
+  migration
+
+          ↓
+
+  CPU0 : 4
+  CPU1 : 3
+  CPU2 : 3
+  CPU3 : 2
+  ```
+
+- **Ne pas implémenter immédiatement un algorithme complexe.**
+
+  Commencer avec un équilibrage périodique simple puis optimiser après mesure.
+
+---
+
+
+<a id="smp-20"></a>
+
+#### 3.4.20. TLB Shootdown SMP
+
+Le mécanisme de TLB du VMM possède déjà un point d'extension prévu pour le shootdown inter-cœurs.
+
+- **Connecter `TlbManager::Shootdown()` au système IPI.**
+
+- Lorsqu'un CPU modifie une table de pages :
+
+  ```text
+  CPU0
+    │
+    ├── modification page table
+    │
+    ├── SendIpi(CPU1, TlbShootdown)
+    ├── SendIpi(CPU2, TlbShootdown)
+    │
+    └── attente éventuelle des ACK
+  ```
+
+- **Créer un mécanisme d'ACK.**
+
+- **Éviter les invalidations inutiles.**
+
+- **Supporter :**
+
+  ```text
+  invalidation d'une adresse
+  invalidation d'une plage
+  invalidation d'un contexte
+  ```
+
+- **Définir précisément les barrières mémoire nécessaires avant/après la publication des nouvelles tables.**
+
+---
+
+
+<a id="smp-21"></a>
+
+#### 3.4.21. Primitive générique `Cpu::Relax()`
+
+Le système possède déjà un mécanisme utilisé par les spinlocks via `HAL::CPU::Relax()`.
+
+- **Les trois backends existent déjà** et sont employés par les verrous
+  depuis le jalon 1 :
+
+  ```text
+  x86_64  → PAUSE
+  AArch64 → YIELD
+  RISC-V  → hint Zihintpause, encodé de façon à rester un `fence` inoffensif
+            sur les cœurs qui ne l'implémentent pas
+  ```
+
+- Il ne reste qu'à documenter `HAL::CPU::Relax()` comme primitive publique,
+  et à l'employer dans les nouvelles boucles d'attente SMP.
+
+- **Cette primitive doit être utilisable par :**
+
+  ```text
+  spinlocks
+  attente SMP
+  scheduler
+  idle
+  synchronisation bootstrap
+  ```
+
+---
+
+
+<a id="smp-22"></a>
+
+#### 3.4.22. Synchronisation SMP avancée
+
+- Vérifier que `Atomic<T>` fonctionne réellement sur plusieurs cœurs.
+
+- Ajouter des tests de concurrence.
+
+- Tester :
+
+  ```text
+  atomic increment
+  compare_exchange
+  memory ordering
+  acquire/release
+  fences
+  ```
+
+- **Créer des tests SMP qui exécutent réellement plusieurs CPU.**
+
+  Exemple :
+
+  ```text
+  CPU0 ─┐
+  CPU1 ─┤
+  CPU2 ─┼── increment atomique
+  CPU3 ─┘
+  ```
+
+  puis vérifier la valeur finale.
+
+- Tester les spinlocks sous forte contention.
+
+- Tester les cas :
+
+  ```text
+  lock + interrupt
+  lock + preemption
+  lock + scheduler
+  lock + IPI
+  ```
+
+---
+
+
+<a id="smp-23"></a>
+
+#### 3.4.23. STUB
+
+Le STUB doit être construit au-dessus de l'infrastructure SMP et ne doit pas contenir de logique spécifique à une architecture.
+
+- **Définir précisément le rôle du STUB.**
+
+  Le STUB doit être le composant minimal permettant de :
+
+  ```text
+  démarrer un CPU
+       ↓
+  établir son environnement minimal
+       ↓
+  enregistrer son CpuLocal
+       ↓
+  appeler le kernel
+  ```
+
+- **Créer une interface :**
+
+  ```cpp
+  Stub::Start()
+  Stub::SecondaryEntry()
+  ```
+
+- **Séparer le trampoline assembleur du STUB C++.**
+
+  ```text
+  boot.S
+    ↓
+  trampoline
+    ↓
+  stub_entry()
+    ↓
+  Cpu::SecondaryInit()
+    ↓
+  Scheduler
+  ```
+
+- **Le trampoline ne doit faire que le minimum nécessaire.**
+
+- **Tout ce qui peut être fait en C++ doit sortir du trampoline assembleur.**
+
+---
+
+
+<a id="smp-24"></a>
+
+#### 3.4.24. Architecture du contexte d'exécution
+
+Définir clairement la séparation suivante :
+
+```text
+CPU
+ │
+ ├── CpuLocal
+ │
+ ├── Scheduler
+ │
+ ├── Current Thread
+ │       │
+ │       ├── ThreadContext
+ │       ├── Kernel Stack
+ │       └── AddressSpace
+ │
+ └── Interrupt Context
+```
+
+- **Un `ThreadContext` représente uniquement le contexte sauvegardable.**
+
+- **Un `InterruptContext` représente l'état sauvegardé lors d'une interruption.**
+
+- **Ne pas mélanger les deux.**
+
+- Documenter quels registres sont :
+
+  * caller-saved ;
+  * callee-saved ;
+  * sauvegardés par l'exception ;
+  * sauvegardés par le scheduler ;
+  * sauvegardés par le trampoline.
+
+---
+
+
+<a id="smp-25"></a>
+
+#### 3.4.25. Première commutation de thread
+
+- Créer deux threads kernel statiques.
+
+- Les placer dans la runqueue.
+
+- Démarrer le scheduler.
+
+- Vérifier :
+
+  ```text
+  Thread A
+      ↓
+  Thread B
+      ↓
+  Thread A
+      ↓
+  Thread B
+  ```
+
+- Ajouter un compteur par thread :
+
+  ```cpp
+  volatile / atomic execution_counter
+  ```
+
+- Vérifier que chaque thread progresse.
+
+---
+
+
+<a id="smp-26"></a>
+
+#### 3.4.26. Première exécution multi-cœur
+
+Une fois les CPU secondaires opérationnels :
+
+- Créer au moins un thread par CPU.
+
+- Vérifier que :
+
+  ```text
+  CPU0 → Thread0
+  CPU1 → Thread1
+  CPU2 → Thread2
+  CPU3 → Thread3
+  ```
+
+- Afficher périodiquement :
+
+  ```text
+  [SMP] CPU 0 online
+  [SMP] CPU 1 online
+  [SMP] CPU 2 online
+  [SMP] CPU 3 online
+
+  [SCHED] CPU0 running Thread0
+  [SCHED] CPU1 running Thread1
+  [SCHED] CPU2 running Thread2
+  [SCHED] CPU3 running Thread3
+  ```
+
+- Vérifier que le système reste stable sous interruptions simultanées.
+
+---
+
+
+<a id="smp-27"></a>
+
+#### 3.4.27. Tests SMP obligatoires
+
+Ajouter des tests dans la phase :
+
+```cpp
+kernel::test::Phase::Smp
+```
+
+Le framework possède déjà une phase `Smp`, ce qui permet de conserver la même stratégie de tests embarqués que pour `Core`, `Pma`, `Vmm` et `Heap`.
+
+Tests minimum :
+
+- Détection du nombre de CPU.
+- BSP correctement identifié.
+- Tous les CPU secondaires démarrent.
+- Chaque CPU possède un `CpuLocal` différent.
+- `Cpu::Current()` retourne le bon CPU.
+- Chaque CPU possède une pile distincte.
+- Chaque CPU possède un Idle Thread.
+- IPI CPU → CPU.
+- IPI broadcast.
+- IPI reschedule.
+- Atomic increment concurrent.
+- Spinlock concurrent.
+- Création simultanée de threads.
+- Exécution simultanée de threads.
+- Commutation de contexte.
+- Migration de thread.
+- TLB shootdown.
+- Arrêt propre d'un CPU secondaire.
+
+---
+
+
+<a id="smp-28"></a>
+
+#### 3.4.28. Critère de validation du chapitre
+
+> **L'environnement de test est en place, et la moitié du contrôle aussi.**
+> `make test` émule quatre cœurs (`CPUS=4` par défaut) et vérifie depuis le
+> [§3.4.2](#smp-2) que le noyau en *reconnaît* bien quatre : une détection muette échoue
+> désormais. Ce qu'il ne vérifie pas encore, c'est que les quatre passent
+> effectivement **en ligne** — il n'existe aucun mécanisme de démarrage avant
+> [§3.4.4](#smp-4). La seconde moitié du contrôle (`OnlineCount() == CPUS`) sera ajoutée
+> avec lui ; d'ici là, un cœur secondaire qui refuserait de démarrer passerait
+> encore inaperçu.
+
+Le chapitre est considéré comme terminé lorsque le noyau démarre sous QEMU sur les trois architectures et affiche quelque chose de proche de :
+
+```text
+[SMP] processeurs detectes : 4 (4 demarrable(s))
+      CPU 0   materiel 0x0         en ligne  (amorcage)
+      CPU 1   materiel 0x1         hors ligne
+      CPU 2   materiel 0x2         hors ligne
+      CPU 3   materiel 0x3         hors ligne
+
+[SMP] demarrage du CPU 1 ... OK
+[SMP] demarrage du CPU 2 ... OK
+[SMP] demarrage du CPU 3 ... OK
+
+[SMP] coeurs en ligne : 4/4
+
+[SCHED] scheduler initialized
+[SCHED] CPU 0 -> idle
+[SCHED] CPU 1 -> idle
+[SCHED] CPU 2 -> idle
+[SCHED] CPU 3 -> idle
+
+[SCHED] thread 1 -> CPU 0
+[SCHED] thread 2 -> CPU 1
+[SCHED] thread 3 -> CPU 2
+[SCHED] thread 4 -> CPU 3
+
+[SMP] IPI test ............ OK
+[SMP] atomic test .......... OK
+[SMP] spinlock test ........ OK
+[SMP] context switch ....... OK
+```
+
+Le kernel doit rester stable après plusieurs milliers de commutations et interruptions.
+
+---
+
+
+<a id="smp-29"></a>
+
+#### 3.4.29. Ordre strict d'implémentation
+
+Pour éviter de créer des dépendances circulaires, respecter cet ordre :
+
+```text
+1. CpuId
+       ↓
+2. CpuTopology
+       ↓
+3. CpuLocal (la structure)   ← voir la note (1/2)
+       ↓
+4. SmpBackend
+       ↓
+5. démarrage des CPU secondaires + registre per-CPU
+       ↓
+6. IPI
+       ↓
+7. TLB shootdown             ← voir la note (2/2)
+       ↓
+8. timer local
+       ↓
+9. préemption
+       ↓
+10. ThreadContext
+       ↓
+11. Thread
+       ↓
+12. Idle Thread
+       ↓
+13. Scheduler local
+       ↓
+14. context switch
+       ↓
+15. round-robin
+       ↓
+16. reschedule IPI
+       ↓
+17. migration
+       ↓
+18. load balancing
+       ↓
+19. SLUB / caches per-CPU
+```
+
+Ne pas implémenter le load balancing avant d'avoir une commutation de contexte fiable.
+
+Ne pas implémenter le SLUB avant que `PerCpu` et le SMP fonctionnent correctement.
+
+Ne pas implémenter le TLB shootdown avant que les IPI soient fiables — mais ne
+pas le repousser au-delà non plus.
+
+> **Correction d'ordre (1/2) — la structure `CpuLocal` avant le démarrage.**
+> Elle figurait initialement en cinquième position, *après* le réveil des cœurs
+> secondaires. C'est impossible : un cœur qui démarre a besoin d'une pile, et
+> cette pile est un champ de son `CpuLocal` — le cœur d'amorçage doit donc
+> l'avoir allouée et publiée **avant** d'émettre le SIPI ou l'appel PSCI. Seul
+> le *registre* per-CPU, qui rend `Cpu::Current()` constant, est armé par le
+> trampoline : il accompagne le démarrage au lieu de le précéder. Les deux
+> moitiés du [§3.4.8](#smp-8) ne se placent donc pas au même endroit de la séquence.
+
+> **Correction d'ordre (2/2).** Le *shootdown* figurait initialement en dix-huitième
+> position, après la migration et l'équilibrage de charge. Ce n'est pas une
+> optimisation de fin de parcours mais une **condition de correction**, effective
+> à la seconde où le deuxième cœur démarre : dès lors que deux cœurs partagent
+> l'espace d'adressage du noyau, toute modification de table non propagée laisse
+> l'un d'eux traduire par une entrée périmée. Il vient donc immédiatement après
+> les IPI, dont il est le premier client.
+
+---
+
+
+<a id="smp-30"></a>
+
+#### 3.4.30. Architecture cible finale
+
+L'infrastructure doit progressivement converger vers :
+
+```text
+                        Kernel
+                          │
+             ┌────────────┴────────────┐
+             │                         │
+          Scheduler                   VMM
+             │                         │
+     ┌───────┼───────┐            TLB Manager
+     │       │       │                 │
+   CPU0    CPU1    CPU2 ...            │
+     │       │       │                 │
+CpuLocal CpuLocal CpuLocal             │
+     │       │       │                 │
+     └───────┼───────┴─────────────────┘
+             │
+            IPI
+             │
+      ┌──────┼─────────┐
+      │      │         │
+    x86_64 AArch64 RISC-V64
+      │      │         │
+    APIC    GIC       SBI/HW
+```
+
+La règle architecturale reste :
+
+```text
+               GENERIC KERNEL
+                     │
+         ┌───────────┴───────────┐
+         │                       │
+    SMP abstraction          Scheduler
+         │
+         ▼
+   SmpBackend concept
+         │
+   ┌─────┼──────┐
+   │     │      │
+  x86   ARM   RISC-V
+   │     │      │
+  APIC  GIC    SBI/HW
+```
+
+Le scheduler, les threads, les runqueues, les mécanismes de migration et les primitives de synchronisation ne doivent jamais dépendre directement de l'APIC, du GIC ou de la SBI.
+
+---
+
+
+<a id="smp-deps"></a>
+
+#### 3.4.31. Dépendances avec les autres jalons
+
+Le développement SMP doit également servir de fondation aux futures étapes du projet :
+
+```text
+Chapitre 6 — SMP
+  │
+  ├──→ SLUB / Per-CPU caches
+  │
+  ├──→ TLB Shootdown
+  │
+  ├──→ Scheduler
+  │
+  ├──→ Threading
+  │
+  ├──→ Ring 3 / EL0 / User mode
+  │
+  └──→ Processus
+
+SMP
+ │
+ ├── Atomic
+ ├── Spinlock
+ ├── IPI
+ ├── Timer
+ ├── Thread Context
+ └── Per-CPU
+        │
+        ▼
+    Scheduler
+        │
+        ▼
+    Multi-threading
+        │
+        ▼
+    Multi-process
+```
+
+Le **STUB doit donc rester minimal** : son rôle est de transformer un CPU fraîchement réveillé en CPU capable d'entrer dans l'infrastructure générique du kernel. La politique d'exécution appartient ensuite au scheduler et non au STUB.
+
+---
+
+
+<a id="ch-numa"></a>
+
+### 3.5. Conception du NUMA
+
+Les cases à cocher correspondantes sont en [jalon 2 bis de la TODO list](#todo-numa).
+
+
+<a id="numa-role"></a>
+
+#### 3.5.1. Rôle et organisation
+
+Le NUMA est un composant conçu pour optimiser la gestion de la mémoire sur les architectures multiprocesseurs. Son rôle principal est de minimiser la latence d'accès à la mémoire en attribuant systématiquement des pages physiques qui se trouvent physiquement au plus près du processeur effectuant la demande. Cela permet d'éviter les transferts de données coûteux entre les différents nœuds matériels de la machine.
+
+**L'organisation de la mémoire NUMA**
+
+Pour rendre cette optimisation possible, le NUMA modélise l'espace physique selon une hiérarchie stricte :
+```
+[ Système Complet ]
+       └── [ Nœud NUMA 0 ] (Processeur local + Barrettes RAM locales)
+               └── [ Zone Mémoire ] (ZONE_DMA32, ZONE_NORMAL...)
+                       └── [ Pages ] (Blocs de 4 Ko)
+```
+
+- **Nœud (Node)** : Implémenté sous forme de structure C++, un nœud correspond à une banque de mémoire (barrettes de RAM) qui est physiquement proche d'un groupe spécifique de cœurs CPU.
+- **Zone** : À l'intérieur de chaque nœud, la mémoire est divisée en "zones" matérielles (par exemple, ZONE_DMA32, ZONE_NORMAL, ZONE_MOVABLE) pour répondre à des contraintes physiques précises.
+- **Pages** : Le niveau le plus fin, divisant les zones en blocs de 4 Ko.
+
+
+<a id="numa-interaction"></a>
+
+#### 3.5.2. Interaction avec les autres systèmes de mémoire
+
+
+L'allocateur NUMA n'agit pas de manière isolée ; il s'interpose lorsqu'un thread demande de la mémoire, que ce soit via une fonction comme kmalloc ou suite à un défaut de page.
+
+Face à une requête, le gestionnaire de mémoire exécute la stratégie suivante :
+
+- **Affinité locale (Local Node First)** : L'allocateur essaie d'abord de fournir une page issue du nœud local, c'est-à-dire celui sur lequel le thread est actuellement en train de s'exécuter.
+
+- **Liste de secours (Fallback List)** : Si le nœud local est totalement saturé, le système ne panique pas. Il consulte une liste de priorités (node_zone-lists) pour emprunter une page à un nœud voisin. Cette action permet au système de continuer à fonctionner, mais au prix d'une latence d'accès plus élevée. 
+
+
+<a id="numa-politiques"></a>
+
+#### 3.5.3. Les politiques de mémoire
+
+
+Pour offrir plus de flexibilité aux processus ou aux utilisateurs, le noyau prévoit des appels système (comme SetMemPolicy) permettant de modifier le comportement standard de l'allocateur.
+
+Quatre politiques majeures sont prévues pour régir la distribution des pages :
+- **MPOL_DEFAULT** : C'est le comportement de base, avec une allocation stricte sur le nœud local au CPU qui effectue l'appel.
+- **MPOL_BIND** : Cette politique restreint l'allocation de la mémoire de manière stricte à un sous-ensemble défini de nœuds NUMA.
+- **MPOL_INTERLEAVE** : Pour répartir la bande passante, cette politique alloue les pages de façon circulaire (Round-Robin) à travers plusieurs nœuds.
+- **MPOL_PREFERRED** : Le système tente d'allouer la mémoire sur un nœud choisi spécifiquement, mais s'autorise à basculer sur d'autres nœuds sans bloquer l'exécution en cas de pénurie de mémoire.
+
+
+<a id="numa-etapes"></a>
+
+#### 3.5.4. Ce que chaque étape recouvre
+
+> **Où placer ce jalon.** La *structure* (nœuds, zones par nœud, table de
+> correspondance) ne dépend que du jalon 2 et peut être bâtie ici. La *politique*,
+> elle, n'a aucun effet observable sur un seul cœur : « le nœud local » n'a de
+> sens que si plusieurs cœurs s'exécutent sur des nœuds différents. Les étapes 1
+> à 7 sont donc réalisables immédiatement ; les étapes 8 à 11 ne se valident
+> qu'après le SMP du [§3.4](#ch-smp), et l'entrelacement (étape 9) réclame en plus
+> les données per-CPU du [§3.4.8](#smp-8). Écrire la politique avant d'avoir de quoi la mesurer
+> reviendrait à la déclarer correcte sans preuve.
+
+- **1. Sources firmware** — la topologie ne se devine pas, elle se lit :
+  la table `SRAT` de l'ACPI sur x86_64 (affinité mémoire *et* affinité des
+  APIC ID), les propriétés `numa-node-id` du Device Tree sur AArch64 et RISC-V.
+  Le lecteur ACPI existe déjà (`arch/x86_64/acpi.cpp`, écrit pour la MADT) : il
+  ne lui manque qu'une signature de table à reconnaître.
+- **2. Distances entre nœuds** — `SLIT` sur x86_64, `numa-distance-map-v1`
+  sur Device Tree. Sans elles, la liste de secours ne serait qu'un ordre
+  arbitraire ; le nœud le plus proche n'est pas le suivant dans la numérotation.
+- **3. Extension de `BootInfo`** — une liste de plages `(base, longueur,
+  nœud)` et l'affinité de chaque processeur, normalisées comme le sont déjà la
+  carte mémoire et la liste des cœurs. Le cœur du noyau ne doit jamais savoir si
+  l'information vient d'une table ACPI ou d'un arbre de périphériques.
+- **4. Type fort `NodeId`** — même raisonnement que pour `CpuId` : les
+  identifiants de proximité du firmware ne sont ni denses ni ordonnés, et servir
+  d'indice de tableau n'est pas leur rôle. Une machine sans NUMA déclare **un**
+  nœud couvrant toute la RAM : le reste du noyau n'a alors qu'un seul chemin de
+  code à suivre, et le cas dégénéré n'est pas un cas particulier.
+- **5. `NumaTopology`** (`memory/pma/numa.hpp`) — la table des nœuds et de
+  leurs plages, plus la traduction adresse physique → `NodeId`. `CpuLocal` gagne
+  en regard son nœud de rattachement.
+- **6. Zones par nœud** — `PhysicalMemoryManager` détient aujourd'hui
+  `m_zones[ZONE_COUNT]` ; il devra détenir `m_nodes[N].zones[ZONE_COUNT]`. Le
+  cas à un seul nœud doit rester **exactement** aussi rapide qu'aujourd'hui :
+  une machine de bureau ne doit pas payer l'abstraction d'une machine à quatre
+  sockets.
+- **7. Retrouver le nœud d'une trame** — `PageMetadata` fait seize octets,
+  vérifiés par un `static_assert`, et n'a pas de champ libre. Le nœud se déduira
+  donc de l'adresse physique, par la table des plages — exactement comme la zone
+  l'est déjà lors d'un `FreePage`. Élargir la métadonnée coûterait de la RAM
+  proportionnellement à la RAM décrite, pour une information qui se recalcule.
+- **8. Contrainte d'allocation** — `PhysicalAllocationConstraints` accueille
+  un nœud souhaité et une politique. La valeur par défaut reste le comportement
+  actuel, faute de quoi tout le code déjà écrit changerait de sens en silence.
+- **9. Politiques** — `MPOL_DEFAULT`, `MPOL_BIND`, `MPOL_INTERLEAVE`,
+  `MPOL_PREFERRED`. L'entrelacement a besoin d'un compteur tournant : le placer
+  en per-CPU, jamais en global — un compteur partagé transformerait chaque
+  allocation en point de contention entre tous les cœurs.
+- **10. Liste de secours** — un ordre de repli **par nœud**, trié par
+  distance croissante et non par numéro. Une allocation ne doit jamais échouer
+  parce que le nœud local est plein : elle doit devenir plus lente, et le dire.
+- **11. Statistiques par nœud** — allocations locales contre allocations
+  distantes. C'est la seule façon de savoir si la politique fonctionne
+  réellement : un système NUMA mal configuré donne exactement les mêmes réponses
+  qu'un système bien configuré, seulement plus lentement.
+- **12. Environnement de test** — QEMU sait émuler plusieurs nœuds
+  (`-numa node,...`), à vérifier machine par machine. Sans cela, toutes les
+  cibles de test tournent sur un nœud unique et pas une ligne de ce jalon n'est
+  réellement exercée. Une variable de Makefile, sur le modèle de `CPUS`, avec
+  l'ancien comportement conservé par défaut.
+- **13. Tests** — phase `Pma` : traduction adresse → nœud aux frontières de
+  plages, préférence locale respectée, repli déclenché sur nœud saturé, ordre de
+  repli conforme aux distances, entrelacement équitable, et machine à nœud
+  unique inchangée.
+- **14. Documentation** — [§3.3](#modules) : rôle, invariants, propriété de la mémoire,
+  garanties SMP et différences entre les trois sources firmware.
+
+---
+
+
+<a id="ch-userland"></a>
+
+## 4. Le userland
+
+Le userland est la couche au-dessus du noyau : elle n'accède au matériel qu'à
+travers la HAL, et n'a aucune connaissance de l'architecture sous-jacente.
+
+**Ce qui existe aujourd'hui.** Un squelette, et il faut le dire tel quel :
+
+| | Contenu | État |
+| --- | --- | --- |
+| `userland/include/version.hpp` | `OS_NAME`, `OS_VERSION` (0.1.0) | utilisable |
+| `userland/include/shell/register_command.hpp` | un `namespace userland::shell` **vide** | à écrire |
+| `userland/include/std/` | `cstdint`, `cstddef`, `cstdarg` | jamais atteints, voir plus bas |
+| `userland/src/shell/commands/` | 43 fichiers, 157 lignes en tout | commentaires seuls |
+
+Chaque fichier de commande contient son `#include` et deux lignes de
+commentaire décrivant l'intention. C'est un catalogue, pas une implémentation :
+
+```cpp
+#include "shell/register_command.hpp"
+
+// Ouvrir un gestionnaire de tâche dynamique
+// task.manager() => new task
+```
+
+Aucun `OsMain` n'est défini. Le noyau le déclare faible et vérifie son adresse
+avant de l'appeler ; l'éditeur de liens le résout donc à zéro, et le noyau passe
+directement à sa boucle de repos après avoir annoncé la bascule.
+
+**Les 43 commandes prévues**, par famille :
+
+| Famille | Commandes | Ce qu'il leur manque |
+| --- | --- | --- |
+| Shell | `help`, `clear`, `exit`, `reset`, `goto`, `history`, `test` | la boucle de lecture |
+| Système | `system.info`, `system.uptime`, `system.reboot`, `system.poweroff`, `memory.info`, `date`, `sleep` | rien — réalisables aujourd'hui |
+| Fichiers | `file.create`, `file.read`, `file.write`, `file.info`, `file.get_size`, `copy`, `move`, `remove`, `rename` | un système de fichiers |
+| Répertoires | `directory.create`, `directory.info`, `directory.list` | idem |
+| Disques | `disk.list`, `disk.info`, `disk.name` | une couche bloc |
+| Périphériques | `device.list`, `device.info`, `device.get_id`, `device.get_name` | un registre de périphériques |
+| Pilotes | `driver.list`, `driver.info` | un registre de pilotes |
+| Tâches | `task.list`, `task.info`, `task.kill`, `task.manager` | les fils d'exécution du SMP |
+| Utilisateurs | `user.list`, `user.info`, `user.get_id`, `user.get_name` | une notion d'identité, donc le Ring 3 |
+
+**Comment le userland est construit.** Il est compilé séparément du noyau, puis
+lié après lui :
+
+```make
+OS_CXXFLAGS := $(CXX_BASE_FLAGS) $(ARCH_CXXFLAGS) -Iuserland/include \
+               -Ikernel/include -Ikernel/include/std
+```
+
+Le noyau est d'abord **lié partiellement** (`kernel.part.o`), ce qui vérifie
+qu'il se suffit à lui-même : aucune référence non résolue ne doit subsister avant
+que le userland n'entre en jeu. L'image finale joint ce bloc aux objets du
+userland. La dépendance est donc à sens unique, et l'éditeur de liens l'impose.
+
+> **Les shims `userland/include/std/` ne sont jamais lus.** `-Iuserland/include`
+> précède les chemins du noyau, mais un `#include <cstdint>` y cherche
+> `userland/include/cstdint`, qui n'existe pas — le fichier se trouve dans le
+> sous-répertoire `std/`, lequel ne figure dans aucun `-I`. C'est donc
+> `kernel/include/std/cstdint` qui répond. Les trois fichiers sont du code mort :
+> soit ajouter `-Iuserland/include/std`, soit les supprimer. Les laisser en
+> l'état donne l'illusion que le userland a sa propre bibliothèque.
+
+**La frontière avec le noyau, aujourd'hui.** Elle est encore poreuse : le
+userland est compilé avec les en-têtes publics du noyau et s'exécute dans le même
+espace d'adressage, au même niveau de privilège. Ce n'est pas un défaut à ce
+stade — c'est ce qui permet d'écrire un shell avant d'avoir des appels système —
+mais c'est une dette à nommer : tant que le [Ring 3 / EL0](#todo-userland)
+n'existe pas, « userland » désigne une séparation de sources, pas une séparation
+de privilèges.
+
+
+<a id="build"></a>
+
+## 5. Compilation et exécution
 
 ```bash
 make                     # construit TOUTES les architectures présentes
@@ -2083,18 +3169,25 @@ make test ARCH=x86_64    # qu'elle atteint bien la couche OS
 
 make archs               # inventaire : média, compilateur, image produite
 make TESTS=0             # construit sans les tests noyau embarqués
+make CPUS=1              # nombre de cœurs émulés (4 par défaut)
 make clean / re / help
 ```
 
 L'architecture par défaut est celle de l'hôte quand elle est supportée : c'est la seule qui puisse bénéficier de l'accélération matérielle (`-enable-kvm`), et celle qu'on relance le plus souvent. Préciser `ARCH=` en ligne de commande exprime une intention : seule cette architecture est alors construite.
 
-### Ajouter une architecture
+
+<a id="ch-ajouter-une-architecture"></a>
+
+### 5.1. Ajouter une architecture
 
 Les architectures sont **découvertes automatiquement** : est une architecture
 tout répertoire de `kernel/src/arch/` pourvu d'un `arch.mk`. En déposer un
 nouveau suffit à l'ajouter partout — construction, exécution, tests, aide — sans toucher au Makefile. Ce fichier décrit la chaîne de compilation, le script d'édition de liens, le média d'amorçage et l'invocation de QEMU ; le reste du Makefile ne connaît que la structure du projet.
 
-### Chaîne de compilation
+
+<a id="ch-chaine-de-compilation"></a>
+
+### 5.2. Chaîne de compilation
 
 | Architecture | Compilateur | Assembleur | Éditeur de liens | Média d'amorçage |
 | --- | --- | --- | --- | --- |
@@ -2108,7 +3201,10 @@ nativement, et chaque `arch.mk` bascule automatiquement sur lui si le GCC crois�
 
 Le jeu d'instructions RISC-V retenu est `rv64imac_zicsr_zifencei`. `zicsr` doit être demandé explicitement : depuis la version 2.2 de la spécification, l'accès aux CSR ne fait plus partie du jeu de base, et sans lui la moindre instruction `csrr` est refusée à l'assemblage. Le flottant est volontairement exclu, le noyau ne sauvegardant pas l'état FPU lors d'un changement de contexte.
 
-### Pourquoi un média de démarrage différent par architecture
+
+<a id="ch-pourquoi-un-media-de-demarrage-different-par-arc"></a>
+
+### 5.3. Pourquoi un média de démarrage différent par architecture
 
 | Architecture | Média | Raison |
 | --- | --- | --- |
@@ -2118,20 +3214,85 @@ Le jeu d'instructions RISC-V retenu est `rv64imac_zicsr_zifencei`. `zicsr` doit 
 
 Une ISO n'est amorçable que si un couple firmware + chargeur sait la lire. Sur la machine `virt` de QEMU, en AArch64 comme en RISC-V, cela suppose une chaîne UEFI complète et les modules GRUB `arm64-efi` / `riscv64-efi` — que ces architectures n'ont de toute façon aucune raison d'exiger, QEMU sachant charger directement une image en mémoire. Chaque architecture utilise donc le média que sa plateforme attend réellement.
 
-### Pourquoi une image brute sur AArch64
+
+<a id="ch-pourquoi-une-image-brute-sur-aarch64"></a>
+
+### 5.4. Pourquoi une image brute sur AArch64
 
 Devant un fichier ELF, QEMU choisit un démarrage « bare metal » : il ne charge aucun Device Tree et laisse `x0` à zéro. C'est l'en-tête d'image Linux AArch64 placée en tête de `boot/boot.S` — l'équivalent ARM de l'en-tête Multiboot2 — qui lui fait charger l'image à l'adresse voulue et transmettre le DTB.
 
-### Ce que vérifie `make test`
+
+<a id="build-postlink"></a>
+
+### 5.5. Le garde-fou d'édition de liens
+
+Chaque `arch.mk` peut déclarer un `ARCH_POSTLINK` : une vérification exécutée
+sur l'image produite, après l'édition de liens. Le x86_64 s'en sert pour
+contrôler que le nombre magique Multiboot2 se trouve bien dans les **32 768
+premiers octets** de l'image, seule fenêtre que GRUB2 examine.
+
+Ce n'est pas une précaution théorique. Un simple tableau de test déclaré
+`alignas(256 Kio)` a suffi à repousser l'en-tête au-delà de cette limite : GRUB
+ne reconnaissait plus le noyau, et la machine restait parfaitement muette — pas
+de message d'erreur, pas de faute, rien. Le défaut a été retrouvé en comparant
+la carte d'édition de liens, puis reproduit délibérément pour vérifier que le
+garde-fou le rattrape.
+
+C'est le genre de panne qu'aucun test exécuté *dans* le noyau ne peut détecter,
+puisque le noyau ne démarre pas. Elle ne se rattrape qu'à la construction.
+
+
+<a id="build-smp"></a>
+
+### 5.6. Pourquoi les tests tournent sur quatre cœurs
+
+`make test` émule **quatre cœurs** alors que le noyau n'en emploie qu'un. Ce
+n'est pas de l'anticipation gratuite : c'est ce qui empêche une hypothèse
+d'unicité de s'installer sans qu'on la voie.
+
+La mesure a payé dès son introduction. Sous OpenSBI avec quatre harts, le
+firmware annonce « Boot HART ID : 3 » — et le stub RISC-V, qui filtrait sur
+`hartid == 0`, parquait le seul hart en vie. Le noyau ne démarrait pas du tout.
+Avec `-smp 1`, le hart d'amorçage est toujours le zéro : le défaut serait resté
+invisible jusqu'au jour du portage SMP, où il se serait mêlé à cent autres
+choses nouvelles.
+
+`make CPUS=1` retrouve l'ancien comportement.
+
+Depuis que le noyau sait énumérer les processeurs, la boucle est fermée : la
+cible vérifie que le nombre de cœurs *reconnus* est bien celui qui a été
+*émulé*. Émuler quatre cœurs sans contrôler ce que le noyau en voit laisserait
+passer une détection muette.
+
+
+<a id="build-test"></a>
+
+### 5.7. Ce que vérifie `make test`
 
 Le test démarre le noyau sans interface, journalise le port série et contrôle
-deux choses : que le marqueur de fin de `kmain()` apparaît, et qu'aucune étape d'initialisation n'a rapporté `[FAILED]`. Un seul démarrage couvre ainsi le chargeur, la console, les tables de descripteurs, le contrôleur d'interruptions, la MMU et la minuterie. En cas d'échec, la fin du journal est affichée et le code de retour est non nul, ce qui rend la cible utilisable en intégration continue.
+trois choses : que le marqueur de fin de `kmain()` apparaît, qu'aucune étape
+d'initialisation n'a rapporté `[FAILED]`, et que le noyau annonce exactement
+`CPUS` processeurs détectés. Un seul démarrage couvre ainsi le chargeur, la
+console, les tables de descripteurs, le contrôleur d'interruptions, la MMU, la
+minuterie et l'énumération des cœurs. En cas d'échec, la fin du journal est
+affichée et le code de retour est non nul, ce qui rend la cible utilisable en
+intégration continue.
 
 ```
 $ make test-all
-[TEST]   aarch64  demarrage sous QEMU (20s max)... OK
-[TEST]   riscv64  demarrage sous QEMU (30s max)... OK
-[TEST]   x86_64   demarrage sous QEMU (20s max)... OK
+[TEST]   aarch64  4 coeur(s), 20s max... OK
+[TEST]   riscv64  4 coeur(s), 30s max... OK
+[TEST]   x86_64   4 coeur(s), 20s max... OK
 
 == Les 3 architectures demarrent correctement ==
+```
+
+Le troisième contrôle a été éprouvé en désaccordant volontairement les deux
+nombres :
+
+```
+$ make CPUS=4 QEMU_SMP="-smp 2" ARCH=x86_64 test
+[TEST]   x86_64   4 coeur(s), 20s max... ECHEC
+  Le noyau n'a pas reconnu les 4 processeurs emules :
+  | [SMP] processeurs detectes : 2 (2 demarrable(s))
 ```

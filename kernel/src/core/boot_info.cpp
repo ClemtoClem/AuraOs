@@ -61,6 +61,24 @@ bool AddMemoryRegion(PhysAddr base, std::uint64_t length, MemoryType type) {
     return true;
 }
 
+bool AddProcessor(std::uint64_t hardware_id, bool usable) {
+    if (g_boot_info.processor_count >= MAX_PROCESSORS) {
+        return false;
+    }
+
+    // Le meme processeur peut etre decrit deux fois : l'ACPI declare parfois un
+    // coeur a la fois en Local APIC et en Local x2APIC. Le premier vu gagne.
+    for (std::size_t index = 0; index < g_boot_info.processor_count; ++index) {
+        if (g_boot_info.processors[index].hardware_id == hardware_id) {
+            return false;
+        }
+    }
+
+    g_boot_info.processors[g_boot_info.processor_count++] =
+        ProcessorInfo{hardware_id, usable};
+    return true;
+}
+
 } /* namespace detail */
 
 } /* namespace HAL */

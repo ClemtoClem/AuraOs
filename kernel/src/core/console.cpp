@@ -37,17 +37,36 @@ namespace {
         return &buffer[index];
     }
 
-    void EmitPadded(const char* text, std::size_t length, int width, bool zero_pad,
+    /// Drapeaux reconnus devant la largeur d'un spécificateur.
+    struct Flags {
+        bool left_align = false;  ///< '-' : remplissage a droite
+        bool zero_pad   = false;  ///< '0' : remplissage par des zeros
+    };
+
+    void EmitPadded(const char* text, std::size_t length, int width, Flags flags,
                     bool negative) {
         int padding = width - static_cast<int>(length) - (negative ? 1 : 0);
 
-        if (negative && zero_pad) {
+        // Aligner a gauche exclut le remplissage par des zeros : « 42000 » ne
+        // serait pas la meme valeur que « 42 ».
+        if (flags.left_align) {
+            if (negative) {
+                HAL::Console::PutChar('-');
+            }
+            HAL::Console::Write(text, length);
+            if (padding > 0) {
+                PutRepeated(' ', padding);
+            }
+            return;
+        }
+
+        if (negative && flags.zero_pad) {
             HAL::Console::PutChar('-');
         }
         if (padding > 0) {
-            PutRepeated(zero_pad ? '0' : ' ', padding);
+            PutRepeated(flags.zero_pad ? '0' : ' ', padding);
         }
-        if (negative && !zero_pad) {
+        if (negative && !flags.zero_pad) {
             HAL::Console::PutChar('-');
         }
 
@@ -82,10 +101,17 @@ void VPrintf(const char* format, va_list arguments) {
         }
 
         // --- Drapeaux et largeur ---
-        bool zero_pad = false;
-        if (*cursor == '0') {
-            zero_pad = true;
-            ++cursor;
+        // Les drapeaux peuvent se cumuler et se presenter dans n'importe quel
+        // ordre. Les reconnaitre est necessaire, pas facultatif : un drapeau non
+        // consomme serait pris pour un specificateur, et l'argument
+        // correspondant ne serait jamais lu — decalant tous les suivants.
+        Flags flags;
+        for (bool parsing = true; parsing;) {
+            switch (*cursor) {
+            case '-': flags.left_align = true; ++cursor; break;
+            case '0': flags.zero_pad   = true; ++cursor; break;
+            default:  parsing          = false;          break;
+            }
         }
 
         int width = 0;
@@ -124,7 +150,7 @@ void VPrintf(const char* format, va_list arguments) {
             if (text == nullptr) {
                 text = "(null)";
             }
-            EmitPadded(text, strlen(text), width, false, false);
+            EmitPadded(text, strlen(text), width, flags, false);
             break;
         }
 
@@ -151,7 +177,7 @@ void VPrintf(const char* format, va_list arguments) {
 
             const char* text = FormatUnsigned(magnitude, 10, false, digits_buffer,
                                               digits_length);
-            EmitPadded(text, digits_length, width, zero_pad, negative);
+            EmitPadded(text, digits_length, width, flags, negative);
             break;
         }
 
@@ -171,7 +197,7 @@ void VPrintf(const char* format, va_list arguments) {
 
             const char* text = FormatUnsigned(value, base, uppercase, digits_buffer,
                                               digits_length);
-            EmitPadded(text, digits_length, width, zero_pad, false);
+            EmitPadded(text, digits_length, width, flags, false);
             break;
         }
 
@@ -180,7 +206,7 @@ void VPrintf(const char* format, va_list arguments) {
             const char* text = FormatUnsigned(value, 16, false, digits_buffer,
                                               digits_length);
             HAL::Console::WriteString("0x");
-            EmitPadded(text, digits_length, 16, true, false);
+            EmitPadded(text, digits_length, 16, Flags{false, true}, false);
             break;
         }
 

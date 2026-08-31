@@ -58,4 +58,5 @@ ARCH_QEMU       := qemu-system-aarch64
 ARCH_QEMU_MACHINE := -machine virt -cpu cortex-a72 -m 128
 # La machine `virt` n'a pas de sortie graphique : la console est le port serie.
 ARCH_QEMU_DISPLAY := -display sdl
+ARCH_QEMU_I2C     :=
 ARCH_QEMU_TEST    := -no-reboot

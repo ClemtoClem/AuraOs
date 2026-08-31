@@ -18,9 +18,10 @@ namespace kernel::DeviceTree {
     /// Nombre magique en tete de tout blob DTB valide.
     constexpr std::uint32_t MAGIC = 0xD00DFEED;
 
-    /// Profondeur du noeud racine, puis de ses enfants directs.
-    constexpr int ROOT_DEPTH  = 1;
-    constexpr int CHILD_DEPTH = 2;
+    /// Profondeur du noeud racine, de ses enfants directs, puis de leurs enfants.
+    constexpr int ROOT_DEPTH       = 1;
+    constexpr int CHILD_DEPTH      = 2;
+    constexpr int GRANDCHILD_DEPTH = 3;
 
     /// Une propriete rencontree pendant le parcours.
     struct Property {
@@ -35,7 +36,20 @@ namespace kernel::DeviceTree {
         const char* name;
         /// 1 pour la racine, 2 pour ses enfants directs, etc.
         int depth;
-        /// Valeurs declarees par la racine, indispensables pour lire un `reg`.
+        /// Nom du noeud parent, ou "" a la racine. Deux noeuds homonymes places
+        /// ailleurs dans l'arbre se distinguent ainsi ("cpu@0" sous "/cpus").
+        const char* parent;
+        /**
+         * @brief Cellules declarees par le noeud *parent*, avec lesquelles se lit
+         *        le `reg` du noeud visite.
+         *
+         * C'est bien le parent qui fixe le format : `/` declare les cellules qui
+         * codent le `reg` de `/memory@...`, et `/cpus` celles qui codent le `reg`
+         * de `/cpus/cpu@...` — sur AArch64 et RISC-V, `/cpus` annonce
+         * `#address-cells = <1>` et `#size-cells = <0>` la ou la racine annonce 2
+         * et 2. Lire un numero de hart avec les cellules de la racine renverrait
+         * donc deux fois trop d'octets.
+         */
         std::uint32_t address_cells;
         std::uint32_t size_cells;
     };
@@ -66,5 +80,44 @@ namespace kernel::DeviceTree {
 
     /// Compare le nom d'une propriete a une chaine litterale.
     bool PropertyNameIs(const Property& property, const char* name);
+
+    /// Compare la valeur d'une propriete texte a une chaine litterale.
+    bool PropertyValueIs(const Property& property, const char* text);
+
+    // ------------------------------------------------------------------------
+    // Enumeration des processeurs
+    // ------------------------------------------------------------------------
+
+    /**
+     * @brief Etat a conserver d'un appel a l'autre pendant la collecte des CPU.
+     *
+     * Un noeud `/cpus/cpu@N` est decrit par plusieurs proprietes, visitees
+     * separement : `reg` porte l'identifiant materiel, `status` peut le declarer
+     * inutilisable, et rien ne garantit leur ordre. Le processeur n'est donc
+     * publie qu'au changement de noeud, une fois toutes ses proprietes vues.
+     */
+    struct CpuCollector {
+        const char*   node        = nullptr;  ///< Noeud en cours d'accumulation.
+        std::uint64_t hardware_id = 0;
+        bool          has_id      = false;
+        bool          disabled    = false;
+        std::size_t   count       = 0;        ///< Processeurs publies jusqu'ici.
+    };
+
+    /// Signature du recepteur appele une fois par processeur reconnu.
+    using CpuSink = void (*)(std::uint64_t hardware_id, bool usable);
+
+    /**
+     * @brief Visiteur partiel : reconnait les noeuds `/cpus/cpu@N` et alimente
+     *        `collector`. A appeler depuis le visiteur de l'architecture.
+     */
+    void CollectCpu(const Node& node, const Property& property,
+                    CpuCollector& collector, CpuSink sink);
+
+    /**
+     * @brief Publier le dernier processeur accumule. A appeler apres Parse :
+     *        le dernier noeud `cpu@N` n'est suivi d'aucun autre qui le chasse.
+     */
+    void FlushCpu(CpuCollector& collector, CpuSink sink);
 
 } /* namespace kernel::DeviceTree */

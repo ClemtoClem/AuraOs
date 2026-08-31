@@ -56,6 +56,18 @@ namespace x86_64::Multiboot2 {
         char string[1];
     };
 
+    /**
+     * @brief Tags 14 et 15 : copie du RSDP ACPI, à la suite de l'en-tête.
+     *
+     * Le chargeur recopie le pointeur racine plutôt que d'en donner l'adresse :
+     * la copie survit donc même si le firmware réutilise la mémoire d'origine.
+     * Les tables qu'elle désigne, elles, restent à leur adresse physique.
+     */
+    struct [[gnu::packed]] AcpiTag {
+        Tag          header;
+        std::uint8_t rsdp[1];
+    };
+
     /// Une entrée de la carte mémoire.
     struct [[gnu::packed]] MemoryMapEntry {
         std::uint64_t base_address;

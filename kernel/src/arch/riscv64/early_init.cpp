@@ -14,8 +14,14 @@ namespace {
     constexpr std::uint64_t DEFAULT_TIMEBASE_HZ = 10'000'000;
 
     struct Collected {
-        bool memory = false;
+        bool                             memory = false;
+        kernel::DeviceTree::CpuCollector cpus{};
     };
+
+    /// Recepteur des processeurs reconnus dans l'arbre par CollectCpu.
+    void AddProcessor(std::uint64_t hardware_id, bool usable) {
+        detail::AddProcessor(hardware_id, usable);
+    }
 
     /**
      * @brief Extrait de l'arbre la carte mémoire, la ligne de commande et la
@@ -23,6 +29,9 @@ namespace {
      */
     void CollectBootInfo(const Node& node, const Property& property, void* user) {
         auto& collected = *static_cast<Collected*>(user);
+
+        // Les harts sont declares un niveau plus bas, sous `/cpus`.
+        kernel::DeviceTree::CollectCpu(node, property, collected.cpus, &AddProcessor);
 
         if (node.depth != kernel::DeviceTree::CHILD_DEPTH) {
             return;
@@ -88,6 +97,16 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     Collected collected;
     const bool parsed = kernel::DeviceTree::Parse(static_cast<std::uintptr_t>(arg1),
                                                   CollectBootInfo, &collected);
+
+    // Le dernier noeud `cpu@N` de l'arbre n'est suivi d'aucun autre qui le
+    // chasserait : c'est ici qu'il est publie.
+    kernel::DeviceTree::FlushCpu(collected.cpus, &AddProcessor);
+
+    // Un arbre muet sur les processeurs ne nous laisse qu'une certitude : le
+    // coeur qui execute ce code existe.
+    if (GetBootInfo().processor_count == 0) {
+        detail::AddProcessor(CPU::CoreId(), true);
+    }
 
     if (!parsed || !collected.memory) {
         // Sans Device Tree exploitable, on retombe sur la configuration de la

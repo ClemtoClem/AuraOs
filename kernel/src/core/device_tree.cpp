@@ -75,6 +75,58 @@ bool PropertyNameIs(const Property& property, const char* name) {
     return strcmp(property.name, name) == 0;
 }
 
+bool PropertyValueIs(const Property& property, const char* text) {
+    // Une propriete texte du blob est terminee par un zero, compte dans sa
+    // longueur : la comparaison de chaines s'applique donc telle quelle.
+    return property.length > 0 &&
+           strcmp(reinterpret_cast<const char*>(property.value), text) == 0;
+}
+
+void FlushCpu(CpuCollector& collector, CpuSink sink) {
+    if (collector.has_id && sink != nullptr) {
+        sink(collector.hardware_id, !collector.disabled);
+        ++collector.count;
+    }
+
+    collector.node     = nullptr;
+    collector.has_id   = false;
+    collector.disabled = false;
+}
+
+void CollectCpu(const Node& node, const Property& property, CpuCollector& collector,
+                CpuSink sink) {
+    // Un noeud `cpu@N` n'est un processeur que sous `/cpus` : le meme nom
+    // ailleurs dans l'arbre designerait tout autre chose.
+    const bool is_cpu_node = node.depth == GRANDCHILD_DEPTH &&
+                             NodeNameMatches(node.name, "cpu") &&
+                             NodeNameMatches(node.parent, "cpus");
+
+    if (!is_cpu_node) {
+        // Le premier noeud etranger rencontre apres un `cpu@N` clot celui-ci.
+        if (collector.node != nullptr) {
+            FlushCpu(collector, sink);
+        }
+        return;
+    }
+
+    // Les noms de noeuds pointent dans le blob : deux noeuds distincts ont donc
+    // toujours deux adresses distinctes, ce qui suffit a detecter le changement.
+    if (collector.node != node.name) {
+        FlushCpu(collector, sink);
+        collector.node = node.name;
+    }
+
+    if (PropertyNameIs(property, "reg") && property.length >= 4) {
+        collector.hardware_id = ReadCells(property.value, node.address_cells);
+        collector.has_id      = true;
+    } else if (PropertyNameIs(property, "status")) {
+        // « disabled » designe un coeur present mais que le firmware interdit de
+        // demarrer ; « fail » un coeur declare defaillant.
+        collector.disabled = PropertyValueIs(property, "disabled") ||
+                             PropertyValueIs(property, "fail");
+    }
+}
+
 bool Parse(std::uintptr_t address, Visitor visitor, void* user) {
     if (address == 0 || visitor == nullptr) {
         return false;
@@ -95,9 +147,16 @@ bool Parse(std::uintptr_t address, Visitor visitor, void* user) {
     const char* names[MAX_DEPTH] = {};
     int         depth            = 0;
 
-    // Le nombre de mots codant adresses et tailles est declare par la racine ;
-    // 2 (soit 64 bits) est la valeur usuelle sur les architectures 64 bits.
-    Node node{"", 0, 2, 2};
+    // Cellules declarees par chaque noeud ouvert. L'indice 0 tient lieu de parent
+    // fictif de la racine : 2 mots (soit 64 bits) est la valeur usuelle sur les
+    // architectures 64 bits, et la seule hypothese raisonnable si le blob se
+    // taisait. Un noeud qui ne declare rien herite de son parent.
+    std::uint32_t address_cells[MAX_DEPTH + 1];
+    std::uint32_t size_cells[MAX_DEPTH + 1];
+    address_cells[0] = 2;
+    size_cells[0]    = 2;
+
+    Node node{"", 0, "", 2, 2};
 
     while (cursor + sizeof(std::uint32_t) <= end) {
         const std::uint32_t token = ReadBe32(cursor);
@@ -117,6 +176,10 @@ bool Parse(std::uintptr_t address, Visitor visitor, void* user) {
             ++depth;
             if (depth <= MAX_DEPTH) {
                 names[depth - 1] = name;
+                // Valeurs heritees par defaut : elles seront ecrasees si le
+                // noeud declare les siennes, ce qu'il fait avant tout enfant.
+                address_cells[depth] = address_cells[depth - 1];
+                size_cells[depth]    = size_cells[depth - 1];
             }
             continue;
         }
@@ -144,18 +207,24 @@ bool Parse(std::uintptr_t address, Visitor visitor, void* user) {
         property.value  = cursor + 8;
         cursor += 8 + AlignUp4(property.length);
 
-        node.name  = (depth > 0 && depth <= MAX_DEPTH) ? names[depth - 1] : "";
-        node.depth = depth;
+        node.name   = (depth > 0 && depth <= MAX_DEPTH) ? names[depth - 1] : "";
+        node.parent = (depth > 1 && depth <= MAX_DEPTH) ? names[depth - 2] : "";
+        node.depth  = depth;
 
-        // Les proprietes de la racine precedent toujours ses noeuds enfants :
-        // les compteurs de cellules sont donc a jour quand un `reg` les reclame.
-        if (depth == ROOT_DEPTH) {
+        // Les proprietes d'un noeud precedent toujours ses enfants : les
+        // compteurs sont donc a jour quand le `reg` d'un enfant les reclame.
+        if (depth >= 1 && depth <= MAX_DEPTH) {
             if (PropertyNameIs(property, "#address-cells")) {
-                node.address_cells = ReadBe32(property.value);
+                address_cells[depth] = ReadBe32(property.value);
             } else if (PropertyNameIs(property, "#size-cells")) {
-                node.size_cells = ReadBe32(property.value);
+                size_cells[depth] = ReadBe32(property.value);
             }
         }
+
+        // Le `reg` d'un noeud se lit avec les cellules de son parent.
+        const int parent = (depth >= 1 && depth <= MAX_DEPTH) ? depth - 1 : 0;
+        node.address_cells = address_cells[parent];
+        node.size_cells    = size_cells[parent];
 
         visitor(node, property, user);
     }

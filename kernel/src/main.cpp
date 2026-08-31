@@ -12,6 +12,7 @@
  *   AArch64 : arg0 = 0, arg1 = adresse du blob Device Tree.
  */
 
+#include "cpu/topology.hpp"
 #include "hal/hal.hpp"
 #include "kernel/console.hpp"
 #include "kernel/panic.hpp"
@@ -85,6 +86,34 @@ namespace {
                                 static_cast<unsigned long>(info.usable_memory / (1024 * 1024)));
     }
 
+    void PrintTopology() {
+        const kernel::CpuTopology& topology = kernel::Topology();
+
+        // Marqueur destine a l'outillage autant qu'au lecteur : la cible `make
+        // test` verifie que le nombre annonce ici correspond au nombre de coeurs
+        // demandes a QEMU. Une detection muette passerait sinon inapercue.
+        kernel::Console::Printf("[SMP] processeurs detectes : %lu (%lu demarrable(s))\n",
+                                static_cast<unsigned long>(topology.Count()),
+                                static_cast<unsigned long>(topology.UsableCount()));
+
+        for (std::size_t index = 0; index < topology.Count(); ++index) {
+            const kernel::CpuLocal* cpu =
+                kernel::Topology()
+                    .GetCpu(kernel::CpuId{static_cast<kernel::CpuId::ValueType>(index)})
+                    .UnwrapOr(nullptr);
+            if (cpu == nullptr) {
+                continue;
+            }
+
+            kernel::Console::Printf("      CPU %-2lu  materiel 0x%-8lx  %s%s\n",
+                                    static_cast<unsigned long>(cpu->Id().Value()),
+                                    static_cast<unsigned long>(cpu->HardwareId().Value()),
+                                    kernel::CpuStatusName(cpu->Status()),
+                                    cpu->IsBootCpu() ? "  (amorcage)" : "");
+        }
+        kernel::Console::PrintLine("");
+    }
+
     /// Callback de tick : sert pour l'instant de preuve de vie du timer.
     void OnTimerTick(std::uint64_t ticks) {
         constexpr std::uint64_t TICKS_PER_SECOND = TIMER_FREQUENCY_HZ;
@@ -128,6 +157,18 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     if (!interrupts_ok) {
         kernel::Panic("Impossible d'installer les gestionnaires d'interruption.");
     }
+
+    // --- 2 bis. Topologie des processeurs ---
+    // La liste vient du firmware (ACPI sur x86_64, Device Tree ailleurs) ; elle
+    // est traduite ici en identifiants logiques denses. Rien n'est encore
+    // demarre : seul le coeur d'amorcage est en ligne.
+    const bool topology_ok = kernel::Topology().Initialise(
+        HAL::GetBootInfo(), kernel::HardwareCpuId{HAL::CPU::CoreId()});
+    kernel::Console::Status(topology_ok, "Topologie des processeurs");
+    if (!topology_ok) {
+        kernel::Panic("Aucun processeur declare par le firmware.");
+    }
+    PrintTopology();
 
     // --- 3 bis. Tests ne dependant d'aucun sous-systeme ---
     // Types, arithmetique et manipulation de bits : rien de tout cela n'a besoin
@@ -204,6 +245,11 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     // --- 6 bis. Tests exigeant les interruptions actives ---
     kernel::test::Runner::RunPhase(kernel::test::Phase::Sync);
     kernel::test::Runner::RunPhase(kernel::test::Phase::Vmm);
+
+    // --- 6 ter. Tests multi-coeurs ---
+    // La phase descendra a mesure que le SMP s'etoffe : elle devra suivre le
+    // demarrage des coeurs secondaires, qui n'existe pas encore.
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Smp);
 
     kernel::Console::PrintLine("");
     PrintMemoryMap();

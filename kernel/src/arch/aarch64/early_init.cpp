@@ -8,12 +8,25 @@ namespace {
     using kernel::DeviceTree::Node;
     using kernel::DeviceTree::Property;
 
+    struct Collected {
+        bool                              memory = false;
+        kernel::DeviceTree::CpuCollector  cpus{};
+    };
+
+    /// Recepteur des processeurs reconnus dans l'arbre par CollectCpu.
+    void AddProcessor(std::uint64_t hardware_id, bool usable) {
+        detail::AddProcessor(hardware_id, usable);
+    }
+
     /**
-     * @brief Extrait de l'arbre les seules informations dont BootInfo a besoin :
-     *        la carte memoire et la ligne de commande.
+     * @brief Extrait de l'arbre les informations dont BootInfo a besoin : la
+     *        carte memoire, la liste des processeurs et la ligne de commande.
      */
     void CollectBootInfo(const Node& node, const Property& property, void* user) {
-        auto& found_memory = *static_cast<bool*>(user);
+        auto& collected = *static_cast<Collected*>(user);
+
+        // Les processeurs sont declares un niveau plus bas, sous `/cpus`.
+        kernel::DeviceTree::CollectCpu(node, property, collected.cpus, &AddProcessor);
 
         if (node.depth != kernel::DeviceTree::CHILD_DEPTH) {
             return;
@@ -36,7 +49,7 @@ namespace {
                     property.value + offset + node.address_cells * 4, node.size_cells);
 
                 if (detail::AddMemoryRegion(base, size, MemoryType::Usable)) {
-                    found_memory = true;
+                    collected.memory = true;
                 }
             }
             return;
@@ -65,11 +78,21 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     detail::MutableBootInfo().bootloader_name = "firmware (Device Tree)";
     detail::MutableBootInfo().platform_blob   = arg1;
 
-    bool found_memory = false;
+    Collected collected;
     const bool parsed = kernel::DeviceTree::Parse(static_cast<std::uintptr_t>(arg1),
-                                                  CollectBootInfo, &found_memory);
+                                                  CollectBootInfo, &collected);
 
-    if (!parsed || !found_memory) {
+    // Le dernier noeud `cpu@N` de l'arbre n'est suivi d'aucun autre qui le
+    // chasserait : c'est ici qu'il est publie.
+    kernel::DeviceTree::FlushCpu(collected.cpus, &AddProcessor);
+
+    // Un arbre muet sur les processeurs ne nous laisse qu'une certitude : le
+    // coeur qui execute ce code existe.
+    if (GetBootInfo().processor_count == 0) {
+        detail::AddProcessor(CPU::CoreId(), true);
+    }
+
+    if (!parsed || !collected.memory) {
         // Sans Device Tree exploitable, on retombe sur la configuration de la
         // machine `virt` de QEMU : 128 Mio de RAM a partir de 0x4000_0000.
         detail::AddMemoryRegion(0x4000'0000, 128ull * 1024 * 1024, MemoryType::Usable);

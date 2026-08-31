@@ -25,9 +25,23 @@ _start:
     csrw    sie, zero
     csrci   sstatus, 2                  // sstatus.SIE = 0
 
-    // --- Parquage des harts secondaires ---
-    // QEMU démarre tous les harts sur la même adresse ; seul le hart 0 poursuit.
-    bnez    a0, .Lpark_secondary
+    // --- Designation du hart d'amorcage ---
+    //
+    // Ne PAS se fier au numero de hart. Sous OpenSBI, c'est le firmware qui
+    // choisit lequel demarrer, et ce n'est pas toujours le zero : avec quatre
+    // harts, il annonce couramment « Boot HART ID : 1 ». Filtrer sur a0 == 0
+    // parquait alors le seul hart en vie, et la machine restait muette.
+    //
+    // Le premier arrive revendique le role, quel que soit son numero. Le test
+    // couvre les deux modeles de demarrage : celui d'OpenSBI, qui ne lance que
+    // le hart d'amorcage, et celui d'un firmware qui les relacherait tous ici.
+    //
+    // Le drapeau vit en .data et non en .bss : il est consulte avant l'effacement
+    // de .bss, et n'aurait donc aucune valeur garantie s'il y residait.
+    la      t0, riscv64_boot_claimed
+    li      t1, 1
+    amoswap.w t2, t1, (t0)
+    bnez    t2, .Lpark_secondary
 
     // a0 (hartid) et a1 (DTB) sont mis à l'abri dans des registres sauvegardés
     // par l'appelé, qu'aucune des étapes suivantes n'écrase.
@@ -91,6 +105,16 @@ _start:
     j       .Lpark_secondary
 
     .size _start, . - _start
+
+// ----------------------------------------------------------------------------
+// Revendication du role de hart d'amorcage
+// ----------------------------------------------------------------------------
+// En .data : sa valeur doit etre nulle des le chargement de l'image, avant que
+// le moindre hart n'ait efface .bss.
+    .section .data, "aw", @progbits
+    .align 2
+riscv64_boot_claimed:
+    .word 0
 
 // ----------------------------------------------------------------------------
 // Pile de démarrage et identifiant du hart d'amorçage

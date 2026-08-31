@@ -64,6 +64,7 @@ ARCH_QEMU       := qemu-system-riscv64
 # qui saute ensuite sur notre image.
 ARCH_QEMU_MACHINE := -machine virt -cpu rv64 -m 128 -bios default
 ARCH_QEMU_DISPLAY := -display sdl
+ARCH_QEMU_I2C     :=
 # OpenSBI affiche sa propre banniere avant de nous passer la main : le demarrage
 # automatise a besoin de plus de temps que sur les autres architectures.
 ARCH_QEMU_TEST    := -no-reboot

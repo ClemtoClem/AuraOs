@@ -120,8 +120,14 @@ void Relax(void) {
 }
 
 std::uint64_t CoreId(void) {
-    // Aff0 : numéro du cœur au sein de son cluster.
-    return AARCH64_READ_SYSREG("mpidr_el1") & 0xFF;
+    // MPIDR_EL1 melange aux quatre champs d'affinite des bits de statut (U, MT,
+    // et le bit 31 toujours a un). Seule l'affinite identifie le coeur, et c'est
+    // elle — et non le registre brut — que le Device Tree publie dans le `reg`
+    // d'un noeud `cpu@N`. Aff0..Aff2 occupent les bits 0..23, Aff3 les bits
+    // 32..39 : on les recolle en une valeur de 32 bits.
+    const std::uint64_t mpidr = AARCH64_READ_SYSREG("mpidr_el1");
+
+    return (mpidr & 0x00FF'FFFFull) | (((mpidr >> 32) & 0xFFull) << 24);
 }
 
 const char* VendorName(void) {

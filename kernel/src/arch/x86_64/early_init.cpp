@@ -1,3 +1,4 @@
+#include "acpi.hpp"
 #include "arch/x86_64/multiboot2.hpp"
 #include "hal/hal.hpp"
 
@@ -49,6 +50,27 @@ namespace {
         };
     }
 
+    /**
+     * @brief Enumerer les processeurs a partir du RSDP recopie par le chargeur.
+     *
+     * Le tag 15 (ACPI 2.0 et au-dela) prime sur le tag 14 quand les deux sont
+     * presents : lui seul peut designer des tables au-dela de quatre Gio.
+     */
+    void ParseAcpi(const Tag* old_rsdp, const Tag* new_rsdp) {
+        const Tag* candidates[] = {new_rsdp, old_rsdp};
+
+        for (const Tag* tag : candidates) {
+            if (tag == nullptr) {
+                continue;
+            }
+
+            const auto* acpi = reinterpret_cast<const AcpiTag*>(tag);
+            if (x86_64::Acpi::Parse(reinterpret_cast<std::uintptr_t>(acpi->rsdp))) {
+                return;
+            }
+        }
+    }
+
     void ParseMultibootInfo(PhysAddr address) {
         BootInfo& info = detail::MutableBootInfo();
         info.platform_blob = address;
@@ -56,6 +78,11 @@ namespace {
         const auto* header = reinterpret_cast<const InfoHeader*>(address);
         const auto* cursor = reinterpret_cast<const std::uint8_t*>(address) + sizeof(InfoHeader);
         const auto* end    = reinterpret_cast<const std::uint8_t*>(address) + header->total_size;
+
+        // Les deux tags ACPI sont retenus au passage puis traites ensemble : leur
+        // ordre d'apparition dans la structure n'est pas normalise.
+        const Tag* old_rsdp = nullptr;
+        const Tag* new_rsdp = nullptr;
 
         while (cursor + sizeof(Tag) <= end) {
             const auto* tag = reinterpret_cast<const Tag*>(cursor);
@@ -81,6 +108,14 @@ namespace {
                 ParseFramebuffer(reinterpret_cast<const FramebufferTag*>(tag));
                 break;
 
+            case TAG_ACPI_OLD_RSDP:
+                old_rsdp = tag;
+                break;
+
+            case TAG_ACPI_NEW_RSDP:
+                new_rsdp = tag;
+                break;
+
             default:
                 break;
             }
@@ -88,6 +123,8 @@ namespace {
             // Chaque tag est aligné sur 8 octets, indépendamment de sa taille réelle.
             cursor += AlignUp(tag->size, 8);
         }
+
+        ParseAcpi(old_rsdp, new_rsdp);
     }
 
 } /* namespace */
@@ -108,6 +145,12 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
 
     ParseMultibootInfo(arg1);
     detail::MutableBootInfo().boot_protocol_valid = true;
+
+    // Sans table ACPI exploitable, le noyau ne saura rien des autres coeurs :
+    // il ne connait avec certitude que celui qui execute ce code.
+    if (GetBootInfo().processor_count == 0) {
+        detail::AddProcessor(CPU::CoreId(), true);
+    }
 
     // L'image du noyau est marquée réservée pour que le futur gestionnaire de
     // mémoire physique ne la distribue jamais.
