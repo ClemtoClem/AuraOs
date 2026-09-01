@@ -4,7 +4,7 @@
  * @brief Sous-ensemble freestanding de <new>.
  *
  * Seul le « placement new » y figure : il n'alloue rien et se contente de
- * construire un objet a une adresse imposee, ce dont un noyau a constamment
+ * construire un objet à une adresse imposee, ce dont un noyau a constamment
  * besoin (structures materielles, objets batis dans une trame fraichement
  * allouee). Les operateurs new/delete qui allouent réellement sont declares par
  * kernel/memory.hpp et definis par kernel/src/core/memory.cpp.

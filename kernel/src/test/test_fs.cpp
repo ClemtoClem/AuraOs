@@ -112,7 +112,7 @@ REGISTER_TEST(vfs, racine_montee, kernel::test::Phase::Late, 60) {
     KTEST_ASSERT_TRUE(racine.IsOk());
     KTEST_EXPECT_EQ(racine.Value().kind, NodeKind::Directory);
 
-    // Un chemin inexistant doit etre refuse, non fabrique a la volee.
+    // Un chemin inexistant doit etre refuse, non fabrique à la volee.
     KTEST_EXPECT_TRUE(Vfs().Stat("/inexistant").IsError());
     KTEST_EXPECT_EQ(Vfs().Stat("/inexistant").Error(), FsError::NotFound);
 }
@@ -294,7 +294,7 @@ REGISTER_TEST(symlink, resolution_transparente, kernel::test::Phase::Late, 67) {
     par_lien.Value().Close();
 
     // Stat suit le lien ; lstat rend le lien lui-meme. La distinction n'est pas
-    // cosmetique : c'est elle qui dit a un outil qu'il regarde un alias.
+    // cosmetique : c'est elle qui dit à un outil qu'il regarde un alias.
     const auto suivi = Vfs().Stat("/joli_nom");
     KTEST_ASSERT_TRUE(suivi.IsOk());
     KTEST_EXPECT_EQ(suivi.Value().kind, NodeKind::File);
@@ -334,7 +334,7 @@ REGISTER_TEST(symlink, traversee_de_repertoire, kernel::test::Phase::Late, 69) {
     KTEST_ASSERT_TRUE(fichier.Value().Write("ok", 2).IsOk());
     fichier.Value().Close();
 
-    // Un lien au milieu d'un chemin doit etre traverse, pas seulement a la fin.
+    // Un lien au milieu d'un chemin doit etre traverse, pas seulement à la fin.
     KTEST_ASSERT_TRUE(Vfs().MakeSymlink("/raccourci", "/reel").IsOk());
     const auto a_travers = Vfs().Stat("/raccourci/donnee");
     KTEST_ASSERT_TRUE(a_travers.IsOk());
@@ -367,8 +367,8 @@ REGISTER_TEST(symlink, la_boucle_est_bornee, kernel::test::Phase::Late, 70) {
     KTEST_ASSERT_TRUE(Vfs().MakeSymlink("/moi_meme", "/moi_meme").IsOk());
     KTEST_EXPECT_TRUE(Vfs().Stat("/moi_meme").IsError());
 
-    // Un lien vers rien du tout n'est pas une erreur a la creation : la cible
-    // n'a pas a exister. C'est a la traversee qu'il echoue.
+    // Un lien vers rien du tout n'est pas une erreur à la creation : la cible
+    // n'a pas a exister. C'est à la traversee qu'il echoue.
     KTEST_ASSERT_TRUE(Vfs().MakeSymlink("/casse", "/nulle_part").IsOk());
     const auto casse = Vfs().Stat("/casse");
     KTEST_ASSERT_TRUE(casse.IsError());

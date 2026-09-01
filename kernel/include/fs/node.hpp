@@ -11,15 +11,15 @@
  *
  * ## C'est ici que `virtual` se justifie
  *
- * Partout ailleurs dans ce noyau, le choix d'implementation est connu a la
+ * Partout ailleurs dans ce noyau, le choix d'implementation est connu à la
  * compilation et un Concept le resout sans indirection. Ici il ne l'est pas :
  * l'ensemble des systèmes de fichiers montes se constitue a l'execution, et
- * rien ne dit a la compilation ce qui sera monte sur /tmp. Une table virtuelle
- * est la réponse exacte a ce problème.
+ * rien ne dit à la compilation ce qui sera monte sur /tmp. Une table virtuelle
+ * est la réponse exacte à ce problème.
  *
  * Le noyau compile avec -fno-rtti : `virtual` fonctionne, `dynamic_cast` non.
  * Un pilote ne peut donc pas etre interroge sur son type — ce qui tombe bien,
- * puisque personne ne doit avoir a le faire.
+ * puisque personne ne doit avoir à le faire.
  */
 
 #include <cstddef>

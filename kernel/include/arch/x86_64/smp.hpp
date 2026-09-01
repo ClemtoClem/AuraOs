@@ -36,6 +36,11 @@ namespace x86_64 {
 
         [[nodiscard]] static kernel::memory::PhysicalAddress Trampoline();
 
+        // --- Interruptions inter-processeurs ---
+
+        [[nodiscard]] static bool InitialiseIpi();
+        static void               SendIpi(kernel::HardwareCpuId target);
+
         /// Page basse ou le trampoline est recopie. Doit tenir sous 1 Mio.
         static constexpr std::uint64_t TRAMPOLINE_ADDRESS = 0x8000;
     };

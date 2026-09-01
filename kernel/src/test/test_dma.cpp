@@ -122,7 +122,7 @@ REGISTER_TEST(dma, contraintes, kernel::test::Phase::Dma, 11) {
         KTEST_ASSERT_TRUE(buffer.IsOk());
         KTEST_EXPECT_LE(buffer.Value().Physical(), contraintes.max_address);
 
-        // Un sens unique doit rester correct : PrepareForDevice n'a rien a faire
+        // Un sens unique doit rester correct : PrepareForDevice n'a rien à faire
         // pour un transfert entrant, CompleteFromDevice rien pour un sortant.
         buffer.Value().PrepareForDevice();
         buffer.Value().CompleteFromDevice();
@@ -173,7 +173,7 @@ REGISTER_TEST(dma, transfert_de_propriete, kernel::test::Phase::Dma, 12) {
 }
 
 REGISTER_TEST(mmio, projection, kernel::test::Phase::Dma, 20) {
-    // Une trame prise a la main joue le role d'un peripherique : elle ne doit
+    // Une trame prise à la main joue le role d'un peripherique : elle ne doit
     // pas etre liberee par le demappage.
     auto& frames = kernel::memory::PhysicalMemory();
     const auto faux_peripherique = frames.AllocatePage();

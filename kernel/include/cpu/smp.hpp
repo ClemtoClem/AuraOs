@@ -6,12 +6,12 @@
  * ## Le principe
  *
  * Le noyau generique decrit ce qu'il veut : « demarre ce cœur, avec cette pile,
- * a ce point d'entree ». Le backend d'architecture sait comment le demander au
+ * à ce point d'entree ». Le backend d'architecture sait comment le demander au
  * materiel — sequence INIT-SIPI-SIPI sur x86_64, appel PSCI sur AArch64,
  * extension HSM du firmware SBI sur RISC-V. Aucun de ces trois noms n'apparait
  * hors de `arch/`.
  *
- * ## Les cœurs demarrent un a un
+ * ## Les cœurs demarrent un à un
  *
  * Le cœur d'amorçage reveille un secondaire, attend qu'il se declare en ligne,
  * puis passe au suivant. C'est plus lent qu'un réveil en masse, et c'est le bon
@@ -67,6 +67,12 @@ namespace kernel {
          * état ou SecondaryEntry peut s'executer.
          */
         { T::Trampoline() } -> std::same_as<memory::PhysicalAddress>;
+
+        /// Met en service la reception des IPI sur le coeur courant.
+        { T::InitialiseIpi() } -> std::same_as<bool>;
+
+        /// Fait interrompre un coeur. Le motif voyage par la memoire partagee.
+        { T::SendIpi(hardware) } -> std::same_as<void>;
     };
 
     /**
@@ -92,14 +98,14 @@ namespace kernel {
      */
     std::size_t StartSecondaryCpus();
 
-    /// Travail qu'un cœur secondaire peut executer a la demande.
+    /// Travail qu'un cœur secondaire peut executer à la demande.
     using SecondaryWork = void (*)();
 
     /**
      * @brief Boucle d'attente des cœurs secondaires.
      *
      * Provisoire, et assumée comme telle : elle tient la place de l'ordonnanceur
-     * jusqu'a ce qu'il existe. Elle suffit a prouver que les cœurs exécutent
+     * jusqu'à ce qu'il existe. Elle suffit a prouver que les cœurs exécutent
      * réellement du code — ce qu'aucun compteur d'état ne démontre.
      */
     [[noreturn]] void SecondaryLoop();

@@ -2,7 +2,9 @@
 
 #include "acpi.hpp"
 #include "arch/current_paging.hpp"
+#include "cpu/ipi.hpp"
 #include "hal/cpu.hpp"
+#include "hal/interrupt.hpp"
 #include "hal/io.hpp"
 #include <new>
 
@@ -34,6 +36,18 @@ namespace {
     /// Bit 8 de SPURIOUS : met l'APIC en service.
     constexpr std::uint32_t APIC_ENABLE = 1u << 8;
 
+    /// Registre de fin d'interruption du Local APIC.
+    constexpr std::uint64_t APIC_EOI = 0x0B0;
+
+    /**
+     * @brief Vecteur reserve aux IPI du noyau.
+     *
+     * Choisi haut, au-dessus des lignes du PIC remappees en 32..47 : les
+     * priorites de l'APIC suivent le numero de vecteur, et un IPI doit passer
+     * devant les interruptions de peripheriques.
+     */
+    constexpr std::uint32_t IPI_VECTOR = 0xF0;
+
     // --- Champs de l'ICR ---
     constexpr std::uint32_t ICR_INIT           = 0x0500;
     constexpr std::uint32_t ICR_STARTUP        = 0x0600;
@@ -53,7 +67,7 @@ namespace {
      *
      * Batie par placement new dans un tampon brut, et **jamais detruite**. Un
      * objet global a destructeur exigerait `__cxa_atexit`, que le noyau ne
-     * fournit pas — et il n'y a de toute facon rien a detruire : relacher cette
+     * fournit pas — et il n'y à de toute facon rien a detruire : relacher cette
      * projection demapperait des registres dont le noyau se sert en permanence.
      */
     alignas(kernel::memory::MmioRegion)
@@ -77,12 +91,21 @@ namespace {
         }
     }
 
-    void SendIpi(std::uint32_t apic_id, std::uint32_t command) {
+    /// Ecrit une commande brute dans l'ICR, a destination d'un APIC.
+    void SendCommand(std::uint32_t apic_id, std::uint32_t command) {
         // Le destinataire s'ecrit en premier : ecrire la partie basse declenche
         // l'envoi, et l'ordre inverse expedierait la commande a l'ancien.
         ApicWrite(APIC_ICR_HIGH, apic_id << 24);
         ApicWrite(APIC_ICR_LOW, command);
         WaitDelivery();
+    }
+
+    void OnIpi(const HAL::Interrupt::Frame&) {
+        kernel::ServiceIpi();
+
+        // L'acquittement vient **apres** le traitement : ecrire EOI d'abord
+        // autoriserait un second IPI a s'imbriquer dans le premier.
+        HAL::IO::MmioWrite32(g_apic + APIC_EOI, 0);
     }
 
     /// Attente grossiere, faute d'une source de temps utilisable ici.
@@ -177,7 +200,7 @@ bool Smp::Start(kernel::HardwareCpuId hardware, kernel::memory::PhysicalAddress 
     const auto vector  = static_cast<std::uint32_t>(entry.Value() >> 12);
 
     // --- INIT ---
-    SendIpi(apic_id, ICR_INIT | ICR_LEVEL_ASSERT);
+    SendCommand(apic_id, ICR_INIT | ICR_LEVEL_ASSERT);
     ShortDelay(10);
 
     // --- SIPI, deux fois ---
@@ -186,11 +209,24 @@ bool Smp::Start(kernel::HardwareCpuId hardware, kernel::memory::PhysicalAddress 
     // prescrit, certains processeurs ignorant le premier. Un cœur deja parti au
     // premier SIPI ignore simplement le second.
     for (int attempt = 0; attempt < 2; ++attempt) {
-        SendIpi(apic_id, ICR_STARTUP | vector);
+        SendCommand(apic_id, ICR_STARTUP | vector);
         ShortDelay(2);
     }
 
     return true;
+}
+
+bool Smp::InitialiseIpi() {
+    if (g_apic == 0) {
+        return false;
+    }
+    return HAL::Interrupt::Register(IPI_VECTOR, &OnIpi);
+}
+
+void Smp::SendIpi(kernel::HardwareCpuId target) {
+    // Mode de livraison « fixe » : le vecteur est celui que le destinataire a
+    // enregistre, et l'APIC le presente comme une interruption ordinaire.
+    SendCommand(static_cast<std::uint32_t>(target.Value()), IPI_VECTOR);
 }
 
 kernel::HardwareCpuId Smp::CurrentHardwareId() {

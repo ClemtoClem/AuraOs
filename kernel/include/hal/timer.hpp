@@ -15,7 +15,7 @@ namespace HAL::Timer {
     using TickHandler = void (*)(std::uint64_t ticks);
 
     /**
-     * @brief Programmer le timer a la frequence demandee.
+     * @brief Programmer le timer à la frequence demandee.
      * @param frequency_hz Frequence des ticks en Hertz (1 a 1000 typiquement).
      * @returns `false` si la frequence est hors des capacites du materiel.
      */

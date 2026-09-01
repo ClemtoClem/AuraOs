@@ -16,7 +16,7 @@
  *
  * Le gestionnaire de fautes interroge la table à chaque faute : la recherche
  * doit rester rapide. Le conteneur est donc un parametre de l'espace
- * d'adressage, ce qui permettra de passer d'un tableau trie a un arbre
+ * d'adressage, ce qui permettra de passer d'un tableau trie à un arbre
  * d'intervalles sans toucher a AddressSpace.
  *
  * Le tableau trie fourni ici cherche en O(log n) et insere en O(n). Tant qu'un
@@ -45,14 +45,14 @@ namespace kernel::memory {
      * l'eviction sans toucher au gestionnaire de fautes.
      */
     enum class BackingKind : std::uint8_t {
-        /// Pages remises a zero, fabriquees a la demande.
+        /// Pages remises a zero, fabriquees à la demande.
         Anonymous,
         /// Plage physique imposee : MMIO, framebuffer, tampon DMA.
         Physical,
         /// Trames partagees avec une autre zone, en lecture et en ecriture.
         /// Une ecriture est vue par tous les partageants : c'est l'objet meme.
         Shared,
-        /// Trames partagees en lecture seule, dupliquees a la premiere ecriture.
+        /// Trames partagees en lecture seule, dupliquees à la premiere ecriture.
         CopyOnWrite,
         /// Contenu d'un fichier. L'abstraction existe, le système de fichiers
         /// n'existe pas : toute tentative rapporte NotSupported.
@@ -93,7 +93,7 @@ namespace kernel::memory {
         /**
          * @brief Zone projetee sur un support exterieur.
          *
-         * @param provider Source des trames. Doit survivre a la zone.
+         * @param provider Source des trames. Doit survivre à la zone.
          * @param offset   Decalage du premier octet de la zone dans le support.
          */
         [[nodiscard]] static MemoryBacking File(PageProvider& provider,
@@ -127,7 +127,7 @@ namespace kernel::memory {
         /// Aucune page ne doit y etre mappee : toute reference doit fauter.
         /// Sert a intercaler des pages de garde autour des piles.
         Guard = 1u << 1,
-        /// Les pages sont mappees des la creation, et non a la premiere faute.
+        /// Les pages sont mappees des la creation, et non à la premiere faute.
         ///
         /// Son absence signifie donc *allocation paresseuse* : la zone est
         /// declaree, aucune trame n'est prise, et chaque page n'existe qu'a
@@ -257,7 +257,7 @@ namespace kernel::memory {
             return {};
         }
 
-        /// Retire la zone commencant exactement a cette adresse.
+        /// Retire la zone commencant exactement à cette adresse.
         MemoryStatus Remove(VirtualAddress start) {
             const std::size_t position = LowerBound(start);
             if (position >= m_count || m_areas[position].range.Start() != start) {
@@ -271,7 +271,7 @@ namespace kernel::memory {
             return {};
         }
 
-        /// Zone contenant l'adresse, s'il y en a une.
+        /// Zone contenant l'adresse, s'il y en à une.
         [[nodiscard]] lib::Option<lib::RefMut<VirtualMemoryArea>> Find(
             VirtualAddress address) {
             const std::size_t position = LowerBound(address);

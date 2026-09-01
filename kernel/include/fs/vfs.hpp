@@ -12,7 +12,7 @@
  *
  * ## Les descripteurs n'existent pas encore
  *
- * Une table de descripteurs appartient a une tache, et le noyau n'en a pas.
+ * Une table de descripteurs appartient à une tache, et le noyau n'en a pas.
  * `Open` rend donc directement un objet `File`, que l'appelant garde. C'est une
  * limitation assumée, pas un oubli : la table viendra avec ce qu'elle indexe.
  */
@@ -58,10 +58,10 @@ namespace kernel::fs {
         void Seek(std::uint64_t offset) { m_offset = offset; }
         void Close() { m_node.Reset(); }
 
-        /// Lit a la position courante, qu'elle avance d'autant.
+        /// Lit à la position courante, qu'elle avance d'autant.
         [[nodiscard]] FsResult<std::uint64_t> Read(void* destination, std::uint64_t length);
 
-        /// Ecrit a la position courante, qu'elle avance d'autant.
+        /// Ecrit à la position courante, qu'elle avance d'autant.
         [[nodiscard]] FsResult<std::uint64_t> Write(const void* source, std::uint64_t length);
 
     private:
@@ -88,7 +88,7 @@ namespace kernel::fs {
         // --- Montage ---
 
         /**
-         * @brief Monte un système de fichiers a un chemin.
+         * @brief Monte un système de fichiers à un chemin.
          *
          * @param path         Chemin absolu du point de montage. « / » pour la racine.
          * @param file_system  Pilote, qui doit survivre au montage.

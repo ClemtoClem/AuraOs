@@ -2,7 +2,7 @@
  * @file test_result.cpp
  * @brief Tests de Result<T, E> et de sa specialisation Result<void, E>.
  *
- * Comme Option, Result gère a la main la duree de vie d'un membre d'union — mais
+ * Comme Option, Result gère à la main la duree de vie d'un membre d'union — mais
  * avec *deux* types possibles, ce qui double les occasions de detruire le
  * mauvais. Les tests de cycle de vie sont donc la partie la plus importante.
  */

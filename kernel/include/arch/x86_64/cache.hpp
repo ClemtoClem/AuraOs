@@ -8,7 +8,7 @@
  * Le protocole de coherence du bus fait espionner les transferts DMA par les
  * caches : un peripherique qui ecrit en memoire invalide de lui-meme les lignes
  * correspondantes, et une lecture DMA voit les ecritures encore en cache. Le
- * pilote n'a donc *rien* a faire, et c'est une difference de fond avec ARM.
+ * pilote n'a donc *rien* à faire, et c'est une difference de fond avec ARM.
  *
  * Les operations d'entretien se reduisent ici a des barrieres. Elles ne sont pas
  * pour autant inutiles : elles empechent le compilateur et le processeur de

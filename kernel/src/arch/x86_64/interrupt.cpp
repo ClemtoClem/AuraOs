@@ -51,7 +51,7 @@ namespace {
             .instruction   = registers->rip,
             .stack_pointer = registers->rsp,
             .flags         = registers->rflags,
-            // CR2 n'a de sens que pour une faute de page, et doit être lu avant
+            // CR2 n'à de sens que pour une faute de page, et doit être lu avant
             // qu'une seconde faute ne l'écrase.
             .fault_address = (registers->vector == 14) ? x86_64::ReadCr2() : 0,
             .registers     = registers,

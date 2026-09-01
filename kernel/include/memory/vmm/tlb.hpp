@@ -27,9 +27,11 @@ namespace kernel::memory {
     /**
      * @brief Invalidations, parametrees par le backend d'architecture.
      *
-     * Garanties SMP : pour l'instant, aucune au-dela du cœur courant. Le noyau
-     * ne demarre pas encore les cœurs secondaires ; Shootdown se reduit donc a
-     * l'invalidation locale, et le point d'extension est en place.
+     * Garanties SMP : `Shootdown` invalide sur le cœur courant, puis demande la
+     * meme chose aux autres et **attend leur accuse**. Sans cette attente, elle
+     * ne garantirait rien : recycler une trame pendant qu'un autre cœur la
+     * traduit encore lui donne le droit d'ecrire dans ce qui sera bientot autre
+     * chose.
      */
     template <typename Paging>
     class TlbManager {
@@ -43,7 +45,7 @@ namespace kernel::memory {
          * @brief Invalide une plage sur le cœur courant.
          *
          * Au-dela d'un certain nombre de pages, une purge globale coute moins
-         * cher que les invalidations une a une — le seuil habituel se situe
+         * cher que les invalidations une à une — le seuil habituel se situe
          * autour de la trentaine, et la reconstruction du tampon est alors moins
          * couteuse que la rafale d'instructions.
          */
@@ -68,7 +70,7 @@ namespace kernel::memory {
         static void InvalidateAll() { Paging::InvalidateAll(); }
 
         /**
-         * @brief Invalide tout ce qui appartient a un espace d'adressage.
+         * @brief Invalide tout ce qui appartient à un espace d'adressage.
          *
          * Les architectures qui etiquettent leurs entrees par ASID — AArch64 et
          * RISC-V — sauraient ne purger que celles-ci. Faute d'ASID attribues, la
@@ -82,12 +84,27 @@ namespace kernel::memory {
         /**
          * @brief Propage l'invalidation a tous les cœurs concernes.
          *
-         * Sur une machine a un seul cœur actif, c'est exactement l'invalidation
+         * Sur une machine à un seul cœur actif, c'est exactement l'invalidation
          * locale. Le jour ou les cœurs secondaires demarreront, c'est ici que
          * partira l'interruption inter-processeur — et nulle part ailleurs, ce
          * qui est tout l'interet de nommer l'operation des maintenant.
          */
-        static void Shootdown(VirtualRange range) { InvalidateRange(range); }
+        static void Shootdown(VirtualRange range) {
+            InvalidateRange(range);
+            if (s_remote != nullptr) {
+                s_remote(range);
+            }
+        }
+
+        /// Propagation aux autres cœurs, installee au demarrage du multi-cœur.
+        using RemoteShootdown = void (*)(VirtualRange);
+
+        static void SetRemoteShootdown(RemoteShootdown remote) { s_remote = remote; }
+
+    private:
+        /// Nulle tant qu'un seul cœur est en ligne : l'operation se reduit alors
+        /// exactement à ce qu'elle etait avant l'existence du multi-cœur.
+        static inline RemoteShootdown s_remote = nullptr;
     };
 
 } /* namespace kernel::memory */

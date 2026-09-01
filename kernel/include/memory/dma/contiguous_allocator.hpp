@@ -19,7 +19,7 @@
  * ## Sa limite
  *
  * L'allocateur binaire plafonne a l'ordre 10, soit quatre megaoctets. Au-dela,
- * la demande echoue — et c'est preferable a une recherche qui parcourrait toute
+ * la demande echoue — et c'est preferable à une recherche qui parcourrait toute
  * la memoire pour echouer plus lentement. Servir davantage suppose une reserve
  * dediee, mise de cote au demarrage avant toute fragmentation ; elle n'a pas
  * lieu d'etre tant qu'aucun peripherique ne la reclame.
@@ -66,7 +66,7 @@ namespace kernel::memory {
          * @brief Alloue `pages` trames consecutives.
          *
          * @param constraints Zone, alignement et adresse maximale. L'allocateur
-         *                    binaire garantit deja un alignement egal a la taille
+         *                    binaire garantit deja un alignement egal à la taille
          *                    du bloc ; une exigence superieure fait servir un
          *                    bloc plus grand.
          */

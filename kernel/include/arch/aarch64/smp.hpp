@@ -33,6 +33,11 @@ namespace aarch64 {
 
         [[nodiscard]] static kernel::memory::PhysicalAddress Trampoline();
 
+        // --- Interruptions inter-processeurs ---
+
+        [[nodiscard]] static bool InitialiseIpi();
+        static void               SendIpi(kernel::HardwareCpuId target);
+
         /// Conduit d'appel declare par le firmware.
         enum class Conduit : std::uint8_t { Unknown, Hvc, Smc };
 

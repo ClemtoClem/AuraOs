@@ -217,7 +217,7 @@ namespace {
 
             case MADT_LOCAL_X2APIC: {
                 // Au-dela de 255 cœurs, l'APIC ID ne tient plus sur un octet et
-                // le firmware decrit le cœur par cet enregistrement a la place.
+                // le firmware decrit le cœur par cet enregistrement à la place.
                 const auto* local = reinterpret_cast<const LocalX2ApicEntry*>(cursor);
                 const bool  usable =
                     (local->flags & (LOCAL_APIC_ENABLED | LOCAL_APIC_ONLINE_CAPABLE)) != 0;
@@ -354,7 +354,7 @@ namespace {
     /**
      * @brief Lire la topologie de proximite, si le firmware la decrit.
      *
-     * Son absence n'est pas une erreur : une machine a un seul noeud n'a rien a
+     * Son absence n'est pas une erreur : une machine à un seul noeud n'a rien a
      * declarer, et c'est le cas le plus courant.
      */
     void ParseAffinity(std::uint64_t root_address, bool extended) {

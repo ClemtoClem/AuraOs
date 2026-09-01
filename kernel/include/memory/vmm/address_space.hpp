@@ -26,7 +26,7 @@
  *
  * Le backend et le conteneur de zones sont des parametres de type : rien n'est
  * resolu a l'execution, et remplacer le tableau trie par un arbre d'intervalles
- * ne demandera pas de toucher a cette classe.
+ * ne demandera pas de toucher à cette classe.
  */
 
 #include <cstdint>
@@ -238,7 +238,7 @@ namespace kernel::memory {
         }
 
         /**
-         * @brief Supprime la zone commencant a cette adresse.
+         * @brief Supprime la zone commencant à cette adresse.
          *
          * La zone entiere est retiree : demapper une partie demanderait de la
          * couper en deux, ce qui n'est pas encore gère et ne doit pas se faire
@@ -318,7 +318,7 @@ namespace kernel::memory {
          * @returns NotMapped si aucune zone ne couvre l'adresse, PermissionDenied
          *          si l'acces est refuse par la zone elle-meme.
          *
-         * @note La cause rapportee par le materiel sert au diagnostic, pas a la
+         * @note La cause rapportee par le materiel sert au diagnostic, pas à la
          *       decision : c'est l'etat reel des tables qui tranche. RISC-V ne
          *       distingue pas une page absente d'un droit refuse, et se fier a sa
          *       cause rendrait le comportement dependant de l'architecture.
@@ -356,7 +356,7 @@ namespace kernel::memory {
             }
 
             // La page est presente : seule une ecriture sur une zone en
-            // Copy-on-Write a une suite legitime.
+            // Copy-on-Write à une suite legitime.
             if (fault.access == AccessType::Write &&
                 area.backing.kind == BackingKind::CopyOnWrite) {
                 return ResolveCopyOnWrite(area, page);
@@ -692,7 +692,7 @@ namespace kernel::memory {
         }
 
         /**
-         * @brief Projette la trame que le support porte a ce decalage.
+         * @brief Projette la trame que le support porte à ce decalage.
          *
          * Rien n'est copie : pour un tmpfs, la trame *est* le fichier. C'est ce
          * qui rend la projection d'un fichier en memoire gratuite — le cache de
@@ -893,7 +893,7 @@ namespace kernel::memory {
             case BackingKind::Shared:
             case BackingKind::CopyOnWrite:
                 // Sans VmaFlag::Populated, la zone reste vide : ses pages
-                // naitront une a une sous le gestionnaire de fautes.
+                // naitront une à une sous le gestionnaire de fautes.
                 return area.IsEager() ? PopulateAnonymous(area) : MemoryStatus{};
 
             case BackingKind::File:
@@ -909,7 +909,7 @@ namespace kernel::memory {
         /**
          * @brief Alloue et mappe les trames d'une zone anonyme.
          *
-         * Les trames sont prises une a une plutot qu'en un bloc contigu : une
+         * Les trames sont prises une à une plutot qu'en un bloc contigu : une
          * zone anonyme n'a aucun besoin de contiguite, et l'exiger echouerait
          * des que la memoire se fragmente.
          */

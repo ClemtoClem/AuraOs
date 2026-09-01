@@ -3,7 +3,7 @@
 /**
  * @brief Mise en service du système de fichiers.
  *
- * Un seul tmpfs, monte sur « / », dont le quota est fixe a une fraction de la
+ * Un seul tmpfs, monte sur « / », dont le quota est fixe à une fraction de la
  * memoire utilisable. Ce n'est pas une politique definitive — c'est la seule
  * qui soit sure en l'absence de toute autre source de stockage.
  */

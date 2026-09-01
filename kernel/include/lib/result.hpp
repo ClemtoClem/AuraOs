@@ -19,7 +19,7 @@
  *
  * L'implementation de reference repose sur std::variant, absent d'un
  * environnement freestanding. Le stockage est ici une union anonyme dont le
- * cycle de vie est gère a la main. Le comportement observable est le meme, a
+ * cycle de vie est gère à la main. Le comportement observable est le meme, a
  * ceci pres qu'un acces invalide interrompt le noyau au lieu d'appeler abort().
  *
  * @code
@@ -251,7 +251,7 @@ namespace kernel::lib {
 
         // --- Transformations ---
 
-        /// Applique `function` a la valeur ; propage l'erreur inchangee.
+        /// Applique `function` à la valeur ; propage l'erreur inchangee.
         template <typename Function>
         [[nodiscard]] auto Map(Function&& function) const&
             -> Result<std::invoke_result_t<Function, const T&>, E> {

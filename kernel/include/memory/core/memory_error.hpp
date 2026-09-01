@@ -5,7 +5,7 @@
  *
  * Le noyau est compile en -fno-exceptions : ces valeurs voyagent dans un
  * Result<T, MemoryError>. L'enumeration est volontairement fermee et courte —
- * chaque valeur correspond a une decision differente de l'appelant, et non a une
+ * chaque valeur correspond à une decision differente de l'appelant, et non à une
  * nuance de diagnostic.
  */
 

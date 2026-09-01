@@ -39,7 +39,7 @@ namespace {
 // difficultes du format : le gros-boutisme, l'absence de toute garantie
 // d'alignement dans le blob, et l'absence d'instruction d'inversion d'octets sur
 // certaines architectures (RISC-V sans l'extension Zbb, ou __builtin_bswap se
-// traduirait par un appel a la libgcc, absente d'un noyau lie sans bibliotheque).
+// traduirait par un appel à la libgcc, absente d'un noyau lie sans bibliotheque).
 
 std::uint32_t ReadBe32(const void* source) {
     const auto* bytes = static_cast<const std::uint8_t*>(source);

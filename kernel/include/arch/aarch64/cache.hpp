@@ -7,7 +7,7 @@
  *
  * C'est la difference la plus couteuse a decouvrir tardivement. Sur ARM, un
  * peripherique qui ecrit en memoire ne previent pas les caches : le processeur
- * continuera de lire l'ancienne valeur jusqu'a ce qu'on invalide explicitement.
+ * continuera de lire l'ancienne valeur jusqu'à ce qu'on invalide explicitement.
  * Symetriquement, un tampon prepare par le processeur peut n'exister que dans
  * son cache, et le peripherique lira de la memoire perimee.
  *

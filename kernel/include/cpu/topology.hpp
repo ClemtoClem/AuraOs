@@ -12,7 +12,7 @@
  * ## Invariants
  *
  * - Le cœur d'amorçage porte toujours CpuId(0), quel que soit son rang dans
- *   l'enumeration du firmware. Rien n'oblige le firmware a le citer en premier
+ *   l'enumeration du firmware. Rien n'oblige le firmware à le citer en premier
  *   — OpenSBI, en particulier, choisit librement le hart qu'il demarre.
  * - Les identifiants logiques sont denses : `0..Count()-1`, sans trou.
  * - Un identifiant materiel n'apparait qu'une fois.
@@ -68,7 +68,7 @@ namespace kernel {
         [[nodiscard]] CpuLocal& BootCpu() { return m_cpus[BOOT_CPU.Index()]; }
 
         /**
-         * @brief Acces a un processeur par son identifiant logique.
+         * @brief Acces à un processeur par son identifiant logique.
          * @returns NONE si l'identifiant sort des bornes.
          */
         [[nodiscard]] lib::Option<CpuLocal*> GetCpu(CpuId id);

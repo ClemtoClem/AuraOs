@@ -12,6 +12,8 @@
  *   AArch64 : arg0 = 0, arg1 = adresse du blob Device Tree.
  */
 
+#include "cpu/ipi.hpp"
+#include "cpu/shootdown.hpp"
 #include "cpu/smp.hpp"
 #include "cpu/topology.hpp"
 #include "hal/hal.hpp"
@@ -32,10 +34,10 @@
  *
  * Le symbole est faible et volontairement declare hors de tout namespace
  * anonyme : un symbole faible doit avoir une edition de liens externe. Tant que
- * la couche OS ne le definit pas, l'editeur de liens le resout a zero et le
+ * la couche OS ne le definit pas, l'éditeur de liens le resout a zero et le
  * noyau se contente de sa boucle de repos.
  */
-extern "C" [[gnu::weak]] void OsMain(void);
+extern "C" [[gnu::weak]] void UserlandMain(void);
 
 namespace {
 
@@ -94,8 +96,8 @@ namespace {
         const kernel::CpuTopology& topology = kernel::Topology();
 
         // Marqueur destine a l'outillage autant qu'au lecteur : la cible `make
-        // test` verifie que le nombre annonce ici correspond au nombre de cœurs
-        // demandes a QEMU. Une detection muette passerait sinon inapercue.
+        // test` vérifie que le nombre annonce ici correspond au nombre de cœurs
+        // demandes a QEMU. Une detection muette passerait sinon inaperçue.
         kernel::Console::Printf("[SMP] processeurs detectes : %lu (%lu demarrable(s))\n",
                                 static_cast<unsigned long>(topology.Count()),
                                 static_cast<unsigned long>(topology.UsableCount()));
@@ -113,7 +115,7 @@ namespace {
                                     static_cast<unsigned long>(cpu->Id().Value()),
                                     static_cast<unsigned long>(cpu->HardwareId().Value()),
                                     kernel::CpuStatusName(cpu->Status()),
-                                    cpu->IsBootCpu() ? "  (amorçage)" : "");
+                                    cpu->IsBootCpu() ? "  (amorcage)" : "");
         }
         kernel::Console::PrintLine("");
     }
@@ -121,15 +123,15 @@ namespace {
     void PrintNuma() {
         const auto& numa = kernel::memory::Numa();
 
-        // Marqueur destine a l'outillage autant qu'au lecteur, sur le modele de
-        // celui du SMP : `make test` verifie que le nombre annonce ici
-        // correspond au nombre de noeuds demandes a QEMU.
+        // Marqueur destine a l'outillage autant qu'au lecteur, sur le modèle de
+        // celui du SMP : `make test` vérifie que le nombre annonce ici
+        // correspond au nombre de nœuds demandes a QEMU.
         kernel::Console::Printf("[NUMA] noeuds detectes : %lu (%lu plage(s))\n",
                                 static_cast<unsigned long>(numa.Count()),
                                 static_cast<unsigned long>(numa.RangeCount()));
 
         if (!numa.IsDistributed()) {
-            // Un seul noeud : la machine n'est pas NUMA, et le detailler
+            // Un seul nœud : la machine n'est pas NUMA, et le détailler
             // n'apprendrait rien.
             kernel::Console::PrintLine("");
             return;
@@ -206,7 +208,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     // --- 2 bis. Topologie des processeurs ---
     // La liste vient du firmware (ACPI sur x86_64, Device Tree ailleurs) ; elle
     // est traduite ici en identifiants logiques denses. Rien n'est encore
-    // demarre : seul le cœur d'amorçage est en ligne.
+    // démarre : seul le cœur d'amorçage est en ligne.
     const bool topology_ok = kernel::Topology().Initialise(
         HAL::GetBootInfo(), kernel::HardwareCpuId{HAL::CPU::CoreId()});
     kernel::Console::Status(topology_ok, "Topologie des processeurs");
@@ -216,17 +218,17 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     PrintTopology();
 
     // --- 3 bis. Tests ne dependant d'aucun sous-système ---
-    // Types, arithmetique et manipulation de bits : rien de tout cela n'a besoin
+    // Types, arithmétique et manipulation de bits : rien de tout cela n'a besoin
     // de la pagination ni de la minuterie, autant les verifier au plus tot.
     kernel::test::Runner::RunPhase(kernel::test::Phase::Core);
 
     // --- 3 ter. Allocateur d'amorçage ---
-    // Il rompt la dependance circulaire entre le gestionnaire physique et le
-    // gestionnaire virtuel : chacun a besoin de memoire pour ses structures,
-    // celui-ci n'a besoin que de la carte memoire.
+    // Il rompt la dépendance circulaire entre le gestionnaire physique et le
+    // gestionnaire virtuel : chacun a besoin de mémoire pour ses structures,
+    // celui-ci n'a besoin que de la carte mémoire.
     const bool bootstrap_ok =
         kernel::memory::Bootstrap().InitialiseFrom(HAL::GetBootInfo()).IsOk();
-    kernel::Console::Status(bootstrap_ok, "Allocateur d'amorçage");
+    kernel::Console::Status(bootstrap_ok, "Allocateur d'amorcage");
     if (!bootstrap_ok) {
         kernel::Panic("Aucune plage de memoire physique libre exploitable.");
     }
@@ -317,6 +319,19 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
         kernel::Console::Printf("[SMP] cœurs en ligne : %lu/%lu\n",
                                 static_cast<unsigned long>(online),
                                 static_cast<unsigned long>(kernel::Topology().Count()));
+
+        // La reception des IPI vient apres le demarrage, et non avant : sur
+        // x86_64 elle exige le Local APIC, que seule la preparation du reveil
+        // met en service. Les coeurs secondaires, eux, l'arment chacun a leur
+        // arrivee.
+        kernel::Console::Status(kernel::InitialiseIpi(),
+                                "Interruptions inter-processeurs");
+
+        // L'invalidation entre coeurs n'à de sens qu'une fois les autres en
+        // ligne, et elle devient obligatoire au meme instant : des lors que
+        // plusieurs coeurs partagent les tables du noyau, une modification non
+        // propagee laisse l'un d'eux traduire par une entree perimee.
+        kernel::InitialiseShootdown();
     }
 
     // --- 6 ter. Tests de memoire virtuelle avancee ---
@@ -355,18 +370,18 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::Console::PrintLine("");
 
     kernel::Console::SetColor(Color::LightGreen, Color::Black);
-    kernel::Console::PrintLine("Kernel initialise. Passage a la couche Userland.");
+    kernel::Console::PrintLine("Kernel initialise. Passage à la couche Userland.");
 
     // Marqueur destine a l'outillage, et non au lecteur : la cible `make test`
     // le recherche pour conclure que l'amorçage est alle jusqu'au bout. Le
-    // reformuler ferait echouer les tests de toutes les architectures, d'ou sa
-    // forme volontairement mecanique.
-    kernel::Console::PrintLine("[BOOT] amorçage termine");
+    // reformuler ferait échouer les tests de toutes les architectures, d'ou sa
+    // forme volontairement mécanique.
+    kernel::Console::PrintLine("[BOOT] amorcage termine");
     kernel::Console::SetColor(Color::LightGray, Color::Black);
 
     // --- 7. Main à la couche OS, si elle existe ---
-    if (OsMain != nullptr) {
-        OsMain();
+    if (UserlandMain != nullptr) {
+        UserlandMain();
     }
 
     // --- 8. Boucle de repos ---

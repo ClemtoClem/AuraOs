@@ -41,6 +41,9 @@ namespace aarch64::GIC {
     /// Met en service l'interface CPU du cœur courant.
     void InitLocal(void);
 
+    /// Leve une interruption logicielle chez un autre coeur.
+    void SendSoftwareInterrupt(std::uint32_t target_index, std::uint32_t sgi_id);
+
     /// Autoriser / interdire une source d'interruption.
     void Enable(std::uint32_t interrupt_id);
     void Disable(std::uint32_t interrupt_id);

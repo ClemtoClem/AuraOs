@@ -83,7 +83,9 @@
     - [3.4.0. Ce qui est écrit, et ce que le démarrage a révélé](#smp-livre)
       - [3.4.0.1. Trois défauts que seule l'exécution multi-cœur pouvait révéler](#smp-defauts)
       - [3.4.0.2. Ce que les tests prouvent réellement](#smp-preuve)
-      - [3.4.0.3. Ce qui n'est pas fait](#smp-reste)
+      - [3.4.0.4. Les IPI et le shootdown](#smp-ipi-livre)
+        - [L'interblocage qu'il fallait voir venir](#smp-deadlock)
+      - [3.4.0.5. Ce qui n'est pas fait](#smp-reste)
     - [État d'avancement du SMP](#smp-etat)
     - [3.4.1. Définir le modèle abstrait d'un CPU](#smp-1)
     - [3.4.2. Détecter les processeurs disponibles](#smp-2)
@@ -465,7 +467,14 @@ d'échange à lui-même.
 - [x] **6.** Démarrage des harts secondaires RISC-V *(SBI HSM)* — [détails](#smp-6).
 - [x] **7.** Initialisation commune d'un cœur secondaire — [détails](#smp-7).
 - [ ] **8.** Données per-CPU *(partiel : le registre est armé, `PerCpu<T>` reste)* — [détails](#smp-8).
-- [ ] **9.** Interruptions inter-processeurs — [détails](#smp-9).
+- [x] **9.** Interruptions inter-processeurs — [détails](#smp-9).
+- [ ] **9 bis.** ASID / PCID — le *shootdown* purge aujourd'hui le tampon
+  entier faute d'étiquettes de contexte. Correct, mais coûteux : chaque
+  invalidation du noyau efface aussi ce qu'un cœur avait mis en cache pour le
+  reste. Voir [§3.4.0.5](#smp-reste).
+- [ ] **9 ter.** `PerCpu<T>` — le registre per-CPU est armé et `Cpu::Current()`
+  s'y appuie ; il manque le gabarit qui range une variable par cœur sans
+  parcourir la table. Voir [§3.4.8](#smp-8).
 - [ ] **10.** Préemption — [détails](#smp-10).
 - [ ] **11.** Séparation `ThreadContext` / `Thread` — [détails](#smp-11).
 - [ ] **12.** États d'un thread — [détails](#smp-12).
@@ -476,14 +485,14 @@ d'échange à lui-même.
 - [ ] **17.** Affinité CPU — [détails](#smp-17).
 - [ ] **18.** Migration des threads — [détails](#smp-18).
 - [ ] **19.** Équilibrage de charge — [détails](#smp-19).
-- [ ] **20.** TLB shootdown — [détails](#smp-20).
+- [x] **20.** TLB shootdown *(avec attente des accusés)* — [détails](#smp-20).
 - [ ] **21.** `Cpu::Relax()` *(partiel : les trois backends existent)* — [détails](#smp-21).
 - [ ] **22.** Synchronisation SMP avancée — [détails](#smp-22).
 - [ ] **23.** STUB — [détails](#smp-23).
 - [ ] **24.** Architecture du contexte d'exécution — [détails](#smp-24).
 - [ ] **25.** Première commutation de thread — [détails](#smp-25).
 - [ ] **26.** Première exécution multi-cœur — [détails](#smp-26).
-- [ ] **27.** Tests SMP *(7 des 18 écrits)* — [détails](#smp-27).
+- [ ] **27.** Tests SMP *(12 des 18 écrits)* — [détails](#smp-27).
 - [ ] **28.** Critère de validation *(`make test` exige les 4 cœurs en ligne)* — [détails](#smp-28).
 
 L'ordre d'implémentation n'est pas libre : il est fixé en [§3.4.29](#smp-29), avec
@@ -682,7 +691,7 @@ décrivant ce que la commande devra faire. Rien n'est exécutable — voir
 L'ordre ci-dessous n'est pas libre : la moitié des commandes prévues suppose des
 sous-systèmes que le noyau n'a pas encore.
 
-- [ ] **1.** `OsMain` — le point d'entrée. Le noyau l'appelle déjà s'il existe :
+- [ ] **1.** `UserlandMain` — le point d'entrée. Le noyau l'appelle déjà s'il existe :
   le symbole est déclaré faible dans `kernel/src/main.cpp`, et l'éditeur de liens
   le résout à zéro tant que le userland ne le définit pas.
 - [ ] **2.** Enregistrement des commandes — `userland/include/shell/register_command.hpp`
@@ -987,7 +996,7 @@ Contient l'état actuel du processeur (équivalent au RFLAGS du x86).
 
 ##### 3.2.2.3. VBAR_EL1 (Vector Base Address Register)
 
-Sur ARM, il n'y a pas d'IDT avec des descripteurs complexes. VBAR_EL1 pointe simplement vers l'adresse de base d'une table dans le code source. Chaque type d'exception a un offset fixe (tous les 0x80 octets) depuis cette adresse.
+Sur ARM, il n'y a pas d'IDT avec des descripteurs complexes. VBAR_EL1 pointe simplement vers l'adresse de base d'une table dans le code source. Chaque type d'exception à un offset fixe (tous les 0x80 octets) depuis cette adresse.
 
 | Bits | Description |
 | --- | --- |
@@ -1437,7 +1446,7 @@ réactive ». La nuance décide du sort de tout verrou pris dans une section dé
 critique : les réactiver de force y ouvrirait une fenêtre d'interruption que
 l'appelant croyait fermée.
 
-**`NullLock` a un coût nul.** Les allocateurs sont paramétrés par leur politique
+**`NullLock` à un coût nul.** Les allocateurs sont paramétrés par leur politique
 de verrouillage ; une instance strictement locale à un cœur choisit `NullLock`,
 dont toutes les opérations sont vides et disparaissent à la compilation. C'est
 ce qui permettra aux caches par cœur du SLUB de ne rien payer.
@@ -1495,7 +1504,7 @@ trame zéro gaspillerait des mégaoctets à décrire un trou.
 que 24 bits, une carte PCI ancienne que 32. Les zones réservent les adresses
 basses, rares, à ceux qui n'ont pas le choix. Le repli va toujours vers le bas —
 de la mémoire ordinaire peut être servie depuis la zone DMA, jamais l'inverse.
-Il n'y a pas de zone `HighMemory` : elle n'a de sens qu'en 32 bits.
+Il n'y a pas de zone `HighMemory` : elle n'à de sens qu'en 32 bits.
 
 **Contraintes.** Un alignement plus sévère que la taille du bloc demandé est
 satisfait en servant un bloc *plus grand*, jamais en tirant au sort jusqu'à
@@ -1725,7 +1734,7 @@ une traduction absente que pour un refus de droits. La seule façon de trancher
 est de consulter les tables — ce que fait le backend, et qui est exact puisque la
 faute vient d'être prise et que l'espace d'adressage n'a pas pu changer depuis.
 
-Le gestionnaire nomme la **zone** concernée quand il y en a une, ce qui dit
+Le gestionnaire nomme la **zone** concernée quand il y en à une, ce qui dit
 beaucoup plus qu'une adresse : `pile-garde [0x…] --- (garde)` désigne un
 débordement de pile, là où l'adresse seule n'aurait rien appris.
 
@@ -2182,26 +2191,130 @@ réveil, et par le cœur d'amorçage à la construction de la table. La résolut
 coûte une lecture de registre, quel que soit le nombre de cœurs. Le parcours
 subsiste en repli, pour l'intervalle où le registre n'est pas encore armé.
 
+<a id="smp-ipi-livre"></a>
+
+#### 3.4.0.4. Les IPI et le *shootdown*, et les deux courses qu'ils ont révélées
+
+##### Une raison, pas un message
+
+Un IPI ne transporte rien : il dit seulement qu'il y a quelque chose à faire, et
+de quelle nature. Les données voyagent par la mémoire partagée et sont publiées
+**avant** l'envoi. Les raisons en attente sont donc un champ de bits atomique par
+cœur, et non une file.
+
+Ce n'est pas une simplification. Une raison se **fusionne** : recevoir deux fois
+« invalide ton tampon » revient à le recevoir une fois. Une file, elle,
+déborderait sous un cœur lent, et exigerait une allocation là où l'on se trouve
+dans un gestionnaire d'interruption.
+
+| | Mécanisme | Acquittement |
+| --- | --- | --- |
+| x86_64 | ICR du Local APIC, vecteur 0xF0 | EOI **après** traitement |
+| AArch64 | SGI 0 par `GICD_SGIR` | par la voie normale du GIC |
+| RISC-V | `sbi_send_ipi`, extension « sPI » | `sip.SSIP` effacé **en premier** |
+
+L'ordre de l'acquittement diffère, et pour de bonnes raisons dans les deux cas.
+Sur RISC-V, `SSIP` reste armé tant qu'on ne l'efface pas : le hart reprendrait
+l'interruption en boucle sans jamais exécuter la suite. Sur x86_64 c'est
+l'inverse : écrire EOI avant le traitement autoriserait un second IPI à
+s'imbriquer dans le premier.
+
+<a id="smp-deadlock"></a>
+
+##### L'interblocage qu'il fallait voir venir
+
+Le *shootdown* impose que l'émetteur **attende** les accusés. Sans cette attente,
+la fonction ne garantirait rien : recycler une trame pendant qu'un autre cœur la
+traduit encore, c'est lui donner le droit d'écrire dans ce qui sera bientôt autre
+chose.
+
+Or un cœur qui attend un verrou le fait les interruptions **masquées** — c'est ce
+que fait `IrqSpinlock`. Il ne répond alors à aucun IPI. Le cycle est immédiat :
+
+```text
+cœur A : tient le verrou de l'espace d'adressage, attend l'accusé de B
+cœur B : attend ce même verrou, interruptions masquées, ne répond pas
+         ↓
+    aucun des deux ne cède
+```
+
+La boucle d'attente des verrous appelle donc `ServiceIpi` par un crochet
+(`memory::SetSpinHook`) : **un cœur qui patiente traite ce qu'on lui demande.**
+Le cycle est fermé là, et nulle part ailleurs. Le crochet vaut `nullptr` tant
+qu'un seul cœur s'exécute, et l'opération se réduit alors exactement à ce
+qu'elle était.
+
+##### Deux courses, trouvées par les tests et non par la relecture
+
+**1. L'émetteur s'accusait réception à lui-même.**
+
+En attendant, l'émetteur appelle `Serve()` — pour ne pas ignorer les demandes des
+autres. Mais il traitait aussi **la sienne**, et incrémentait le compteur
+d'accusés. L'attente se terminait donc avec un accusé de moins que de cœurs
+distants : l'appelant reprenait la main en croyant tout le monde servi, alors
+qu'un cœur ne l'était pas, et recyclait des trames encore traduites ailleurs.
+
+L'émetteur se marque désormais comme ayant déjà servi la génération, **avant** de
+la publier. Le test l'a vu comme un écart de comptage — quatre invalidations
+distantes là où trois cœurs distants existent.
+
+**2. Deux voies servaient la même demande sur un même cœur.**
+
+`Serve()` entre par le gestionnaire d'IPI *et* par le crochet des boucles
+d'attente. Une interruption tombant au milieu d'un `Serve()` déjà commencé
+trouvait l'ancienne marque, refaisait le travail — et **accusait deux fois**.
+Même conséquence que la première course, par un autre chemin.
+
+La génération est donc **revendiquée** par un `CompareExchange` avant d'agir, et
+non marquée après : une seule des deux voies l'emporte, l'autre se retire.
+
+> Ce second défaut ne s'est manifesté **que sur AArch64**, et **que dans le test
+> de contention** — celui qui fait marteler un verrou par les cœurs secondaires
+> pendant que le cœur d'amorçage invalide. Il n'apparaissait ni sur x86_64 ni sur
+> RISC-V, et jamais sur les quatre autres tests. C'est la définition même d'un
+> Heisenbug, et c'est aussi la démonstration qu'un test de concurrence doit
+> créer la contention au lieu d'espérer la rencontrer.
+
+##### Ce que les cinq tests établissent
+
+| Test | Ce qu'il prouve |
+| --- | --- |
+| `ipi.atteint_les_autres_coeurs` | chaque cœur distant exécute l'action demandée |
+| `ipi.une_raison_se_fusionne` | trois envois donnent entre un et trois traitements, jamais zéro |
+| `shootdown.les_autres_coeurs_invalident` | exactement un service par cœur distant |
+| `shootdown.l_emetteur_attend_reellement` | dix invalidations donnent dix services par cœur — sans attente, elles se recouvriraient |
+| `shootdown.survit_a_la_contention_sur_verrou` | vingt invalidations aboutissent alors que les autres cœurs se disputent un verrou, interruptions masquées |
+
+Le dernier est celui qui compte : c'est exactement la situation qui bloquerait
+sans le crochet, et c'est lui qui a fait tomber la seconde course.
+
+---
+
+
 <a id="smp-reste"></a>
 
-#### 3.4.0.3. Ce qui n'est pas fait
+#### 3.4.0.5. Ce qui n'est pas fait
 
-La boucle des cœurs secondaires est **provisoire et assumée comme telle** : elle
-attend un travail, l'exécute, et recommence. Elle tient la place de
-l'ordonnanceur jusqu'à ce qu'il existe, et suffit à prouver que les cœurs
-exécutent réellement du code.
+La boucle des cœurs secondaires reste **provisoire et assumée comme telle** :
+elle attend un travail, l'exécute, sert les demandes des autres, et recommence.
+Elle tient la place de l'ordonnanceur jusqu'à ce qu'il existe.
 
-Manquent donc, dans l'ordre du [§3.4.29](#smp-29) : les IPI (§3.4.9), le
-*shootdown* de TLB (§3.4.20) — qui devient une **condition de correction** dès
-maintenant, puisque quatre cœurs partagent l'espace d'adressage du noyau —, la
-minuterie par cœur, la préemption, et tout l'étage des fils et de
-l'ordonnanceur.
+Manquent donc, dans l'ordre du [§3.4.29](#smp-29) :
 
-> **Le shootdown est le prochain sur la liste, et ce n'est pas un choix de
-> confort.** Tant qu'un seul cœur s'exécutait, l'invalidation locale suffisait.
-> Depuis que quatre cœurs partagent les tables du noyau, toute modification non
-> propagée laisse l'un d'eux traduire par une entrée périmée. Le
-> [§3.4.20](#smp-20) le disait ; c'est maintenant vrai.
+| Étape | État |
+| --- | --- |
+| Minuterie par cœur (§3.4.15) | ARM et RISC-V le sont déjà ; seul x86_64 demande le timer de l'APIC local |
+| Préemption (§3.4.10) | rien |
+| `ThreadContext`, `Thread` (§3.4.10-11) | rien — les primitives `SwitchContext` existent, l'appelant non |
+| Fil de repos, ordonnanceur (§3.4.13-14) | rien — le découpage détaillé est en [§1.1.6](#todo-sched) |
+| `PerCpu<T>` (§3.4.8) | le registre est armé, le gabarit reste à écrire |
+
+**Une limite du *shootdown* actuel mérite d'être nommée.** L'invalidation
+distante purge le tampon entier au-delà de trente-deux pages, et ne distingue pas
+les espaces d'adressage : faute d'ASID attribués, un cœur qui invalide pour le
+noyau purge aussi ce qu'il avait mis en cache pour le reste. C'est correct,
+simplement plus coûteux qu'il ne faudra. Les ASID sont notés au
+[§3.4.20](#smp-20).
 
 ---
 
@@ -2216,7 +2329,9 @@ l'ordonnanceur.
 | 3.4.3 – 3.4.7 | **fait** | `cpu/smp.hpp`, `arch/*/smp.hpp`, `arch/current_smp.hpp`, trampoline x86_64, PSCI, SBI HSM — **quatre cœurs en ligne sur les trois architectures** |
 | 3.4.8 | **partiel** | le registre per-CPU est armé et `Cpu::Current()` s'y appuie ; `PerCpu<T>` reste à écrire |
 | 3.4.15, 3.4.21 | **partiel** | le Generic Timer ARM et le comparateur SBI sont déjà par cœur ; `HAL::CPU::Relax()` existe depuis le jalon 1 |
-| 3.4.9 – 3.4.14, 3.4.16 – 3.4.30 | à faire | IPI, shootdown, préemption, fils, ordonnanceur |
+| 3.4.9 | **fait** | `cpu/ipi.hpp` — champ de bits par cœur, trois backends (ICR, SGI, `sbi_send_ipi`) |
+| 3.4.20 | **fait** | `cpu/shootdown.hpp` — invalidation distante **avec attente des accusés**, et le crochet qui empêche l'interblocage |
+| 3.4.10 – 3.4.14, 3.4.16 – 3.4.19, 3.4.21 – 3.4.30 | à faire | préemption, fils, ordonnanceur |
 
 Le détail de ce qui a été écrit, et des trois défauts que seule l'exécution
 multi-cœur a révélés, est en [§3.4.0](#smp-livre).
@@ -3727,7 +3842,7 @@ Quatre politiques majeures sont prévues pour régir la distribution des pages :
 
 > **Où placer ce jalon.** La *structure* (nœuds, zones par nœud, table de
 > correspondance) ne dépend que du jalon 2 et peut être bâtie ici. La *politique*,
-> elle, n'a aucun effet observable sur un seul cœur : « le nœud local » n'a de
+> elle, n'a aucun effet observable sur un seul cœur : « le nœud local » n'à de
 > sens que si plusieurs cœurs s'exécutent sur des nœuds différents. Les étapes 1
 > à 7 sont donc réalisables immédiatement ; les étapes 8 à 11 ne se valident
 > qu'après le SMP du [§3.4](#ch-smp), et l'entrelacement (étape 9) réclame en plus
@@ -3952,7 +4067,7 @@ trames, et une écriture qui la dépasse échoue proprement.
 > la même propriété.
 
 **Ce que le tmpfs ne stocke pas dans les métadonnées de trame.** `PageMetadata`
-fait seize octets verrouillés par un `static_assert`, et n'a de place ni pour un
+fait seize octets verrouillés par un `static_assert`, et n'à de place ni pour un
 inode ni pour un décalage. La correspondance page → fichier vit donc dans le
 fichier, jamais dans la trame — troisième fois que cette contrainte oriente une
 conception, après la zone et le nœud NUMA.
@@ -4446,7 +4561,7 @@ commentaire décrivant l'intention. C'est un catalogue, pas une implémentation 
 // task.manager() => new task
 ```
 
-Aucun `OsMain` n'est défini. Le noyau le déclare faible et vérifie son adresse
+Aucun `UserlandMain` n'est défini. Le noyau le déclare faible et vérifie son adresse
 avant de l'appeler ; l'éditeur de liens le résout donc à zéro, et le noyau passe
 directement à sa boucle de repos après avoir annoncé la bascule.
 

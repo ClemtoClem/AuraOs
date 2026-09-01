@@ -5,7 +5,7 @@
  *
  * Le x86 dispose d'un espace d'adressage d'E/S separe (instructions `in`/`out`),
  * la ou ARM ne connait que le Memory-Mapped I/O. La HAL expose les deux familles :
- * `Port*` n'a de sens que sur les architectures qui possedent un espace d'E/S
+ * `Port*` n'à de sens que sur les architectures qui possedent un espace d'E/S
  * dedie (l'implementation AArch64 les redirige vers la fenetre PCI ou les rend
  * inertes), tandis que `Mmio*` fonctionne partout.
  */

@@ -1,7 +1,7 @@
 #pragma once
 
 /**
- * @brief Lecture des tables ACPI, reduite a ce dont l'amorçage a besoin.
+ * @brief Lecture des tables ACPI, reduite à ce dont l'amorçage a besoin.
  *
  * Contrairement a AArch64 et RISC-V, le x86_64 ne recoit pas de Device Tree :
  * la seule description du materiel est celle que le firmware depose en memoire

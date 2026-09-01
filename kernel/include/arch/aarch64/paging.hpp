@@ -227,7 +227,7 @@ namespace aarch64 {
             // Les deux registres recoivent la meme racine : TTBR0 couvre la
             // moitie basse, TTBR1 la moitie haute. Tant que le noyau vit dans la
             // moitie basse, laisser TTBR1 pendant ferait fauter le moindre acces
-            // a une adresse haute au lieu de le refuser proprement.
+            // à une adresse haute au lieu de le refuser proprement.
             AARCH64_WRITE_SYSREG("ttbr0_el1", root.physical.Value());
             AARCH64_WRITE_SYSREG("ttbr1_el1", root.physical.Value());
 
@@ -314,7 +314,7 @@ namespace aarch64 {
             return {};
         }
 
-        /// Classes d'exception d'ESR_EL1 correspondant a une faute de traduction.
+        /// Classes d'exception d'ESR_EL1 correspondant à une faute de traduction.
         static constexpr std::uint64_t EC_INSTRUCTION_LOWER = 0x20;
         static constexpr std::uint64_t EC_INSTRUCTION_SAME  = 0x21;
         static constexpr std::uint64_t EC_DATA_LOWER        = 0x24;

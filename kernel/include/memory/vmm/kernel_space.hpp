@@ -18,7 +18,7 @@
  *   regions utilisables  RAM, memoire normale
  *
  * L'identite parce que le noyau s'execute a son adresse physique : toute autre
- * correspondance ferait disparaitre le code en cours d'execution a la seconde ou
+ * correspondance ferait disparaitre le code en cours d'execution à la seconde ou
  * les nouvelles tables deviennent actives.
  *
  * Le decoupage n'est pas cosmetique. Ecrire dans un registre de peripherique a

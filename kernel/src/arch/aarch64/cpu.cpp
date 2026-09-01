@@ -121,7 +121,7 @@ void Relax(void) {
 
 std::uint64_t CoreId(void) {
     // MPIDR_EL1 melange aux quatre champs d'affinite des bits de statut (U, MT,
-    // et le bit 31 toujours a un). Seule l'affinite identifie le cœur, et c'est
+    // et le bit 31 toujours à un). Seule l'affinite identifie le cœur, et c'est
     // elle — et non le registre brut — que le Device Tree publie dans le `reg`
     // d'un nœud `cpu@N`. Aff0..Aff2 occupent les bits 0..23, Aff3 les bits
     // 32..39 : on les recolle en une valeur de 32 bits.

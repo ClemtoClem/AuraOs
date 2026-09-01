@@ -44,7 +44,7 @@ ARCH_QEMU       := qemu-system-x86_64
 
 # Options communes a `make run` et `make test` : machine et mémoire.
 ARCH_QEMU_MACHINE := -m 128
-# Options propres a la session interactive.
+# Options propres à la session interactive.
 ARCH_QEMU_DISPLAY := -display sdl
 ARCH_QEMU_I2C     := -device i2c-echo,address=0x48
 # Options propres au démarrage automatise : sans -no-reboot, une triple faute

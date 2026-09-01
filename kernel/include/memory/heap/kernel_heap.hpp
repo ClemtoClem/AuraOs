@@ -13,7 +13,7 @@
  * kilooctets dans un slab d'une page n'aurait aucun intérêt, et le gestionnaire
  * binaire sait deja servir des blocs contigus alignes.
  *
- * ## Retrouver la taille a la liberation
+ * ## Retrouver la taille à la liberation
  *
  * `operator delete(void*)` existe sans taille : le tas doit pouvoir libérer
  * sans qu'on la lui rappelle. Plutôt qu'un en-tête devant chaque bloc — seize
@@ -29,7 +29,7 @@
  * ## Composition
  *
  * La source de pages et la politique de verrouillage sont des paramètres de
- * type. Un cache par cœur (jalon 5) se substituera a la source globale sans
+ * type. Un cache par cœur (jalon 5) se substituera à la source globale sans
  * que ni les slabs ni le tas n'aient a changer.
  */
 
@@ -140,7 +140,7 @@ namespace kernel::memory {
         [[nodiscard]] std::size_t LargeBytes() const { return m_large_bytes; }
         [[nodiscard]] std::size_t LargeCount() const { return m_large_count; }
 
-        /// Rend a la source les slabs entièrement vides de tous les caches.
+        /// Rend à la source les slabs entièrement vides de tous les caches.
         void Trim() {
             for (auto& cache : m_caches) {
                 cache.Trim();

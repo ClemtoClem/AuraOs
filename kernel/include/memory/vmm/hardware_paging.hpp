@@ -5,7 +5,7 @@
  *
  * ## Pourquoi un Concept et non une classe de base virtuelle
  *
- * Le noyau ne fait tourner qu'une architecture a la fois : le choix est connu a
+ * Le noyau ne fait tourner qu'une architecture à la fois : le choix est connu a
  * la compilation, et une table de fonctions virtuelles ne ferait qu'ajouter une
  * indirection sur le chemin le plus chaud du gestionnaire memoire. Le Concept
  * exprime la meme exigence, la verifie aussi strictement, et disparait ensuite.
@@ -44,7 +44,7 @@ namespace kernel::memory {
                                       PhysicalMemoryManager& frames, PageSize size,
                                       const HAL::Interrupt::Frame& frame,
                                       HAL::Interrupt::Handler handler) {
-        // --- Capacites, connues a la compilation ---
+        // --- Capacites, connues à la compilation ---
 
         /// Nombre de niveaux de traduction. Trois en Sv39, quatre ailleurs.
         { T::LEVELS } -> std::convertible_to<unsigned>;

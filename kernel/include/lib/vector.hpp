@@ -16,7 +16,7 @@
  *   stockage est brut et chaque element y est bati par placement new. T n'a donc
  *   pas besoin d'etre constructible par defaut, et rien n'est construit deux
  *   fois.
- * - **Les destructeurs sont appeles** : a `pop_back`, a `clear`, a la
+ * - **Les destructeurs sont appeles** : a `pop_back`, a `clear`, à la
  *   destruction, et sur les elements deplaces lors d'une reallocation.
  * - **La copie est profonde, l'affectation aussi.** C'est ce que la version
  *   precedente ne faisait pas : elle declarait un constructeur de copie sans

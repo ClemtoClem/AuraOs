@@ -47,7 +47,7 @@ namespace {
 } /* namespace */
 
 REGISTER_TEST(paging, capacites, kernel::test::Phase::Vmm, 0) {
-    // Le concept est verifie a la compilation par arch/current_paging.hpp ; ce
+    // Le concept est verifie à la compilation par arch/current_paging.hpp ; ce
     // test constate que le backend est bien celui de l'architecture courante.
     KTEST_EXPECT_GE(Paging::LEVELS, 3u);
     KTEST_EXPECT_LE(Paging::LEVELS, 4u);

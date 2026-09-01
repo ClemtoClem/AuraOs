@@ -49,7 +49,7 @@ namespace kernel::memory {
             return m_end.Value() <= m_start.Value();
         }
 
-        /// Adresse du dernier octet. N'a de sens que sur une plage non vide.
+        /// Adresse du dernier octet. N'à de sens que sur une plage non vide.
         [[nodiscard]] constexpr Address Last() const { return m_end - 1; }
 
         // --- Appartenance ---
@@ -66,7 +66,7 @@ namespace kernel::memory {
          * @brief Deux plages se recouvrent-elles ?
          *
          * Une plage vide ne recouvre rien : sans ce cas particulier, la
-         * comparaison de bornes conclurait a tort a un recouvrement des qu'une
+         * comparaison de bornes conclurait a tort à un recouvrement des qu'une
          * plage vide se trouve a l'interieur d'une autre.
          */
         [[nodiscard]] constexpr bool Overlaps(const Range& other) const {

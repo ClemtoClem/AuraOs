@@ -205,7 +205,7 @@ endif
 # QEMU_OPTS reste surchargeable en ligne de commande pour une session ponctuelle.
 QEMU_OPTS ?= $(ARCH_QEMU_MACHINE) $(ARCH_QEMU_DISPLAY) $(ARCH_QEMU_I2C)
 
-# L'acceleration materielle n'a de sens que si la machine emulee est celle de
+# L'acceleration materielle n'à de sens que si la machine emulee est celle de
 # l'hote : elle est donc reservee au x86_64 sur un hote x86_64.
 KVM_AVAILABLE := $(shell [ -r /dev/kvm ] && [ -w /dev/kvm ] && echo yes || echo no)
 ifeq ($(ARCH)-$(HOST_ARCH)-$(KVM_AVAILABLE),x86_64-x86_64-yes)

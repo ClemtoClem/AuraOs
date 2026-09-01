@@ -50,7 +50,7 @@ _start:
 
     // --- Pointeur global ---
     // Le compilateur adresse les petites variables par un decalage depuis gp.
-    // Le chargement de gp doit echapper a la relaxation de l'editeur de liens,
+    // Le chargement de gp doit echapper à la relaxation de l'editeur de liens,
     // qui le remplacerait sinon par un acces... relatif a gp lui-meme.
     .option push
     .option norelax

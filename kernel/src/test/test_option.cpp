@@ -2,7 +2,7 @@
  * @file test_option.cpp
  * @brief Tests d'Option<T>, Ref<T> et RefMut<T>.
  *
- * L'essentiel porte sur le cycle de vie : Option gère a la main la duree de vie
+ * L'essentiel porte sur le cycle de vie : Option gère à la main la duree de vie
  * d'un membre d'union, et une erreur y provoquerait une double destruction ou
  * une fuite — deux fautes qu'aucune de nos assertions ne verrait sans un temoin
  * explicite.
@@ -117,7 +117,7 @@ REGISTER_TEST(option, cycle_de_vie, kernel::test::Phase::Core, 23) {
         KTEST_ASSERT_TRUE(option.IsSome());
         KTEST_EXPECT_EQ(option->value, 1);
 
-        // Copie puis destruction de la copie : le compte doit revenir a un vivant.
+        // Copie puis destruction de la copie : le compte doit revenir à un vivant.
         {
             kernel::lib::Option<Traced> copie = option;
             KTEST_EXPECT_TRUE(copie.IsSome());

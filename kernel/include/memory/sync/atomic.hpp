@@ -15,7 +15,7 @@
  * Un std::atomic hote peut, pour un type trop large, retomber sur un verrou
  * cache. Un noyau ne peut pas se le permettre : une telle operation employee
  * dans un gestionnaire d'interruption s'auto-bloquerait. Chaque instanciation
- * verifie donc a la compilation que l'architecture sait traiter le type
+ * verifie donc à la compilation que l'architecture sait traiter le type
  * atomiquement, et refuse la compilation sinon.
  */
 
@@ -33,7 +33,7 @@ namespace kernel::memory {
      */
     enum class MemoryOrder : int {
         /// Aucune garantie d'ordre : seule l'atomicite est assuree. Suffit aux
-        /// compteurs statistiques, jamais a une prise de verrou.
+        /// compteurs statistiques, jamais à une prise de verrou.
         Relaxed = __ATOMIC_RELAXED,
 
         /// Rien de ce qui suit ne peut remonter avant cette lecture. C'est
@@ -44,7 +44,7 @@ namespace kernel::memory {
         /// l'ordre d'une liberation de verrou.
         Release = __ATOMIC_RELEASE,
 
-        /// Les deux a la fois, pour une lecture-modification-ecriture.
+        /// Les deux à la fois, pour une lecture-modification-ecriture.
         AcquireRelease = __ATOMIC_ACQ_REL,
 
         /// Ordre total unique observe par tous les cœurs. Le plus couteux ;

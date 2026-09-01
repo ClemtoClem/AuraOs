@@ -17,7 +17,7 @@
  *
  * Ce fichier contient donc la logique — descente, creation des tables
  * intermediaires, choix de la plus grande taille de page utilisable, parcours de
- * plages — et la delegue a un `Format` pour tout ce qui touche aux bits. Trois
+ * plages — et la delegue à un `Format` pour tout ce qui touche aux bits. Trois
  * descripteurs de format d'une centaine de lignes suffisent alors a couvrir les
  * trois architectures, et une quatrieme ne demanderait rien de plus.
  *

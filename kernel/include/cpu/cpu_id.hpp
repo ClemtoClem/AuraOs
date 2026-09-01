@@ -15,13 +15,13 @@
  * ```
  *
  * Employer ces valeurs comme indices de tableau reviendrait a ecrire hors bornes
- * a la premiere machine dont les identifiants ne commencent pas a zero. Le noyau
+ * à la premiere machine dont les identifiants ne commencent pas a zero. Le noyau
  * les traduit donc une fois pour toutes, a l'amorçage, en identifiants logiques
  * denses `0..Count()-1` : c'est CpuId, et c'est le seul identifiant que les
  * couches generiques manipulent.
  *
  * Le sens de traduction inverse — du CpuId vers l'identifiant materiel, dont les
- * backends ont besoin pour s'adresser a un cœur — passe par CpuTopology.
+ * backends ont besoin pour s'adresser à un cœur — passe par CpuTopology.
  */
 
 #include <cstddef>

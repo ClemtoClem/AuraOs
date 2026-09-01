@@ -96,8 +96,8 @@ namespace HAL::CPU {
     bool AreInterruptsEnabled(void);
 
     /**
-     * @brief Section critique RAII : masque les interruptions a la construction
-     *        et restaure *exactement* l'etat precedent a la destruction.
+     * @brief Section critique RAII : masque les interruptions à la construction
+     *        et restaure *exactement* l'etat precedent à la destruction.
      */
     class InterruptGuard {
     public:

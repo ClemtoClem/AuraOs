@@ -21,7 +21,7 @@
  * L'allocation elle-meme reste l'affaire de PhysicalMemoryManager, qui
  * l'interroge.
  *
- * ## Le cas a un seul noeud n'est pas un cas particulier
+ * ## Le cas à un seul noeud n'est pas un cas particulier
  *
  * Une machine sans NUMA declare un nœud unique couvrant toute la RAM. Tout le
  * reste du noyau suit alors le meme chemin de code que sur une machine a quatre
@@ -100,7 +100,7 @@ namespace kernel::memory {
     /**
      * @brief Politique de placement d'une allocation.
      *
-     * Les quatre formes du monde POSIX, ramenees a ce dont un allocateur a
+     * Les quatre formes du monde POSIX, ramenees à ce dont un allocateur a
      * besoin. Elles ne changent que l'*ordre* dans lequel les nœuds sont
      * essayes — jamais le fait qu'une allocation puisse reussir ailleurs, sauf
      * pour Bind qui l'interdit explicitement.
@@ -116,7 +116,7 @@ namespace kernel::memory {
         Preferred,
     };
 
-    /// Contraintes de placement, jointes a une demande d'allocation.
+    /// Contraintes de placement, jointes à une demande d'allocation.
     struct NumaConstraints {
         MemoryPolicy policy = MemoryPolicy::Default;
         /// Nœud vise par Bind et Preferred ; ignore par les deux autres.
@@ -137,7 +137,7 @@ namespace kernel::memory {
      */
     class NumaTopology {
     public:
-        /// Une plage physique rattachee a un nœud.
+        /// Une plage physique rattachee à un nœud.
         struct NodeRange {
             PhysicalRange range{};
             NodeId        node{};

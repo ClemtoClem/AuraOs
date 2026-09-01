@@ -13,7 +13,7 @@
  *
  * ## Ce qui n'existe pas ici
  *
- * Pas de zone HighMemory. Elle n'a de sens qu'en 32 bits, ou le noyau ne peut
+ * Pas de zone HighMemory. Elle n'à de sens qu'en 32 bits, ou le noyau ne peut
  * pas mapper toute la RAM d'un coup ; en 64 bits l'espace virtuel est assez
  * vaste pour tout couvrir.
  *
@@ -87,7 +87,7 @@ namespace kernel::memory {
          * La valeur par defaut — politique Default, noeud invalide — designe le
          * noeud du cœur courant, puis les autres par distance croissante. C'est
          * exactement le comportement d'avant l'existence du NUMA sur une machine
-         * a un seul noeud : aucun appel existant ne change de sens.
+         * à un seul noeud : aucun appel existant ne change de sens.
          */
         NumaConstraints numa{};
 
@@ -106,7 +106,7 @@ namespace kernel::memory {
      *
      * Un allocateur binaire par zone, plus la table de metadonnees partagee.
      *
-     * Invariants : une trame appartient a une seule zone ; toute trame rendue a
+     * Invariants : une trame appartient à une seule zone ; toute trame rendue a
      * l'allocateur y avait ete prise ; la somme des trames libres par zone egale
      * le total rapporte.
      *
@@ -150,7 +150,7 @@ namespace kernel::memory {
 
         // --- Liberation ---
         //
-        // La zone est retrouvee par l'adresse : l'appelant n'a pas a la retenir.
+        // La zone est retrouvee par l'adresse : l'appelant n'a pas à la retenir.
 
         void FreePage(PhysicalPage page);
         void FreePages(PhysicalPage page, std::uint64_t count);

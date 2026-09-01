@@ -25,7 +25,7 @@ FsStatus InitialiseFileSystem(memory::PhysicalMemoryManager& frames, std::uint64
     g_root = new (static_cast<void*>(g_root_storage)) Tmpfs(frames, quota);
     if (!g_root->IsReady()) {
         // La racine n'a pas pu etre creee : le tas est trop serre pour un
-        // système de fichiers, et pretendre le contraire menerait a une faute
+        // système de fichiers, et pretendre le contraire menerait à une faute
         // au premier acces.
         return lib::Err(FsError::NoSpace);
     }

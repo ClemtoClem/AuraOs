@@ -49,7 +49,7 @@ REGISTER_TEST(atomic, arithmetique, kernel::test::Phase::Sync, 1) {
     Atomic<std::uint32_t> valeur{10};
 
     // Toutes les operations Fetch* rendent la valeur *precedente* : c'est ce qui
-    // permet a un compteur de references de savoir qui a pose la derniere.
+    // permet à un compteur de references de savoir qui a pose la derniere.
     KTEST_EXPECT_EQ(valeur.FetchAdd(5), 10u);
     KTEST_EXPECT_EQ(valeur.Load(), 15u);
 
@@ -127,7 +127,7 @@ REGISTER_TEST(spinlock, gardes, kernel::test::Phase::Sync, 11) {
         const LockGuard garde(verrou);
         KTEST_EXPECT_TRUE(verrou.IsHeld());
     }
-    // Le verrou doit etre rendu a la sortie de la portee, sans Unlock explicite.
+    // Le verrou doit etre rendu à la sortie de la portee, sans Unlock explicite.
     KTEST_EXPECT_FALSE(verrou.IsHeld());
 
     {

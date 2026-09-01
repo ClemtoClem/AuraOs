@@ -16,7 +16,7 @@
  *
  * ## Pourquoi un Concept et non une classe de base
  *
- * Meme raison qu'ailleurs dans ce sous-système : le backend est connu a la
+ * Meme raison qu'ailleurs dans ce sous-système : le backend est connu à la
  * compilation, et une table virtuelle sur le chemin d'une faute de page ne
  * paierait rien. `NoSwap` est vide, et un espace d'adressage qui l'emploie ne
  * porte pas un octet de plus qu'avant l'existence de ce fichier.
@@ -33,7 +33,7 @@ namespace kernel::memory {
     /**
      * @brief Jeton designant une page rangee sur le peripherique d'echange.
      *
-     * Sa valeur n'a de sens que pour le backend qui l'a emise. Le VMM ne fait
+     * Sa valeur n'à de sens que pour le backend qui l'a emise. Le VMM ne fait
      * que la conserver et la lui rendre.
      */
     class SwapSlot {

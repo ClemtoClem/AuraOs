@@ -15,7 +15,7 @@
 namespace kernel::fs {
 
     enum class FsError : std::uint8_t {
-        /// Aucun noeud a ce chemin.
+        /// Aucun noeud à ce chemin.
         NotFound,
         /// Un nœud existe deja sous ce nom.
         AlreadyExists,

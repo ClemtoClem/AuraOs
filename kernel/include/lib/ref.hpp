@@ -6,16 +6,16 @@
  * ## Ce qu'ils apportent par rapport a `const T&` et `T&`
  *
  * Une reference C++ ordinaire ne dit rien de la duree de vie de ce qu'elle
- * designe, et se lie volontiers a un temporaire :
+ * designe, et se lie volontiers à un temporaire :
  *
  * @code
  * const Config& mauvais = FabriqueConfig();  // le temporaire meurt aussitot
  * @endcode
  *
- * Ref<T> refuse cette construction a la compilation. Dans un noyau, ou une
+ * Ref<T> refuse cette construction à la compilation. Dans un noyau, ou une
  * reference pendante ne produit pas un plantage franc mais une corruption
  * silencieuse decouverte bien plus tard, la distinction vaut son cout — qui est
- * nul : les deux types se reduisent a un pointeur.
+ * nul : les deux types se reduisent à un pointeur.
  *
  * ## Ce qu'ils n'apportent pas
  *
@@ -35,7 +35,7 @@ namespace kernel::lib {
      *
      * Invariants : ne possede rien, ne libere jamais, et ne peut pas designer un
      * temporaire. La duree de vie de l'objet emprunte doit englober celle du Ref,
-     * ce qui reste a la charge de l'appelant.
+     * ce qui reste à la charge de l'appelant.
      */
     template <typename T>
     class Ref {

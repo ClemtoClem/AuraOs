@@ -238,7 +238,7 @@ REGISTER_TEST(free_list, refus_contiguite, kernel::test::Phase::Pma, 11) {
     KTEST_ASSERT_TRUE(liste.Release(ManagedRange()).IsOk());
 
     // Une liste chainee ne conserve aucune information de voisinage : elle doit
-    // refuser plutot que de rendre des trames dispersees a un appelant qui les
+    // refuser plutot que de rendre des trames dispersees à un appelant qui les
     // attend consecutives.
     KTEST_EXPECT_TRUE(liste.AllocatePages(2).IsError());
     KTEST_EXPECT_TRUE(liste.AllocateOrder(1).IsError());
@@ -534,7 +534,7 @@ REGISTER_TEST(pma, comptage_references, kernel::test::Phase::Pma, 43) {
     const auto page = physical.AllocatePage();
     KTEST_ASSERT_TRUE(page.IsOk());
 
-    // Une trame fraichement allouee appartient a un seul detenteur.
+    // Une trame fraichement allouee appartient à un seul detenteur.
     KTEST_EXPECT_EQ(physical.References(page.Value()), 1u);
 
     // Un second detenteur — ce que produira un fork : la trame est partagee et

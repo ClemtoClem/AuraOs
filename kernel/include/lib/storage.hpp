@@ -11,14 +11,14 @@
  *
  * ## Pourquoi arreter plutot que rapporter
  *
- * Un conteneur qui rapporte l'echec oblige chacun de ses appelants a le
+ * Un conteneur qui rapporte l'echec oblige chacun de ses appelants à le
  * traiter, jusqu'au dernier. Un conteneur qui l'ignore — ce que faisaient
  * `Vector` et `String` — ecrit a l'adresse zero et corrompt la machine sans
  * rien dire. Entre les deux, un noyau qui n'a ni memoire virtuelle utilisateur
  * ni possibilite de tuer un processus pour se soulager n'a pas de troisieme
  * voie : l'epuisement du tas y est un etat dont on ne revient pas.
  *
- * L'arret est donc la seule reponse qui soit a la fois honnete et sure. Elle
+ * L'arret est donc la seule reponse qui soit à la fois honnete et sure. Elle
  * transforme une corruption silencieuse en un message precis.
  *
  * > **Consequence a assumer.** Un chemin de code qui doit survivre a

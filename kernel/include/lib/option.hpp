@@ -268,7 +268,7 @@ namespace kernel::lib {
 
         // --- Transformations ---
 
-        /// Applique `function` a la valeur presente ; propage NONE sinon.
+        /// Applique `function` à la valeur presente ; propage NONE sinon.
         template <typename Function>
         [[nodiscard]] auto Map(Function&& function) const&
             -> Option<std::invoke_result_t<Function, const T&>> {

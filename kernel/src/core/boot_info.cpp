@@ -67,7 +67,7 @@ bool AddProcessor(std::uint64_t hardware_id, bool usable) {
     }
 
     // Le meme processeur peut etre decrit deux fois : l'ACPI declare parfois un
-    // cœur a la fois en Local APIC et en Local x2APIC. Le premier vu gagne.
+    // cœur à la fois en Local APIC et en Local x2APIC. Le premier vu gagne.
     for (std::size_t index = 0; index < g_boot_info.processor_count; ++index) {
         if (g_boot_info.processors[index].hardware_id == hardware_id) {
             return false;

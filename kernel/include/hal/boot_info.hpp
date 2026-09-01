@@ -65,7 +65,7 @@ namespace HAL {
     constexpr std::size_t MAX_PROCESSORS = 64;
 
     /**
-     * @brief Une plage de memoire rattachee a un nœud de proximite.
+     * @brief Une plage de memoire rattachee à un nœud de proximite.
      *
      * Sur une machine multi-socket, la RAM n'est pas equidistante de tous les
      * processeurs : chaque banque est physiquement proche d'un groupe de cœurs
@@ -122,7 +122,7 @@ namespace HAL {
         /**
          * @brief Nœud de proximite de chaque processeur, indexe comme
          *        `processors`. Vaut 0 quand le firmware ne dit rien — une
-         *        machine sans NUMA est une machine a un seul noeud.
+         *        machine sans NUMA est une machine à un seul noeud.
          */
         std::uint32_t processor_node[MAX_PROCESSORS];
 
@@ -162,26 +162,26 @@ namespace HAL {
         BootInfo& MutableBootInfo();
 
         /**
-         * @brief Ajouter une plage a la carte memoire en tenant les compteurs a jour.
+         * @brief Ajouter une plage à la carte memoire en tenant les compteurs a jour.
          * @returns `false` si MAX_MEMORY_REGIONS est atteint ou la plage vide.
          */
         bool AddMemoryRegion(PhysAddr base, std::uint64_t length, MemoryType type);
 
         /**
-         * @brief Ajouter un processeur a la liste, en ignorant les doublons.
+         * @brief Ajouter un processeur à la liste, en ignorant les doublons.
          * @returns `false` si MAX_PROCESSORS est atteint ou l'identifiant deja connu.
          */
         bool AddProcessor(std::uint64_t hardware_id, bool usable);
 
         /**
-         * @brief Rattacher une plage physique a un nœud de proximite.
+         * @brief Rattacher une plage physique à un nœud de proximite.
          * @returns `false` si MAX_MEMORY_AFFINITIES est atteint ou la plage vide.
          */
         bool AddMemoryAffinity(PhysAddr base, std::uint64_t length, std::uint32_t node,
                                bool usable);
 
         /**
-         * @brief Rattacher un processeur deja declare a un nœud de proximite.
+         * @brief Rattacher un processeur deja declare à un nœud de proximite.
          * @returns `false` si l'identifiant materiel est inconnu.
          */
         bool SetProcessorNode(std::uint64_t hardware_id, std::uint32_t node);

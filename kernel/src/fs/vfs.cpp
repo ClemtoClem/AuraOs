@@ -12,7 +12,7 @@ namespace {
      * @brief Tampons de travail de la resolution des liens symboliques.
      *
      * Statiques, et non sur la pile : un chemin fait jusqu'a MAX_PATH octets, et
-     * la resolution en manipule deux a la fois. Un kilo-octet de pile à chaque
+     * la resolution en manipule deux à la fois. Un kilo-octet de pile à chaque
      * ouverture de fichier serait cher paye sur les seize dont dispose le noyau.
      *
      * Leur emploi est entierement contenu dans Walk, appelee verrou tenu : c'est

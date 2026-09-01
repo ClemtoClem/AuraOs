@@ -15,8 +15,8 @@
  *
  * ## Choix des paliers
  *
- * Des puissances de deux seules gaspilleraient jusqu'a la moitie de chaque bloc.
- * Un palier intermédiaire ramène la perte maximale a un tiers, pour seulement
+ * Des puissances de deux seules gaspilleraient jusqu'à la moitie de chaque bloc.
+ * Un palier intermédiaire ramène la perte maximale à un tiers, pour seulement
  * quelques classes de plus. Sous 128 octets, ou se concentrent la plupart des
  * objets d'un noyau, les paliers sont resserres a 16 octets.
  */

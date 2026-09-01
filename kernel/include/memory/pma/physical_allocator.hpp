@@ -4,7 +4,7 @@
  * @brief Contrat des allocateurs de memoire physique.
  *
  * Exprime en Concept plutot qu'en classe de base virtuelle : les couches
- * superieures sont parametrees par leur allocateur, la resolution se fait a la
+ * superieures sont parametrees par leur allocateur, la resolution se fait à la
  * compilation, et il ne reste aucun appel indirect sur le chemin d'allocation —
  * qui est l'un des plus frequents du noyau.
  *

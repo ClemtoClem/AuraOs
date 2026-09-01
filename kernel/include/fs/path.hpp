@@ -105,7 +105,7 @@ namespace kernel::fs {
                     }
 
                     // « . » designe le repertoire courant : le traverser ne mene
-                    // nulle part, et le rendre obligerait chaque appelant a le
+                    // nulle part, et le rendre obligerait chaque appelant à le
                     // filtrer lui-meme.
                     const bool point = (m_end - m_start) == 1 && m_text[m_start] == '.';
                     if (!point || m_start >= length) {
@@ -193,7 +193,7 @@ namespace kernel::fs {
      * @returns InvalidPath si le chemin depasse MAX_DEPTH composants ou si l'un
      *          d'eux depasse MAX_NAME caracteres.
      *
-     * @note Un `..` a la racine reste a la racine, comme sur tout système Unix.
+     * @note Un `..` à la racine reste à la racine, comme sur tout système Unix.
      *       Sans cela, un chemin fabrique — `/../../etc` — permettrait de sortir
      *       du montage, ce qui est exactement l'attaque que cette regle ferme.
      */

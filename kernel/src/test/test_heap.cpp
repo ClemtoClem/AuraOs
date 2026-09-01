@@ -288,7 +288,7 @@ REGISTER_TEST(heap, deux_chemins_melanges, kernel::test::Phase::Heap, 22) {
     const std::uint64_t avant = frames.FreePageCount();
 
     // Alterner petites et grandes allocations : le tas doit reconnaitre la
-    // provenance de chaque bloc a la liberation, sans que l'appelant ne la lui
+    // provenance de chaque bloc à la liberation, sans que l'appelant ne la lui
     // rappelle.
     constexpr std::size_t COUNT = 24;
     void* blocs[COUNT] = {};

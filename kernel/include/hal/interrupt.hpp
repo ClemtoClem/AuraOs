@@ -15,7 +15,7 @@ namespace HAL::Interrupt {
      * @brief Etat du processeur au moment de l'interruption, normalise.
      *
      * Les champs varient de sens d'une architecture a l'autre : ils sont la pour
-     * le diagnostic (panic, debug) et pour permettre a un ordonnanceur de
+     * le diagnostic (panic, debug) et pour permettre à un ordonnanceur de
      * reprendre l'execution, pas pour etre interpretes de maniere portable.
      */
     struct Frame {
@@ -58,7 +58,7 @@ namespace HAL::Interrupt {
     bool InitLocal(void);
 
     /**
-     * @brief Associer un gestionnaire a un vecteur.
+     * @brief Associer un gestionnaire à un vecteur.
      * @param vector  Numero de vecteur absolu (voir ToVector pour les IRQ materielles).
      * @param handler Gestionnaire, ou nullptr pour detacher.
      * @returns `false` si le vecteur est hors bornes.

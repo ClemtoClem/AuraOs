@@ -1,14 +1,14 @@
 #pragma once
 
 /**
- * @brief Tampons destines aux transferts par acces direct a la memoire.
+ * @brief Tampons destines aux transferts par acces direct à la memoire.
  *
- * ## Ce qu'un tampon DMA a de particulier
+ * ## Ce qu'un tampon DMA à de particulier
  *
  * Trois exigences, qu'aucune allocation ordinaire ne satisfait :
  *
  *   - **contiguite physique**, si aucune IOMMU ne s'interpose ;
- *   - **portee**, car un controleur a un nombre limite de bits d'adresse ;
+ *   - **portee**, car un controleur à un nombre limite de bits d'adresse ;
  *   - **coherence de cache**, car sur ARM le processeur et le peripherique ne
  *     voient pas la meme memoire tant qu'on ne l'a pas explicitement demande.
  *
@@ -192,7 +192,7 @@ namespace kernel::memory {
          * @returns Le tampon, ou l'erreur qui l'a empeche. Un controleur limite
          *          en adresse sur une machine dont toute la memoire est haute
          *          echouera par OutOfMemory — ce qui est exact, et bien
-         *          preferable a un tampon inutilisable.
+         *          preferable à un tampon inutilisable.
          */
         [[nodiscard]] MemoryResult<DmaBuffer> Allocate(
             std::uint64_t bytes, const DmaConstraints& constraints = {});

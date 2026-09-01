@@ -4,7 +4,7 @@
  * @brief Lecteur de Device Tree aplati (FDT / DTB).
  *
  * Ni ARM ni RISC-V ne possedent d'equivalent du BIOS pour enumerer le materiel :
- * le firmware transmet a la place un « Device Tree », un arbre de noeuds et de
+ * le firmware transmet à la place un « Device Tree », un arbre de noeuds et de
  * proprietes serialise, entierement en gros-boutiste. Ce module est partage par
  * toutes les architectures qui demarrent de cette facon ; chacune fournit
  * simplement le visiteur qui en extrait ce dont elle a besoin.
@@ -36,7 +36,7 @@ namespace kernel::DeviceTree {
         const char* name;
         /// 1 pour la racine, 2 pour ses enfants directs, etc.
         int depth;
-        /// Nom du nœud parent, ou "" a la racine. Deux noeuds homonymes places
+        /// Nom du nœud parent, ou "" à la racine. Deux noeuds homonymes places
         /// ailleurs dans l'arbre se distinguent ainsi ("cpu@0" sous "/cpus").
         const char* parent;
         /**
@@ -73,15 +73,15 @@ namespace kernel::DeviceTree {
     std::uint64_t ReadCells(const std::uint8_t* source, std::uint32_t cells);
 
     /**
-     * @brief Compare le nom d'un nœud a un prefixe, en ignorant le « @adresse ».
+     * @brief Compare le nom d'un nœud à un prefixe, en ignorant le « @adresse ».
      *        NodeNameMatches("memory@40000000", "memory") vaut `true`.
      */
     bool NodeNameMatches(const char* name, const char* prefix);
 
-    /// Compare le nom d'une propriete a une chaine litterale.
+    /// Compare le nom d'une propriete à une chaine litterale.
     bool PropertyNameIs(const Property& property, const char* name);
 
-    /// Compare la valeur d'une propriete texte a une chaine litterale.
+    /// Compare la valeur d'une propriete texte à une chaine litterale.
     bool PropertyValueIs(const Property& property, const char* text);
 
     // ------------------------------------------------------------------------

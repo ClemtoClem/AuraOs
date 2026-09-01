@@ -7,6 +7,8 @@
  * distinguer un cœur réellement demarre d'un drapeau mal positionne.
  */
 
+#include "cpu/ipi.hpp"
+#include "cpu/shootdown.hpp"
 #include "cpu/smp.hpp"
 #include "cpu/topology.hpp"
 #include "hal/cpu.hpp"
@@ -21,6 +23,8 @@ using kernel::CpuId;
 using kernel::CpuStatus;
 using kernel::memory::Atomic;
 using kernel::memory::MemoryOrder;
+
+namespace Page = kernel::memory::Page;
 
 /// Nombre de cœurs ayant participe au dernier travail collectif.
 Atomic<std::uint64_t> g_participants{0};
@@ -134,7 +138,7 @@ REGISTER_TEST(smp, spinlock_sous_contention, kernel::test::Phase::Smp, 102) {
     // Un compteur *non* atomique, protege par un verrou. C'est le verrou seul
     // qui rend le resultat juste : sans exclusion reelle entre cœurs, des
     // incrementations se perdraient. Le test eprouve donc le Spinlock la ou il
-    // n'avait jamais servi — sous contention veritable, plusieurs cœurs a la
+    // n'avait jamais servi — sous contention veritable, plusieurs cœurs à la
     // fois, et non simulee sur un seul.
     const std::size_t repondus = kernel::RunOnSecondaries(&IncrementerSousVerrou);
     KTEST_ASSERT_EQ(repondus, secondaires);
@@ -183,4 +187,136 @@ REGISTER_TEST(smp, le_registre_per_cpu_designe_le_bon_coeur, kernel::test::Phase
     KTEST_EXPECT_EQ(local, &kernel::Topology().BootCpu());
     KTEST_EXPECT_EQ(local->Id().Value(), kernel::BOOT_CPU.Value());
     KTEST_EXPECT_EQ(local->HardwareId().Value(), HAL::CPU::CoreId());
+}
+
+// ============================================================================
+// INTERRUPTIONS INTER-PROCESSEURS ET INVALIDATION DE TLB
+// ============================================================================
+
+namespace {
+
+Atomic<std::uint64_t> g_reveils{0};
+
+void CompterUnReveil() {
+    g_reveils.FetchAdd(1, MemoryOrder::Release);
+}
+
+} /* namespace */
+
+REGISTER_TEST(ipi, atteint_les_autres_coeurs, kernel::test::Phase::Smp, 110) {
+    const std::size_t autres = kernel::Topology().OnlineCount() - 1;
+    if (autres == 0) {
+        return;
+    }
+
+    // Une action de test remplace momentanement celle du reveil : c'est la
+    // seule raison qui n'ait pas encore de traitement propre.
+    kernel::SetIpiAction(kernel::IpiReason::Wakeup, &CompterUnReveil);
+    g_reveils.Store(0);
+
+    kernel::SendIpiOthers(kernel::IpiReason::Wakeup);
+
+    // L'IPI est asynchrone : on laisse aux destinataires le temps d'arriver.
+    for (std::uint64_t spins = 0;
+         spins < 50'000'000 && g_reveils.Load() < autres; ++spins) {
+        HAL::CPU::Relax();
+    }
+
+    KTEST_EXPECT_EQ(g_reveils.Load(), static_cast<std::uint64_t>(autres));
+
+    kernel::SetIpiAction(kernel::IpiReason::Wakeup, nullptr);
+}
+
+REGISTER_TEST(ipi, une_raison_se_fusionne, kernel::test::Phase::Smp, 111) {
+    const std::size_t autres = kernel::Topology().OnlineCount() - 1;
+    if (autres == 0) {
+        return;
+    }
+
+    kernel::SetIpiAction(kernel::IpiReason::Wakeup, &CompterUnReveil);
+    g_reveils.Store(0);
+
+    // Trois envois coup sur coup. Le champ de bits fusionne les raisons : le
+    // destinataire peut n'en traiter qu'une, et c'est correct — « reveille-toi »
+    // trois fois ne veut rien dire de plus qu'une fois. Ce qu'on exige, c'est
+    // qu'au moins une soit traitee, et qu'aucun envoi ne soit perdu au point
+    // que le compteur reste a zero.
+    for (int envoi = 0; envoi < 3; ++envoi) {
+        kernel::SendIpiOthers(kernel::IpiReason::Wakeup);
+    }
+
+    for (std::uint64_t spins = 0;
+         spins < 50'000'000 && g_reveils.Load() < autres; ++spins) {
+        HAL::CPU::Relax();
+    }
+
+    KTEST_EXPECT_GE(g_reveils.Load(), static_cast<std::uint64_t>(autres));
+    KTEST_EXPECT_LE(g_reveils.Load(), static_cast<std::uint64_t>(autres * 3));
+
+    kernel::SetIpiAction(kernel::IpiReason::Wakeup, nullptr);
+}
+
+REGISTER_TEST(shootdown, les_autres_coeurs_invalident, kernel::test::Phase::Smp, 112) {
+    const std::size_t autres = kernel::Topology().OnlineCount() - 1;
+
+    const std::uint64_t avant = kernel::ShootdownCount();
+
+    // Une plage quelconque : ce qu'on mesure n'est pas l'effet de
+    // l'invalidation — invisible par construction — mais le fait que chaque
+    // coeur distant l'ait bel et bien executee et acquittee.
+    kernel::ShootdownRange(kernel::memory::VirtualRange::FromLength(
+        kernel::memory::VirtualAddress{0x2000'0000}, 4 * Page::SIZE));
+
+    const std::uint64_t apres = kernel::ShootdownCount();
+
+    // Un coeur distant par invalidation : ni moins — l'emetteur aurait alors
+    // repris la main sans garantie — ni un compte qui n'avance pas du tout.
+    KTEST_EXPECT_EQ(apres - avant, static_cast<std::uint64_t>(autres));
+}
+
+REGISTER_TEST(shootdown, l_emetteur_attend_reellement, kernel::test::Phase::Smp, 113) {
+    const std::size_t autres = kernel::Topology().OnlineCount() - 1;
+    if (autres == 0) {
+        return;
+    }
+
+    // Dix invalidations de suite. Si l'emetteur ne faisait qu'envoyer sans
+    // attendre, le compte des invalidations distantes serait inferieur au
+    // nombre d'envois — les demandes se recouvriraient et seraient fusionnees.
+    const std::uint64_t avant = kernel::ShootdownCount();
+
+    for (int tour = 0; tour < 10; ++tour) {
+        kernel::ShootdownAll();
+    }
+
+    KTEST_EXPECT_EQ(kernel::ShootdownCount() - avant,
+                    static_cast<std::uint64_t>(autres * 10));
+}
+
+REGISTER_TEST(shootdown, survit_a_la_contention_sur_verrou, kernel::test::Phase::Smp, 114) {
+    const std::size_t autres = kernel::Topology().OnlineCount() - 1;
+    if (autres == 0) {
+        return;
+    }
+
+    // Le cas qui aurait bloque sans le crochet des boucles d'attente : une
+    // invalidation demandee alors que les autres coeurs se disputent un verrou,
+    // interruptions masquees. Sans SpinHook, aucun d'eux ne repondrait, et
+    // l'emetteur tournerait jusqu'a expiration du delai.
+    g_protege = 0;
+
+    const std::uint64_t avant = kernel::ShootdownCount();
+
+    // Les secondaires martelent le verrou pendant que ce coeur invalide.
+    kernel::SetIpiAction(kernel::IpiReason::Wakeup, &IncrementerSousVerrou);
+    kernel::SendIpiOthers(kernel::IpiReason::Wakeup);
+
+    for (int tour = 0; tour < 20; ++tour) {
+        kernel::ShootdownAll();
+    }
+
+    KTEST_EXPECT_EQ(kernel::ShootdownCount() - avant,
+                    static_cast<std::uint64_t>(autres * 20));
+
+    kernel::SetIpiAction(kernel::IpiReason::Wakeup, nullptr);
 }

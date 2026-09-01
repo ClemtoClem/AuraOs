@@ -17,7 +17,7 @@
  * ## Convention
  *
  * Bit a zero : trame libre. Une reserve fraichement mise a zero est donc
- * entierement libre, ce qui correspond a ce que rend l'allocateur d'amorçage. La
+ * entierement libre, ce qui correspond à ce que rend l'allocateur d'amorçage. La
  * reservation est l'operation explicite, pas la liberation.
  */
 

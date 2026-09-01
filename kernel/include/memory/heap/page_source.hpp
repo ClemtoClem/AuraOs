@@ -74,7 +74,7 @@ namespace kernel::memory {
             m_frames->FreePages(PointerToPage(pointer), pages);
         }
 
-        /// Trame physique correspondant a un pointeur du mappage direct.
+        /// Trame physique correspondant à un pointeur du mappage direct.
         [[nodiscard]] static PhysicalPage PointerToPage(const void* pointer) {
             const auto address = reinterpret_cast<std::uint64_t>(pointer);
             return PhysicalPage::Containing(

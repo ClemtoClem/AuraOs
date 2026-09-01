@@ -44,7 +44,7 @@ VirtualRange At(std::uint64_t offset, std::uint64_t pages) {
                                     pages * Page::SIZE);
 }
 
-/// Faute simulee : le gestionnaire ne se fie pas a la cause, mais aux tables.
+/// Faute simulee : le gestionnaire ne se fie pas à la cause, mais aux tables.
 PageFault Fault(VirtualAddress address, AccessType access) {
     PageFault fault{};
     fault.address = address;
@@ -75,7 +75,7 @@ std::uint32_t References(Space& space, VirtualAddress address) {
 // Peripherique d'echange de test
 // ----------------------------------------------------------------------------
 
-/// Deux pages suffisent : le test n'evince qu'une page a la fois.
+/// Deux pages suffisent : le test n'evince qu'une page à la fois.
 constexpr std::size_t SWAP_SLOTS = 2;
 
 /// En .bss, et non dans l'objet : un espace d'adressage vit sur la pile des
@@ -84,7 +84,7 @@ std::uint8_t g_swap_storage[SWAP_SLOTS][Page::SIZE];
 bool         g_swap_used[SWAP_SLOTS];
 
 /**
- * @brief Un peripherique d'echange adosse a la RAM.
+ * @brief Un peripherique d'echange adosse à la RAM.
  *
  * Il ne prouve evidemment rien sur un vrai disque — mais il prouve tout ce que
  * le VMM doit garantir : que le contenu part, que la trame est rendue, que la
@@ -139,7 +139,7 @@ REGISTER_TEST(lazy, zone_declaree_sans_trame, kernel::test::Phase::Late, 10) {
     auto& frames = kernel::memory::PhysicalMemory();
 
     // Deux lignes de base : l'espace consomme ses tables des sa creation, et
-    // c'est a la destruction qu'il les rend. Confondre les deux ferait paraitre
+    // c'est à la destruction qu'il les rend. Confondre les deux ferait paraitre
     // une fuite la ou il n'y a qu'une racine de table.
     const std::uint64_t avant_espace = frames.FreePageCount();
 

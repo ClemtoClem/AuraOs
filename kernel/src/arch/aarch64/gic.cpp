@@ -15,6 +15,9 @@ namespace {
     constexpr HAL::VirtAddr GICD_IPRIORITYR = DISTRIBUTOR_BASE + 0x400; // Priorité (1 octet/INTID)
     constexpr HAL::VirtAddr GICD_ITARGETSR  = DISTRIBUTOR_BASE + 0x800; // Cœur cible (1 octet/INTID)
 
+    /// Registre d'emission des interruptions logicielles entre coeurs.
+    constexpr HAL::VirtAddr GICD_SGIR = DISTRIBUTOR_BASE + 0xF00;
+
     // --- Registres de l'interface CPU (GICC) ---
     constexpr HAL::VirtAddr GICC_CTLR = CPU_INTERFACE_BASE + 0x00; // Contrôle de l'interface
     constexpr HAL::VirtAddr GICC_PMR  = CPU_INTERFACE_BASE + 0x04; // Seuil de priorité
@@ -102,6 +105,22 @@ std::uint32_t Acknowledge(void) {
 
 void EndOfInterrupt(std::uint32_t interrupt_id) {
     HAL::IO::MmioWrite32(GICC_EOIR, interrupt_id);
+}
+
+void SendSoftwareInterrupt(std::uint32_t target_index, std::uint32_t sgi_id) {
+    if (sgi_id > 15 || target_index > 7) {
+        return;
+    }
+
+    // Champ de destinataires explicite (filtre 0), un seul bit arme. Les SGI
+    // portent les INTID 0 a 15 et sont les seules interruptions qu'un coeur
+    // puisse lever chez un autre.
+    const std::uint32_t commande = (1u << (16 + target_index)) | sgi_id;
+
+    // La barriere precede l'envoi : ce que l'emetteur a ecrit en memoire doit
+    // etre visible du destinataire avant que celui-ci ne soit interrompu.
+    HAL::IO::Barrier();
+    HAL::IO::MmioWrite32(GICD_SGIR, commande);
 }
 
 void SetPriority(std::uint32_t interrupt_id, std::uint8_t priority) {

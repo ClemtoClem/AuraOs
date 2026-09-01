@@ -12,7 +12,7 @@
  *
  * Il convient a l'amorçage, aux configurations tres contraintes, et servira de
  * cache par cœur au-dessus de l'allocateur binaire (jalon 5) : la ou l'on ne
- * demande jamais qu'une trame a la fois, payer une recherche n'aurait pas de sens.
+ * demande jamais qu'une trame à la fois, payer une recherche n'aurait pas de sens.
  *
  * ## Ou vivent les chainages
  *
@@ -49,7 +49,7 @@ namespace kernel::memory {
         FreeListAllocator& operator=(const FreeListAllocator&) = delete;
 
         /**
-         * @brief Rattache l'allocateur a une table de metadonnees.
+         * @brief Rattache l'allocateur à une table de metadonnees.
          *
          * La liste est vide au depart : les trames arrivent par Release().
          */
@@ -65,7 +65,7 @@ namespace kernel::memory {
          *
          * Une liste chainee ne conserve aucune information de voisinage : elle
          * ne peut pas garantir la contiguite. Renvoyer NoSpace est plus honnete
-         * que de rendre des trames dispersees a un appelant qui les attend
+         * que de rendre des trames dispersees à un appelant qui les attend
          * consecutives — un tampon DMA, par exemple.
          */
         [[nodiscard]] MemoryResult<PhysicalPage> AllocatePages(std::uint64_t count);

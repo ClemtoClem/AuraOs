@@ -62,7 +62,7 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Registre dont la lecture est interdite a la compilation.
+     * @brief Registre dont la lecture est interdite à la compilation.
      *
      * @code
      * WriteOnly<std::uint8_t> emission{uart + 0};
@@ -88,7 +88,7 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Registre dont l'ecriture est interdite a la compilation.
+     * @brief Registre dont l'ecriture est interdite à la compilation.
      *
      * Symetrique du precedent : registres d'état, identifiants materiels,
      * compteurs. Ecrire dedans est au mieux sans effet, au pire destructeur.

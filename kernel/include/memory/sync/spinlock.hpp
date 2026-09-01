@@ -32,12 +32,37 @@
 namespace kernel::memory {
 
     /**
+     * @brief Travail a executer pendant qu'un coeur attend un verrou.
+     *
+     * ## Pourquoi ce crochet existe
+     *
+     * Un coeur qui attend un verrou le fait les interruptions **masquees**, si
+     * le verrou est un IrqSpinlock. Il ne peut donc pas repondre à une
+     * interruption inter-processeur — et si le detenteur du verrou attend
+     * justement sa reponse, les deux tournent indefiniment.
+     *
+     * C'est exactement la situation d'une invalidation de TLB : le coeur A tient
+     * le verrou de l'espace d'adressage et attend que B ait invalide ; B attend
+     * ce meme verrou, interruptions masquees. Aucun des deux ne cede.
+     *
+     * Le crochet ferme ce cycle : la boucle d'attente traite les demandes en
+     * cours au lieu de seulement patienter. Il est installe par la couche SMP,
+     * et vaut nullptr tant qu'un seul coeur s'execute.
+     */
+    using SpinHook = void (*)();
+
+    void SetSpinHook(SpinHook hook);
+
+    /// Appelee a chaque tour d'attente. Ne fait rien si aucun crochet n'est pose.
+    void RunSpinHook();
+
+    /**
      * @brief Verrou non reentrant, sans protection contre les interruptions.
      *
      * Invariants : un cœur qui detient le verrou ne doit pas tenter de le
      * reprendre — il s'auto-bloquerait. Un verrou pris dans un contexte
      * susceptible d'etre interrompu par un gestionnaire qui le prend aussi doit
-     * etre un IrqSpinlock et non celui-ci ; c'est le classique interblocage a un
+     * etre un IrqSpinlock et non celui-ci ; c'est le classique interblocage à un
      * seul cœur.
      *
      * Garanties SMP : sur, sans allocation, sans dependance a l'ordonnanceur.
@@ -57,6 +82,10 @@ namespace kernel::memory {
                     return;
                 }
                 while (m_held.Load(MemoryOrder::Relaxed) != 0) {
+                    // Attendre ne suffit pas : un coeur qui patiente les
+                    // interruptions masquees doit traiter ce qu'on lui demande,
+                    // sans quoi il bloque celui qui l'attend. Voir SpinHook.
+                    RunSpinHook();
                     HAL::CPU::Relax();
                 }
             }
@@ -99,7 +128,7 @@ namespace kernel::memory {
      * cœur ; son gestionnaire veut le meme verrou. Il boucle indéfiniment, en
      * attendant un verrou que seul le code interrompu pourrait rendre. Le cœur
      * est mort, et aucun autre processeur n'est en cause : l'interblocage tient
-     * a un seul cœur.
+     * à un seul cœur.
      *
      * Tout verrou susceptible d'etre pris depuis un gestionnaire d'interruption
      * doit donc masquer les interruptions pendant qu'il est tenu.
@@ -170,10 +199,10 @@ namespace kernel::memory {
      * @brief Politique de verrouillage inerte.
      *
      * Les allocateurs sont parametres par leur politique de verrouillage (voir
-     * la composition decrite au jalon 4). Un allocateur confine a un seul cœur
+     * la composition decrite au jalon 4). Un allocateur confine à un seul cœur
      * — cache per-CPU, structure d'amorçage anterieure au demarrage des autres
      * harts — n'a rien a verrouiller : cette politique fait disparaitre le cout
-     * a la compilation, sans dupliquer le code de l'allocateur.
+     * à la compilation, sans dupliquer le code de l'allocateur.
      */
     class NullLock {
     public:

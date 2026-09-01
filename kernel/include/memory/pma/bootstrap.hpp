@@ -121,7 +121,7 @@ namespace kernel::memory {
      * @brief Instance unique du noyau.
      *
      * Sans constructeur a executer : l'objet est entierement nul en .bss, ce qui
-     * evite toute dependance a une initialisation statique — que les scripts
+     * evite toute dependance à une initialisation statique — que les scripts
      * d'edition de liens du projet n'exécutent de toute facon pas.
      */
     [[nodiscard]] BootstrapAllocator& Bootstrap();

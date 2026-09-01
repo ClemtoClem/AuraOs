@@ -3,7 +3,7 @@
  *
  * Ils s'attachent moins aux operations qu'aux **invariants de propriété** :
  * qui possède le bloc, qui le libère, et combien de fois. C'est la ou les deux
- * conteneurs se trompaient, et une erreur y est invisible jusqu'a la corruption.
+ * conteneurs se trompaient, et une erreur y est invisible jusqu'à la corruption.
  *
  * Le type `Compte` sert de témoin : il enregistre chaque construction et chaque
  * destruction. Une fuite ou une double destruction se voient alors directement,
@@ -101,7 +101,7 @@ REGISTER_TEST(vector, cycle_de_vie_des_elements, kernel::test::Phase::Heap, 41) 
 
         temoins.PopBack();
         // pop_back doit détruire, et non se contenter de décrémenter la taille :
-        // sinon un element garde ses ressources jusqu'a la mort du vecteur.
+        // sinon un element garde ses ressources jusqu'à la mort du vecteur.
         KTEST_EXPECT_EQ(temoins.GetSize(), std::size_t{19});
     }
 
@@ -215,7 +215,7 @@ REGISTER_TEST(vector, reserve_ne_reduit_jamais, kernel::test::Phase::Heap, 46) {
 // STRING
 // ============================================================================
 
-REGISTER_TEST(string, vide_n_alloue_pas, kernel::test::Phase::Heap, 50) {
+REGISTER_TEST(string, vider_n_alloue_pas, kernel::test::Phase::Heap, 50) {
     String vide;
 
     KTEST_EXPECT_TRUE(vide.IsEmpty());

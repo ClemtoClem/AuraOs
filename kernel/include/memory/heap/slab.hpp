@@ -25,7 +25,7 @@
  * Les slabs vides, partiellement remplis et pleins sont chaines séparément.
  * L'allocation sert d'abord depuis un partiel — c'est ce qui concentre les
  * objets vivants sur peu de pages et permet d'en rendre d'autres. Un slab
- * devenu vide est rendu a la source, sauf le dernier : le garder evite de
+ * devenu vide est rendu à la source, sauf le dernier : le garder evite de
  * relâcher puis reprendre une page à chaque oscillation autour d'un seuil.
  */
 
@@ -72,23 +72,23 @@ namespace kernel::memory {
 
     // L'en-tête est retranche de l'espace utile de chaque page : quarante octets
     // coutent cinq objets de huit sur une page de quatre kilooctets. La borne
-    // n'a rien d'arbitraire — elle empêche qu'un champ ajoute a la légère ne se
+    // n'a rien d'arbitraire — elle empêche qu'un champ ajoute à la légère ne se
     // paie sur toutes les pages du tas.
     static_assert(sizeof(SlabHeader) <= 48, "L'en-tete se paie sur l'espace utile");
 
     /**
      * @brief Cache d'objets d'une taille donnee.
      *
-     * Invariants : tout objet rendu par Allocate appartient a un slab de ce
+     * Invariants : tout objet rendu par Allocate appartient à un slab de ce
      * cache ; la somme des objets libres des trois listes est exacte.
      *
-     * Propriété : le cache possède ses pages et les rend a la source quand un
+     * Propriété : le cache possède ses pages et les rend à la source quand un
      * slab se vide. Les objets, eux, appartiennent a l'appelant entre Allocate
      * et Free.
      *
      * Garanties SMP : le verrou est un paramètre de type. IrqSpinlock par
      * défaut, l'allocation pouvant survenir depuis un gestionnaire
-     * d'interruption ; NullLock pour un cache confine a un seul cœur.
+     * d'interruption ; NullLock pour un cache confine à un seul cœur.
      */
     template <PageSource Source, typename LockPolicy = IrqSpinlock>
     class SlabCache {
@@ -175,7 +175,7 @@ namespace kernel::memory {
         /**
          * @brief Rend un objet au cache.
          *
-         * Un pointeur qui n'appartient pas a ce cache interrompt le noyau : le
+         * Un pointeur qui n'appartient pas à ce cache interrompt le noyau : le
          * laisser passer chaînerait de la mémoire étrangère dans la liste libre,
          * et la corruption ne se manifesterait que bien plus tard.
          */
@@ -238,7 +238,7 @@ namespace kernel::memory {
             }
         }
 
-        /// Rend a la source tous les slabs vides.
+        /// Rend à la source tous les slabs vides.
         void Trim() {
             const LockGuard guard(m_lock);
             while (m_empty != nullptr) {

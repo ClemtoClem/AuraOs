@@ -42,7 +42,7 @@ void* memcpy(void* destination, const void* source, std::size_t count) {
     const auto* origin = static_cast<const std::uint8_t*>(source);
 
     // La copie par mots n'est tentee que si les deux pointeurs partagent le meme
-    // alignement : sur AArch64, un acces non aligne a de la memoire de type
+    // alignement : sur AArch64, un acces non aligne à de la memoire de type
     // Device (cas avant l'activation de la MMU) leve une exception.
     const auto misalignment = reinterpret_cast<std::uintptr_t>(target) & 7u;
     if (misalignment == (reinterpret_cast<std::uintptr_t>(origin) & 7u)) {

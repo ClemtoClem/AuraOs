@@ -189,8 +189,8 @@ bool RunPhase(Phase phase) {
         context.Begin(test_case.suite, test_case.name);
         Console::Printf("  %s.%s ", test_case.suite, test_case.name);
 
-        // Remplissage jusqu'a une colonne fixe, pour que les verdicts s'alignent.
-        constexpr std::size_t COLUMN = 44;
+        // Remplissage jusqu'à une colonne fixe, pour que les verdicts s'alignent.
+        constexpr std::size_t COLUMN = 54;
         std::size_t written = 3 + strlen(test_case.suite) + strlen(test_case.name);
         while (written < COLUMN) {
             Console::Print(".");

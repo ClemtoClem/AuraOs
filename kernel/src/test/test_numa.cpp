@@ -1,7 +1,7 @@
 /**
  * @brief Tests de la topologie de proximite et du placement des allocations.
  *
- * Ils s'exécutent sur une machine a un seul noeud comme sur une machine a
+ * Ils s'exécutent sur une machine à un seul noeud comme sur une machine a
  * plusieurs, et c'est voulu : la moitie des proprietes verifiees ici — densite
  * de la numerotation, coherence de NodeOf, absence de fuite — doivent tenir
  * dans les deux cas. Les tests qui exigent réellement plusieurs noeuds le disent
@@ -54,7 +54,7 @@ REGISTER_TEST(numa, plages_coherentes, kernel::test::Phase::Pma, 61) {
         KTEST_EXPECT_LT(described.node.Index(), numa.Count());
 
         // Chaque adresse de la plage doit se retrouver dans son propre noeud :
-        // c'est la seule chose que le gestionnaire physique demande a cette
+        // c'est la seule chose que le gestionnaire physique demande à cette
         // table, et il la demande à chaque liberation.
         const auto debut = numa.NodeOf(described.range.Start());
         KTEST_ASSERT_TRUE(debut.IsSome());
@@ -204,7 +204,7 @@ REGISTER_TEST(numa, entrelacement_repartit_les_allocations, kernel::test::Phase:
     const auto& numa     = kernel::memory::Numa();
 
     if (!numa.IsDistributed()) {
-        // Sur une machine a un seul noeud, entrelacer n'a rien a repartir. Le
+        // Sur une machine à un seul noeud, entrelacer n'a rien a repartir. Le
         // test ne peut rien prouver : mieux vaut le dire que le faire passer.
         KTEST_EXPECT_TRUE(numa.Count() == 1);
         return;
@@ -252,7 +252,7 @@ REGISTER_TEST(numa, statistiques_local_et_distant, kernel::test::Phase::Pma, 68)
     const auto page = physical.AllocatePages(1, constraints);
     KTEST_ASSERT_TRUE(page.IsOk());
 
-    // Une allocation sans contrainte, sur une machine dont le nœud local a de
+    // Une allocation sans contrainte, sur une machine dont le nœud local à de
     // la memoire, doit etre servie localement. Sans ce compteur, une politique
     // qui ne ferait rien rendrait exactement les memes adresses valides.
     KTEST_EXPECT_GT(physical.LocalAllocations(), local_avant);

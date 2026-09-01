@@ -8,12 +8,12 @@ namespace kernel::lib::storage {
 namespace {
 
     /**
-     * @brief Alignement que le tas garantit sans qu'on ait a le demander.
+     * @brief Alignement que le tas garantit sans qu'on ait à le demander.
      *
      * Les objets d'un slab se suivent a des decalages multiples de leur classe
      * de taille, derriere un en-tete lui-meme aligne : huit octets sont donc
      * toujours acquis. Au-dela, il faut passer par les surcharges alignees, sans
-     * quoi un type sur-aligne tomberait a une adresse impaire de son point de
+     * quoi un type sur-aligne tomberait à une adresse impaire de son point de
      * vue — ce que le materiel refuse sur AArch64 et RISC-V.
      */
     constexpr std::size_t IMPLICIT_ALIGNMENT = alignof(void*);

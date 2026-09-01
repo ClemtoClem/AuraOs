@@ -31,6 +31,11 @@ namespace riscv64 {
         [[nodiscard]] static kernel::HardwareCpuId CurrentHardwareId();
 
         [[nodiscard]] static kernel::memory::PhysicalAddress Trampoline();
+
+        // --- Interruptions inter-processeurs ---
+
+        [[nodiscard]] static bool InitialiseIpi();
+        static void               SendIpi(kernel::HardwareCpuId target);
     };
 
 } /* namespace riscv64 */

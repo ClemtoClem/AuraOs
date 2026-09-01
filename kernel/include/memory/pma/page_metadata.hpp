@@ -6,7 +6,7 @@
  * ## A quoi elles servent
  *
  * Un allocateur qui ne saurait que « libre » ou « occupee » suffirait a
- * distribuer des pages. Il ne suffit pas a un noyau : le buddy a besoin de
+ * distribuer des pages. Il ne suffit pas à un noyau : le buddy a besoin de
  * connaitre l'ordre et l'etat de la trame voisine pour fusionner, le
  * Copy-on-Write a besoin de savoir combien d'espaces d'adressage partagent une
  * trame, et le slab a besoin de retrouver le cache d'origine d'une page rendue.
@@ -22,7 +22,7 @@
  * 0xFD00000000, soit 1 Tio d'etendue totale pour 128 Mio de RAM. Se dimensionner
  * sur la borne haute reserverait 4 Gio de metadonnees pour decrire 128 Mio.
  *
- * L'indexation est de meme relative a la premiere trame utilisable : sur ARM et
+ * L'indexation est de meme relative à la premiere trame utilisable : sur ARM et
  * RISC-V la RAM commence a 1 ou 2 Gio, et un tableau partant de la trame zero
  * gaspillerait des megaoctets a decrire un trou.
  *
@@ -55,7 +55,7 @@ namespace kernel::memory {
         Reserved = 1u << 1,
         /// Premiere trame d'un bloc buddy ; les suivantes n'ont pas d'ordre propre.
         Head     = 1u << 2,
-        /// Appartient a un slab (jalon 4).
+        /// Appartient à un slab (jalon 4).
         Slab     = 1u << 3,
         /// Ne peut etre ni deplacee ni evincee — cible de DMA en cours.
         Pinned   = 1u << 4,

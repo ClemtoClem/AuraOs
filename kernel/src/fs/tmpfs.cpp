@@ -374,7 +374,7 @@ Tmpfs::Tmpfs(memory::PhysicalMemoryManager& frames, std::uint64_t quota)
     m_root = CreateNode(NodeKind::Directory);
     if (m_root != nullptr) {
         // La racine n'a pas d'entree de repertoire qui la nomme, mais elle doit
-        // survivre : le lien est pose a la main.
+        // survivre : le lien est pose à la main.
         m_root->AddLink();
     }
 }

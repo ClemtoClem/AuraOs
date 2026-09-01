@@ -16,7 +16,7 @@
  *
  * ## Ordre d'execution
  *
- * Un test appartient a une Phase, qui correspond a un point precis de la
+ * Un test appartient à une Phase, qui correspond à un point precis de la
  * sequence de démarrage : un test du gestionnaire physique ne peut pas
  * s'executer avant que celui-ci n'existe. A l’intérieur d'une phase, le champ
  * `order` départage. Le lanceur trie sur (phase, order, suite, name) : l'ordre

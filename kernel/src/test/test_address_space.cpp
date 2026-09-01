@@ -222,7 +222,7 @@ REGISTER_TEST(address_space, zone_anonyme, kernel::test::Phase::Vmm, 31) {
 REGISTER_TEST(address_space, zone_physique, kernel::test::Phase::Vmm, 32) {
     auto& frames = kernel::memory::PhysicalMemory();
 
-    // Une trame prise a la main : elle joue le role d'un peripherique projete,
+    // Une trame prise à la main : elle joue le role d'un peripherique projete,
     // dont les adresses ne viennent pas du gestionnaire physique.
     const auto externe = frames.AllocatePage();
     KTEST_ASSERT_TRUE(externe.IsOk());
@@ -249,7 +249,7 @@ REGISTER_TEST(address_space, zone_physique, kernel::test::Phase::Vmm, 32) {
     }
 
     // La trame ne doit PAS avoir ete rendue : elle n'appartenait pas a l'espace.
-    // La rendre reviendrait a la remettre en circulation alors qu'un
+    // La rendre reviendrait à la remettre en circulation alors qu'un
     // peripherique s'en sert encore.
     KTEST_EXPECT_EQ(frames.FreePageCount(), avant);
 

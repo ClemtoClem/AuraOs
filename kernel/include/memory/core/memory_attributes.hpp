@@ -20,7 +20,7 @@
 namespace kernel::memory {
 
     /**
-     * @brief Droits d'acces a une page.
+     * @brief Droits d'acces à une page.
      *
      * L'enumeration est fermee plutot que combinable par OU : le backend n'a
      * qu'une poignee de cas a traduire, et les combinaisons absurdes — ou
@@ -49,7 +49,7 @@ namespace kernel::memory {
         ReadWriteExecute,    ///< Tout permis. A eviter, voir la note ci-dessous.
     };
 
-    // Une page RWX permet a une ecriture erronee de devenir du code execute :
+    // Une page RWX permet à une ecriture erronee de devenir du code execute :
     // c'est le point de depart de la plupart des exploitations memoire. Le
     // sous-système ne l'interdit pas — le chargement d'un module en a besoin —
     // mais aucune de ses valeurs par defaut ne l'emploie.
@@ -110,7 +110,7 @@ namespace kernel::memory {
         return type == MemoryType::Device;
     }
 
-    /// Niveau de privilege requis pour acceder a la page.
+    /// Niveau de privilege requis pour acceder à la page.
     enum class Privilege : std::uint8_t {
         Kernel,  ///< Ring 0 / EL1 / mode superviseur uniquement.
         User,    ///< Egalement accessible depuis Ring 3 / EL0 / mode utilisateur.

@@ -96,7 +96,7 @@ MemoryStatus PhysicalMemoryManager::Initialise(const HAL::BootInfo& info,
 
     // --- Table de metadonnees ---
     // Dimensionnee sur les seules regions utilisables. Voir la note de
-    // page_metadata.hpp : se fier a la borne haute de la carte reserverait ici
+    // page_metadata.hpp : se fier à la borne haute de la carte reserverait ici
     // 4 Gio de metadonnees pour decrire 128 Mio de RAM.
     const PhysicalRange span = UsableFrameSpan(info);
     if (span.IsEmpty()) {
@@ -123,7 +123,7 @@ MemoryStatus PhysicalMemoryManager::Initialise(const HAL::BootInfo& info,
     ObstacleSet obstacles = ObstacleSet::FromBootInfo(info);
 
     // La part de la reserve d'amorçage deja consommee contient la table de
-    // metadonnees qu'on vient d'allouer : la distribuer reviendrait a la faire
+    // metadonnees qu'on vient d'allouer : la distribuer reviendrait à la faire
     // ecraser par le premier appelant venu. Elle rejoint donc les obstacles,
     // *avant* tout versement — un allocateur binaire ayant deja fusionne ses
     // blocs, il serait impossible de l'en retrancher apres coup.
@@ -280,7 +280,7 @@ MemoryResult<PhysicalPage> PhysicalMemoryManager::AllocateInNode(
             continue;
         }
 
-        // La zone borne deja l'adresse haute a la granularite de la zone ; ce
+        // La zone borne deja l'adresse haute à la granularite de la zone ; ce
         // controle rattrape le cas ou max_address tombe au milieu d'une zone.
         const PhysicalAddress last =
             page.Value().Address() + (PagesInOrder(order) << Page::SHIFT) - 1;

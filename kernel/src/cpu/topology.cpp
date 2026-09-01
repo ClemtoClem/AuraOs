@@ -7,7 +7,7 @@ namespace kernel {
 
 namespace {
 
-    // En .bss, a la maniere des autres singletons du noyau : aucun constructeur
+    // En .bss, à la maniere des autres singletons du noyau : aucun constructeur
     // statique n'est execute ici, et un objet tout a zero est deja dans un etat
     // valide — non initialise, mais coherent.
     CpuTopology g_topology;

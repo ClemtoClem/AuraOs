@@ -31,7 +31,7 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Adresse virtuelle par laquelle le noyau accede a une trame physique.
+     * @brief Adresse virtuelle par laquelle le noyau accede à une trame physique.
      *
      * Les tables de traduction doivent etre lisibles et modifiables par le noyau
      * lui-meme : il lui faut donc une facon d'atteindre n'importe quelle trame.

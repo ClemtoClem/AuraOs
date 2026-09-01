@@ -1,10 +1,10 @@
 #pragma once
 
 /**
- * @brief Etat logiciel propre a un processeur.
+ * @brief Etat logiciel propre à un processeur.
  *
  * Chaque cœur possede un CpuLocal et un seul. La structure rassemble tout ce
- * qui n'a de sens que pour un cœur donne : son identite, son etat d'avancement
+ * qui n'à de sens que pour un cœur donne : son identite, son etat d'avancement
  * dans la sequence de demarrage, sa pile noyau, le fil qu'il execute, son
  * ordonnanceur local et ses compteurs.
  *
@@ -50,7 +50,7 @@ namespace kernel {
         Starting,     ///< Reveille, n'a pas encore signale son arrivee.
         Online,       ///< Operationnel : il execute du code du noyau.
         Stopping,     ///< On lui a demande de s'arreter.
-        Halted,       ///< Arrete ; il ne repondra plus qu'a un nouveau demarrage.
+        Halted,       ///< Arrete ; il ne repondra plus qu'à un nouveau demarrage.
     };
 
     /// Nom lisible d'un etat, pour les journaux et les tests.
@@ -122,7 +122,7 @@ namespace kernel {
     private:
         friend class CpuTopology;
 
-        /// Reserve a CpuTopology : l'identite ne se fixe qu'a la construction
+        /// Reserve a CpuTopology : l'identite ne se fixe qu'à la construction
         /// de la table, et ne change plus jamais ensuite.
         void Describe(CpuId id, HardwareCpuId hardware_id, bool usable) {
             m_id          = id;

@@ -2,6 +2,7 @@
 
 #include "arch/current_paging.hpp"
 #include "arch/current_smp.hpp"
+#include "cpu/ipi.hpp"
 #include "cpu/topology.hpp"
 #include "hal/cpu.hpp"
 #include "hal/interrupt.hpp"
@@ -19,7 +20,7 @@ namespace {
     /**
      * @brief Le cœur en cours de réveil.
      *
-     * Les cœurs demarrent un a un : ce pointeur designe sans ambiguite celui
+     * Les cœurs demarrent un à un : ce pointeur designe sans ambiguite celui
      * qui vient d'etre reveille, et lui evite d'avoir a deviner quel CpuLocal
      * lui revient — ce qui exigerait un protocole d'attribution entre cœurs
      * qui n'ont encore aucun moyen de communiquer.
@@ -96,14 +97,25 @@ extern "C" [[noreturn]] void SecondaryEntry(std::uint64_t hardware_id) {
     // manifesterait bien plus tard, sur une faute de page devenue fatale.
     (void)HAL::Interrupt::InitLocal();
 
+    // La reception des IPI est locale a chaque coeur : sans cet appel, celui-ci
+    // serait en ligne mais sourd, et toute invalidation de TLB l'attendrait en
+    // vain jusqu'a expiration du delai.
+    (void)InitialiseIpi();
+
     if (self != nullptr) {
         self->SetStatus(CpuStatus::Online);
     }
     g_online.FetchAdd(1, memory::MemoryOrder::Release);
 
+    // Les interruptions ne sont ouvertes qu'ici, une fois tout en place. Sans
+    // cela, le coeur serait en ligne mais **sourd** : il ne repondrait a aucun
+    // IPI, et le premier coeur qui l'attendrait tournerait jusqu'a expiration
+    // du delai — a chaque invalidation de TLB, c'est-a-dire tout le temps.
+    HAL::CPU::EnableInterrupts();
+
     (void)hardware_id;
 
-    // Tant qu'il n'y a pas d'ordonnanceur, un cœur en ligne n'a rien a faire
+    // Tant qu'il n'y a pas d'ordonnanceur, un cœur en ligne n'a rien à faire
     // de lui-meme. Il execute le travail qu'on lui confie, puis attend sans
     // consommer — c'est exactement ce que fera le fil de repos.
     SecondaryLoop();
@@ -123,6 +135,10 @@ void SecondaryLoop() {
 
     for (;;) {
         const std::uint64_t current = g_generation.Load(memory::MemoryOrder::Acquire);
+
+        // Les demandes des autres coeurs sont traitees ici aussi, et pas
+        // seulement par interruption : un coeur qui attend doit rester utile.
+        ServiceIpi();
 
         if (current == seen) {
             // Rien de neuf : on rend la main au processeur plutot que de

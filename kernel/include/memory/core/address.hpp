@@ -9,7 +9,7 @@
  * DMA, et virtuelle d'entree-sortie derriere une IOMMU — qui ont toutes la meme
  * representation binaire et aucune signification commune. Les confondre est la
  * source de bogues les plus couteuse d'un gestionnaire memoire, parce que
- * l'erreur ne se voit ni a la compilation ni au premier essai : elle se
+ * l'erreur ne se voit ni à la compilation ni au premier essai : elle se
  * manifeste bien plus tard, sous forme de corruption.
  *
  * PhysicalAddress et VirtualAddress sont donc des types distincts, sans aucune
@@ -26,7 +26,7 @@
  * ## Cout
  *
  * Toutes les operations sont `constexpr` et se reduisent, apres compilation, a
- * l'arithmetique entiere qu'on aurait ecrite a la main.
+ * l'arithmetique entiere qu'on aurait ecrite à la main.
  */
 
 #include <cstddef>
@@ -55,8 +55,8 @@ namespace kernel::memory {
     /**
      * @brief Operations communes a toutes les familles d'adresses (CRTP).
      *
-     * Le parametre `Derived` sert uniquement a ce que les operations renvoient
-     * le type exact de l'appelant : additionner un offset a une adresse physique
+     * Le parametre `Derived` sert uniquement à ce que les operations renvoient
+     * le type exact de l'appelant : additionner un offset à une adresse physique
      * rend une adresse physique, jamais une adresse virtuelle.
      */
     template <typename Derived>
@@ -122,7 +122,7 @@ namespace kernel::memory {
 
         // --- Comparaison ---
         //
-        // Ecrites une a une plutot que deduites d'un `operator<=>` : celui-ci
+        // Ecrites une à une plutot que deduites d'un `operator<=>` : celui-ci
         // exigerait <compare>, absent d'un environnement freestanding.
 
         [[nodiscard]] constexpr bool operator==(const AddressBase& other) const {
@@ -213,7 +213,7 @@ namespace kernel::memory {
 
         [[nodiscard]] constexpr bool IsValid() const { return IsCanonical(); }
 
-        /// `true` si l'adresse appartient a la moitie haute, reservee au noyau.
+        /// `true` si l'adresse appartient à la moitie haute, reservee au noyau.
         [[nodiscard]] constexpr bool IsKernelSpace() const {
             return m_value >= HIGH_MINIMUM;
         }
@@ -226,7 +226,7 @@ namespace kernel::memory {
          * @brief Rend l'adresse canonique en propageant son bit de poids fort.
          *
          * Utile pour construire une adresse noyau a partir d'un decalage calcule,
-         * sans avoir a ecrire le masque a la main.
+         * sans avoir a ecrire le masque à la main.
          */
         [[nodiscard]] constexpr VirtualAddress Canonicalise() const {
             if constexpr (!arch::Memory::CANONICAL_ADDRESSING || BITS >= 64) {
@@ -260,7 +260,7 @@ namespace kernel::memory {
         using AddressBase::AddressBase;
     };
 
-    /// Litteraux de confort, reserves aux constantes ecrites a la main.
+    /// Litteraux de confort, reserves aux constantes ecrites à la main.
     constexpr PhysicalAddress operator""_phys(unsigned long long value) {
         return PhysicalAddress{static_cast<std::uint64_t>(value)};
     }

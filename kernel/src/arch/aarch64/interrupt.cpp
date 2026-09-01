@@ -57,7 +57,7 @@ bool Init(void) {
 }
 
 bool InitLocal(void) {
-    // Le distributeur est commun a la machine ; l'interface CPU du GIC est
+    // Le distributeur est commun à la machine ; l'interface CPU du GIC est
     // bancarisee par cœur, et celle d'un cœur reveille est au repos.
     aarch64::GIC::InitLocal();
     return true;

@@ -19,7 +19,7 @@ namespace x86_64 {
 
         /// Le processeur exige des adresses virtuelles *canoniques* : les bits
         /// au-dela de VIRTUAL_ADDRESS_BITS doivent recopier le bit de poids fort.
-        /// Un acces a une adresse non canonique leve #GP et non une faute de page.
+        /// Un acces à une adresse non canonique leve #GP et non une faute de page.
         static constexpr bool CANONICAL_ADDRESSING = true;
 
         /// Tailles de page, exprimees en log2. 4 Kio, 2 Mio et 1 Gio.

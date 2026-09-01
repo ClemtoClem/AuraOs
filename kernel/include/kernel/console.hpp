@@ -20,7 +20,7 @@ namespace kernel::Console {
     /// Ecrire une chaine terminee par '\0'.
     void Print(const char* text);
 
-    /// Ecrire une chaine suivie d'un retour a la ligne.
+    /// Ecrire une chaine suivie d'un retour à la ligne.
     void PrintLine(const char* text);
 
     /**

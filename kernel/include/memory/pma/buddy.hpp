@@ -64,7 +64,7 @@ namespace kernel::memory {
         BuddyAllocator& operator=(const BuddyAllocator&) = delete;
 
         /**
-         * @brief Rattache l'allocateur a une table de metadonnees.
+         * @brief Rattache l'allocateur à une table de metadonnees.
          * @post Aucune trame n'est distribuable avant un Release().
          */
         MemoryStatus Initialise(PageMetadataTable& metadata);
@@ -73,7 +73,7 @@ namespace kernel::memory {
          * @brief Verse une plage dans l'allocateur.
          *
          * La plage est decoupee en blocs alignes du plus grand ordre possible :
-         * une plage de 100 trames commencant a une frontiere de 4 trames donnera
+         * une plage de 100 trames commencant à une frontiere de 4 trames donnera
          * un bloc d'ordre 2, un d'ordre 5, un d'ordre 6, et ainsi de suite.
          */
         MemoryStatus Release(PhysicalRange range);
