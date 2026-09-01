@@ -23,6 +23,7 @@
       - [Jalon 4 — Tas du noyau](#todo-jalon4)
       - [Jalon 5 — DMA et MMIO](#todo-jalon5)
       - [Jalon 6 — Mémoire virtuelle avancée](#todo-jalon6)
+      - [Jalon 7 — Système de fichiers virtuel et tmpfs](#todo-fs)
     - [1.1.6. SMP, cœurs secondaires et multi-threading](#todo-smp)
     - [1.1.7. Au-delà du noyau actuel](#todo-reste)
   - [1.2. Le userland](#todo-userland)
@@ -53,6 +54,11 @@
   - [3.3. Modules implémentés](#modules)
     - [3.3.1. La HAL (`kernel/include/hal/`)](#mod-hal)
     - [3.3.2. La topologie des processeurs (`cpu/`)](#mod-cpu)
+      - [3.3.2.1. Deux types, précisément pour qu'ils ne se confondent pas](#ch-deux-types-precisement-pour-qu-ils-ne-se-confond)
+      - [3.3.2.2. L'invariant central : le cœur d'amorçage porte toujours `CpuId(0)`](#ch-l-invariant-central-le-c-ur-d-amorcage-porte-tou)
+      - [3.3.2.3. `CpuLocal` : ce qu'un cœur possède en propre](#ch-cpulocal-ce-qu-un-c-ur-possede-en-propre)
+      - [3.3.2.4. D'où vient la liste des processeurs](#ch-d-ou-vient-la-liste-des-processeurs)
+      - [3.3.2.5. Deux corrections rendues nécessaires par cette étape](#ch-deux-corrections-rendues-necessaires-par-cette-e)
     - [3.3.3. Les types du cœur mémoire (`memory/core/`)](#mod-core)
     - [3.3.4. La bibliothèque de base (`lib/`)](#mod-lib)
     - [3.3.5. La synchronisation (`memory/sync/`)](#mod-sync)
@@ -105,6 +111,12 @@
     - [3.5.2. Interaction avec les autres systèmes de mémoire](#numa-interaction)
     - [3.5.3. Les politiques de mémoire](#numa-politiques)
     - [3.5.4. Ce que chaque étape recouvre](#numa-etapes)
+  - [3.6. Conception du système de fichiers](#ch-fs)
+    - [3.6.1. Ce que cela débloque](#fs-pourquoi)
+    - [3.6.2. L'architecture modulaire](#fs-couches)
+    - [3.6.3. Le VFS : chemins, inodes, montages](#fs-vfs)
+    - [3.6.4. Le tmpfs et le gestionnaire de mémoire](#fs-tmpfs)
+    - [3.6.5. Ordre d'implémentation](#fs-ordre)
 - [4. Le userland](#ch-userland)
 - [5. Compilation et exécution](#build)
   - [5.1. Ajouter une architecture](#ch-ajouter-une-architecture)
@@ -359,6 +371,57 @@ trois architectures et embarque ses tests, exécutés au démarrage.
 - [ ] **8.** Un vrai périphérique d'échange, quand il y aura un pilote de bloc.
 - [ ] **9.** Support de fichier projeté, quand il y aura un système de fichiers.
 
+
+<a id="todo-fs"></a>
+
+##### Jalon 7 — Système de fichiers virtuel et tmpfs — [détails](#ch-fs)
+
+Deux branches du sous-système mémoire refusent aujourd'hui explicitement, faute
+de système de fichiers : `BackingKind::File` et le périphérique d'échange. Ce
+jalon les débloque toutes les deux, et rend exécutables les dix-sept commandes
+de fichiers du [§4](#ch-userland).
+
+**Socle — réalisable dès maintenant**
+
+- [ ] **1.** Chemins (`fs/path.hpp`) : découpage, canonicalisation, `.` et `..`,
+  parcours à profondeur bornée et sans allocation.
+- [ ] **2.** Nœuds (`fs/node.hpp`) : `Inode`, `NodeKind`, compteur de
+  références, métadonnées (taille, horodatage, droits).
+- [ ] **3.** Contrat de pilote (`fs/file_system.hpp`) : la seule interface que
+  le VFS connaisse d'un système de fichiers.
+- [ ] **4.** Registre des pilotes (`fs/registry.hpp`) : ajouter un système de
+  fichiers doit être une déclaration, pas une modification du VFS.
+- [ ] **5.** Table de montage (`fs/mount.hpp`) : résolution d'un chemin à
+  travers les points de montage, sans qu'aucun pilote ne la connaisse.
+- [ ] **6.** Fichiers ouverts (`fs/file.hpp`) : inode, curseur, mode d'ouverture.
+- [ ] **7.** Façade (`fs/vfs.hpp`) : `Open`, `Read`, `Write`, `Close`, `Stat`,
+  `Mkdir`, `ReadDir`, `Unlink`, `Mount`, `Unmount`.
+
+**Premier pilote — le tmpfs**
+
+- [ ] **8.** Stockage par trames (`fs/tmpfs/storage.hpp`) : le contenu d'un
+  fichier est une liste de trames prises au gestionnaire physique, jamais
+  contiguës.
+- [ ] **9.** Pilote tmpfs (`fs/tmpfs/tmpfs.hpp`) : répertoires, fichiers,
+  troncature, montage.
+- [ ] **10.** Quota obligatoire : un tmpfs sans limite consomme toute la RAM et
+  tue la machine — voir [§3.6.4](#fs-tmpfs).
+- [ ] **11.** Montage de `/` en tmpfs au démarrage, avant `OsMain`.
+
+**Raccordement au sous-système mémoire**
+
+- [ ] **12.** `BackingKind::File` honoré : une faute sur une zone projetée
+  demande au fichier la trame de ce décalage. Pour un tmpfs, il n'y a rien à
+  lire — la trame *est* le fichier.
+- [ ] **13.** `SwapBackend` adossé à un fichier, en remplacement de `NoSwap`.
+- [ ] **14.** Tests en phase `Late`, et un `tmpfs` monté pendant les tests.
+
+**Suspendu à d'autres jalons**
+
+- [ ] **15.** Table de descripteurs par tâche — exige les fils du
+  [§3.4](#ch-smp).
+- [ ] **16.** `devfs`, pour les commandes `device.*` et `driver.*` du userland.
+- [ ] **17.** Un pilote sur support persistant, quand il y aura un pilote de bloc.
 
 <a id="todo-smp"></a>
 
@@ -3240,6 +3303,212 @@ Quatre politiques majeures sont prévues pour régir la distribution des pages :
   unique inchangée.
 - **14. Documentation** — [§3.3](#modules) : rôle, invariants, propriété de la mémoire,
   garanties SMP et différences entre les trois sources firmware.
+
+---
+
+
+<a id="ch-fs"></a>
+
+### 3.6. Conception du système de fichiers
+
+Les cases à cocher correspondantes sont au [jalon 7](#todo-fs).
+
+Ce chapitre est placé auprès du sous-système mémoire, et non ailleurs, parce que
+le premier système de fichiers d'AuraOS n'a pas de support de stockage : un
+tmpfs **est** de la mémoire. Ses fichiers sont des trames prises au gestionnaire
+physique, sa capacité est celle de la RAM, et le projeter en mémoire ne copie
+rien. La frontière habituelle entre « le disque » et « la mémoire » n'existe pas
+ici, et c'est précisément ce qui rend ce premier pilote simple à écrire et
+instructif à concevoir.
+
+<a id="fs-pourquoi"></a>
+
+#### 3.6.1. Ce que cela débloque
+
+Trois choses attendent un système de fichiers, et chacune a déjà sa branche
+écrite qui refuse explicitement :
+
+| Ce qui attend | Où | Comment il refuse aujourd'hui |
+| --- | --- | --- |
+| `BackingKind::File` | [§3.3.9](#mod-vmm) | `MemoryError::NotSupported` |
+| Le périphérique d'échange | [§3.3.11](#mod-jalon6) | `NoSwap`, qui refuse franchement |
+| Dix-sept commandes du shell | [§4](#ch-userland) | fichiers de commandes vides |
+
+Ce n'est pas une coïncidence : à chaque fois qu'un jalon précédent a rencontré
+le besoin d'un fichier, la branche a été écrite et fermée plutôt qu'omise. Le
+jalon 7 consiste largement à les ouvrir.
+
+<a id="fs-couches"></a>
+
+#### 3.6.2. L'architecture modulaire
+
+Quatre couches, et une règle par frontière :
+
+```text
+        Userland — commandes file.*, directory.*, disk.*
+                              │  chemins et descripteurs
+        ──────────────────────┼──────────────────────────
+                VFS  ─ table de montage, résolution de chemin
+                              │  contrat FileSystem
+        ──────────────────────┼──────────────────────────
+     tmpfs        devfs        (plus tard : un pilote persistant)
+                              │  trames, blocs
+        ──────────────────────┼──────────────────────────
+        Gestionnaire de mémoire physique      Pilote de bloc
+```
+
+- **Le VFS ne connaît aucun pilote.** Il ne manipule que le contrat
+  `FileSystem` et les `Inode` qu'il rend.
+- **Un pilote ne connaît pas la table de montage.** Il ne voit que sa propre
+  racine ; c'est le VFS qui traverse les points de montage. Un pilote qui
+  résoudrait lui-même un chemin absolu se retrouverait à devoir connaître les
+  autres.
+- **Le userland ne connaît que la façade.** Aucune commande ne nomme un pilote.
+
+**C'est le premier endroit du noyau où `virtual` se justifie.** Partout
+ailleurs — `HardwarePaging`, `PhysicalAllocator`, `PageSource`, `SwapBackend`,
+`IommuBackend` — le choix est connu à la compilation, et un Concept C++20 le
+résout sans la moindre indirection. Ici il ne l'est pas : l'ensemble des
+systèmes de fichiers montés se constitue à l'exécution, et rien ne dit à la
+compilation ce qui sera monté sur `/tmp`. Une table virtuelle est la réponse
+exacte à ce problème, et refuser d'en écrire une par principe reviendrait à la
+réimplémenter à la main, en moins sûr.
+
+> Le noyau compile avec `-fno-rtti` : `virtual` fonctionne, `dynamic_cast` et
+> `typeid` non. Un pilote ne peut donc pas être interrogé sur son type — ce qui
+> tombe bien, puisque personne ne doit avoir à le faire.
+
+**Ajouter un pilote doit être une déclaration.** Le noyau a déjà deux registres
+qui fonctionnent ainsi — les tests ([§3.3.15](#mod-test)) et les commandes du
+shell — et le troisième doit suivre le même principe : une macro
+d'enregistrement, aucune modification du VFS.
+
+<a id="fs-vfs"></a>
+
+#### 3.6.3. Le VFS : chemins, inodes, montages
+
+**Les chemins ne s'allouent pas.** Une résolution de chemin se produit à chaque
+ouverture, et peut survenir dans un contexte où l'allocation est interdite ou
+risquée. `PathView` découpe une chaîne existante en composants, sans copie ;
+la profondeur maximale est fixe et la traversée s'arrête proprement au-delà. Le
+`.` est ignoré, le `..` remonte, et un `..` à la racine reste à la racine —
+sans quoi un chemin fabriqué permettrait de sortir d'un montage.
+
+**L'inode est l'objet, le chemin n'est qu'un nom.** Deux chemins peuvent
+désigner le même inode ; c'est ce qui rendra les liens possibles. Le compteur de
+références de l'inode décide de sa destruction, exactement comme celui d'une
+trame décide de son recyclage — le même raisonnement que le
+[§3.3.6](#mod-pma), appliqué un étage plus haut.
+
+**La table de montage est la seule à savoir où passe une frontière.** Résoudre
+`/tmp/a/b` consiste à trouver le montage le plus spécifique qui préfixe le
+chemin, puis à confier le reste au pilote correspondant. Le pilote reçoit
+`a/b`, relatif à sa racine, et ne saura jamais qu'il est monté sur `/tmp`.
+
+**Les descripteurs appartiennent à une tâche**, pas au VFS. Tant qu'il n'y a pas
+de tâches ([§3.4](#ch-smp)), il n'y a pas de table de descripteurs : le VFS rend
+directement un objet `File`. C'est une limitation assumée et non un oubli — la
+table viendra avec ce qu'elle indexe.
+
+<a id="fs-tmpfs"></a>
+
+#### 3.6.4. Le tmpfs et le gestionnaire de mémoire
+
+C'est ici que le système de fichiers cesse d'être une abstraction et devient un
+consommateur de mémoire physique.
+
+**Le contenu d'un fichier est une liste de trames.** Une par page, prises à
+l'ordre zéro, **jamais contiguës** : un fichier n'a aucun besoin de contiguïté,
+et l'exiger ferait échouer toute écriture dès que la mémoire se fragmente. C'est
+le même choix que `PopulateAnonymous` au [§3.3.9](#mod-vmm), pour la même raison.
+
+**La lecture et l'écriture passent par la projection directe.** Le noyau mappe
+la RAM à l'identique ; atteindre la trame d'un fichier ne demande donc aucune
+projection temporaire, seulement un `DirectPointer`. C'est ce qui rend un tmpfs
+si peu coûteux à écrire dans ce noyau — et ce qui cessera d'être vrai le jour où
+un pilote persistant devra faire de vraies entrées-sorties.
+
+**Projeter un fichier tmpfs ne copie rien.** C'est le point le plus intéressant
+du jalon. Pour un système de fichiers ordinaire, `mmap` suppose un cache de
+pages : on lit le disque dans des trames, et on mappe ces trames. Pour un tmpfs,
+le cache de pages **est** le fichier : il n'y a rien à lire, rien à copier, rien
+à réécrire.
+
+Une faute sur une zone `BackingKind::File` se résout donc ainsi :
+
+```text
+faute à l'adresse A
+      ↓
+la VMA dit : fichier F, décalage (A − début de la zone)
+      ↓
+F rend la trame de ce décalage          ← pour un tmpfs : elle existe déjà
+      ↓
+Acquire sur la trame, puis mappage
+```
+
+`Acquire` n'est pas un détail : la trame appartient au fichier **et** à l'espace
+d'adressage. Le compteur de références du [jalon 2](#todo-jalon2) est exactement
+ce qui permet aux deux de la lâcher dans n'importe quel ordre. Une projection
+privée hérite en plus du Copy-on-Write du [§3.3.11](#mod-jalon6) : écrire dans
+la copie privée d'un fichier duplique la page sans toucher au fichier.
+
+**Un tmpfs doit avoir un quota, et ce n'est pas négociable.** Ses pages ne sont
+pas évinçables — il n'y a nulle part où les évincer, et les écrire dans un
+fichier de ce même tmpfs serait circulaire. Un tmpfs sans limite laisse donc une
+seule commande de copie épuiser toute la RAM, et la machine meurt sur une
+allocation qui n'a rien à voir. La limite est fixée au montage, comptée en
+trames, et une écriture qui la dépasse échoue proprement.
+
+> C'est la différence de fond avec un système de fichiers sur disque : celui-ci
+> peut rendre ses pages de cache sous pression mémoire, un tmpfs non. Ses pages
+> se comportent comme des pages `Pinned` — le drapeau existe déjà dans
+> `PageMetadata`, posé pour les cibles de DMA en cours, et il désigne exactement
+> la même propriété.
+
+**Ce que le tmpfs ne stocke pas dans les métadonnées de trame.** `PageMetadata`
+fait seize octets verrouillés par un `static_assert`, et n'a de place ni pour un
+inode ni pour un décalage. La correspondance page → fichier vit donc dans le
+fichier, jamais dans la trame — troisième fois que cette contrainte oriente une
+conception, après la zone et le nœud NUMA.
+
+**Une limite des types de la bibliothèque.** `lib::Vector` et `lib::String`
+allouent par `new` et ne rapportent pas l'échec : sur épuisement mémoire, elles
+n'ont aucun moyen de le dire. Les chemins du VFS qui doivent échouer proprement
+— toute écriture, toute création — ne peuvent donc pas s'appuyer dessus en
+l'état. Soit ces types reçoivent une variante faillible rendant un `Result`,
+soit le tmpfs gère ses tableaux lui-même. Le choix est à faire avant d'écrire la
+première ligne, pas après.
+
+<a id="fs-ordre"></a>
+
+#### 3.6.5. Ordre d'implémentation
+
+```text
+1. Chemins           ← rien ne dépend d'autre chose
+      ↓
+2. Inodes  →  3. Contrat FileSystem  →  4. Registre
+      ↓
+5. Table de montage
+      ↓
+6. Fichiers ouverts  →  7. Façade VFS
+      ↓
+8-9. tmpfs  →  10. Quota  →  11. Montage de /
+      ↓
+12. BackingKind::File        13. SwapBackend sur fichier
+      ↓
+14. Tests
+      ↓
+15. Descripteurs par tâche   ← attend les fils du §3.4
+```
+
+Deux règles d'ordre méritent d'être dites, parce que les enfreindre coûte cher :
+
+- **Le quota avant le montage de `/`.** Monter une racine tmpfs sans limite,
+  c'est donner au premier test un peu gourmand le pouvoir d'épuiser la RAM — et
+  le diagnostic pointera n'importe où ailleurs.
+- **`BackingKind::File` après le tmpfs, jamais avant.** La projection a besoin
+  d'un fichier qui sache rendre la trame d'un décalage ; l'écrire contre une
+  interface que personne n'implémente encore reviendrait à la deviner.
 
 ---
 
