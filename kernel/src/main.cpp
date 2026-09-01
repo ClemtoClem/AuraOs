@@ -12,11 +12,14 @@
  *   AArch64 : arg0 = 0, arg1 = adresse du blob Device Tree.
  */
 
+#include "cpu/smp.hpp"
 #include "cpu/topology.hpp"
 #include "hal/hal.hpp"
 #include "kernel/console.hpp"
 #include "kernel/panic.hpp"
 #include "memory/pma/bootstrap.hpp"
+#include "fs/init.hpp"
+#include "fs/vfs.hpp"
 #include "memory/pma/numa.hpp"
 #include "memory/pma/zone.hpp"
 #include "memory/dma/dma_allocator.hpp"
@@ -52,7 +55,7 @@ namespace {
         const HAL::BootInfo& info = HAL::GetBootInfo();
 
         kernel::Console::Printf("Architecture : %s\n", HAL::ArchitectureName());
-        kernel::Console::Printf("Processeur   : %s (coeur %lu)\n",
+        kernel::Console::Printf("Processeur   : %s (cœur %lu)\n",
                                 HAL::CPU::VendorName(),
                                 static_cast<unsigned long>(HAL::CPU::CoreId()));
         kernel::Console::Printf("Chargeur     : %s\n", info.bootloader_name);
@@ -91,7 +94,7 @@ namespace {
         const kernel::CpuTopology& topology = kernel::Topology();
 
         // Marqueur destine a l'outillage autant qu'au lecteur : la cible `make
-        // test` verifie que le nombre annonce ici correspond au nombre de coeurs
+        // test` verifie que le nombre annonce ici correspond au nombre de cœurs
         // demandes a QEMU. Une detection muette passerait sinon inapercue.
         kernel::Console::Printf("[SMP] processeurs detectes : %lu (%lu demarrable(s))\n",
                                 static_cast<unsigned long>(topology.Count()),
@@ -110,7 +113,7 @@ namespace {
                                     static_cast<unsigned long>(cpu->Id().Value()),
                                     static_cast<unsigned long>(cpu->HardwareId().Value()),
                                     kernel::CpuStatusName(cpu->Status()),
-                                    cpu->IsBootCpu() ? "  (amorcage)" : "");
+                                    cpu->IsBootCpu() ? "  (amorçage)" : "");
         }
         kernel::Console::PrintLine("");
     }
@@ -203,7 +206,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     // --- 2 bis. Topologie des processeurs ---
     // La liste vient du firmware (ACPI sur x86_64, Device Tree ailleurs) ; elle
     // est traduite ici en identifiants logiques denses. Rien n'est encore
-    // demarre : seul le coeur d'amorcage est en ligne.
+    // demarre : seul le cœur d'amorçage est en ligne.
     const bool topology_ok = kernel::Topology().Initialise(
         HAL::GetBootInfo(), kernel::HardwareCpuId{HAL::CPU::CoreId()});
     kernel::Console::Status(topology_ok, "Topologie des processeurs");
@@ -212,25 +215,25 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     }
     PrintTopology();
 
-    // --- 3 bis. Tests ne dependant d'aucun sous-systeme ---
+    // --- 3 bis. Tests ne dependant d'aucun sous-système ---
     // Types, arithmetique et manipulation de bits : rien de tout cela n'a besoin
     // de la pagination ni de la minuterie, autant les verifier au plus tot.
     kernel::test::Runner::RunPhase(kernel::test::Phase::Core);
 
-    // --- 3 ter. Allocateur d'amorcage ---
+    // --- 3 ter. Allocateur d'amorçage ---
     // Il rompt la dependance circulaire entre le gestionnaire physique et le
     // gestionnaire virtuel : chacun a besoin de memoire pour ses structures,
     // celui-ci n'a besoin que de la carte memoire.
     const bool bootstrap_ok =
         kernel::memory::Bootstrap().InitialiseFrom(HAL::GetBootInfo()).IsOk();
-    kernel::Console::Status(bootstrap_ok, "Allocateur d'amorcage");
+    kernel::Console::Status(bootstrap_ok, "Allocateur d'amorçage");
     if (!bootstrap_ok) {
         kernel::Panic("Aucune plage de memoire physique libre exploitable.");
     }
     kernel::test::Runner::RunPhase(kernel::test::Phase::Bootstrap);
 
     // --- 3 quater. Gestionnaire de memoire physique ---
-    // Il prend le relais de l'allocateur d'amorcage, dont il absorbe le
+    // Il prend le relais de l'allocateur d'amorçage, dont il absorbe le
     // reliquat : a partir d'ici, toute trame physique passe par lui.
     const bool physical_ok =
         kernel::memory::PhysicalMemory()
@@ -244,7 +247,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::test::Runner::RunPhase(kernel::test::Phase::Pma);
 
     // --- 4. Pagination ---
-    // Les tables baties par le code d'amorcage sont remplacees par celles du
+    // Les tables baties par le code d'amorçage sont remplacees par celles du
     // gestionnaire virtuel, verifiees avant d'etre activees.
     const bool mmu_ok =
         kernel::memory::InitialiseKernelSpace(HAL::GetBootInfo(),
@@ -259,7 +262,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
                             "Gestionnaire de fautes de page");
 
     // --- 4 bis. Tas du noyau ---
-    // A partir d'ici, malloc, free, new et delete fonctionnent reellement.
+    // A partir d'ici, malloc, free, new et delete fonctionnent réellement.
     const bool heap_ok =
         kernel::memory::InitialiseHeap(kernel::memory::PhysicalMemory()).IsOk();
     kernel::Console::Status(heap_ok, "Tas du noyau");
@@ -267,6 +270,22 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
         kernel::Panic("Le tas du noyau n'a pas pu etre mis en service.");
     }
     kernel::test::Runner::RunPhase(kernel::test::Phase::Heap);
+
+    // --- 4 bis (suite). Systeme de fichiers ---
+    // Un tmpfs monte sur « / ». Son quota est fixe au huitieme de la memoire
+    // utilisable : ses pages ne sont pas evincables, et sans plafond une seule
+    // copie epuiserait la RAM.
+    {
+        const std::uint64_t quota =
+            kernel::memory::PhysicalMemory().TotalPageCount() / 8;
+        const bool fs_ok =
+            kernel::fs::InitialiseFileSystem(kernel::memory::PhysicalMemory(), quota)
+                .IsOk();
+        kernel::Console::Status(fs_ok, "Systeme de fichiers (tmpfs sur /)");
+        if (!fs_ok) {
+            kernel::Panic("Le systeme de fichiers racine n'a pas pu etre monte.");
+        }
+    }
 
     // --- 4 ter. Tampons DMA et projection des peripheriques ---
     kernel::Console::Status(
@@ -289,15 +308,26 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::test::Runner::RunPhase(kernel::test::Phase::Sync);
     kernel::test::Runner::RunPhase(kernel::test::Phase::Vmm);
 
+    // --- 6 bis (suite). Demarrage des cœurs secondaires ---
+    // Apres les interruptions et le tas : un cœur reveille active les tables du
+    // noyau et a besoin d'une pile, que seul le gestionnaire physique peut lui
+    // donner.
+    {
+        const std::size_t online = kernel::StartSecondaryCpus();
+        kernel::Console::Printf("[SMP] cœurs en ligne : %lu/%lu\n",
+                                static_cast<unsigned long>(online),
+                                static_cast<unsigned long>(kernel::Topology().Count()));
+    }
+
     // --- 6 ter. Tests de memoire virtuelle avancee ---
     // Allocation paresseuse, Copy-on-Write et eviction : ils exigent que le
     // gestionnaire de fautes soit installe et les interruptions actives, l'un
     // des tests laissant le materiel fauter pour de bon.
     kernel::test::Runner::RunPhase(kernel::test::Phase::Late);
 
-    // --- 6 quater. Tests multi-coeurs ---
+    // --- 6 quater. Tests multi-cœurs ---
     // La phase descendra a mesure que le SMP s'etoffe : elle devra suivre le
-    // demarrage des coeurs secondaires, qui n'existe pas encore.
+    // demarrage des cœurs secondaires, qui n'existe pas encore.
     kernel::test::Runner::RunPhase(kernel::test::Phase::Smp);
 
     kernel::Console::PrintLine("");
@@ -328,10 +358,10 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::Console::PrintLine("Kernel initialise. Passage a la couche Userland.");
 
     // Marqueur destine a l'outillage, et non au lecteur : la cible `make test`
-    // le recherche pour conclure que l'amorcage est alle jusqu'au bout. Le
+    // le recherche pour conclure que l'amorçage est alle jusqu'au bout. Le
     // reformuler ferait echouer les tests de toutes les architectures, d'ou sa
     // forme volontairement mecanique.
-    kernel::Console::PrintLine("[BOOT] amorcage termine");
+    kernel::Console::PrintLine("[BOOT] amorçage termine");
     kernel::Console::SetColor(Color::LightGray, Color::Black);
 
     // --- 7. Main à la couche OS, si elle existe ---

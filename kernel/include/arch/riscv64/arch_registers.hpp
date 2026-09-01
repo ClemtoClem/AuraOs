@@ -127,7 +127,7 @@ namespace riscv64 {
     constexpr std::uint64_t PTE_EXECUTE  = 1ull << 3;
     constexpr std::uint64_t PTE_USER     = 1ull << 4;
     constexpr std::uint64_t PTE_GLOBAL   = 1ull << 5;
-    constexpr std::uint64_t PTE_ACCESSED = 1ull << 6; // Sans lui, certains coeurs fautent
+    constexpr std::uint64_t PTE_ACCESSED = 1ull << 6; // Sans lui, certains cœurs fautent
     constexpr std::uint64_t PTE_DIRTY    = 1ull << 7; // Idem a la premiere ecriture
 
     /// Une entree dont R, W et X sont nuls designe une table du niveau inferieur.

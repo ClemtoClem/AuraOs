@@ -12,7 +12,7 @@ namespace HAL {
     /// Adresse physique (telle que vue par le bus memoire).
     using PhysAddr = std::uint64_t;
 
-    /// Adresse virtuelle (telle que vue par le coeur d'execution apres la MMU).
+    /// Adresse virtuelle (telle que vue par le cœur d'execution apres la MMU).
     using VirtAddr = std::uintptr_t;
 
     /// Taille d'une page de traduction (4 Kio sur x86_64 comme sur AArch64 en granule 4K).

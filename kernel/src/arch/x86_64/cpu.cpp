@@ -104,6 +104,24 @@ std::uint64_t CoreId(void) {
     return (Cpuid(1).ebx >> 24) & 0xFF;
 }
 
+/// Numero du MSR portant la base de GS pour le noyau.
+static constexpr std::uint32_t IA32_GS_BASE = 0xC000'0101;
+
+void SetLocal(void* pointer) {
+    const auto value = reinterpret_cast<std::uint64_t>(pointer);
+    asm volatile("wrmsr"
+                 :
+                 : "c"(IA32_GS_BASE), "a"(static_cast<std::uint32_t>(value)),
+                   "d"(static_cast<std::uint32_t>(value >> 32)));
+}
+
+void* GetLocal(void) {
+    std::uint32_t low  = 0;
+    std::uint32_t high = 0;
+    asm volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(IA32_GS_BASE));
+    return reinterpret_cast<void*>((static_cast<std::uint64_t>(high) << 32) | low);
+}
+
 const char* VendorName(void) {
     // La détection se fait à la demande : VendorName peut être appelée pour la
     // bannière de démarrage avant même que CPU::Init n'ait eu lieu.

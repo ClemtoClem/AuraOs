@@ -26,7 +26,7 @@ namespace {
         std::uint32_t struct_size;
     };
 
-    /// Profondeur maximale suivie : au-dela, le nom du noeud n'est plus retenu.
+    /// Profondeur maximale suivie : au-dela, le nom du nœud n'est plus retenu.
     constexpr int MAX_DEPTH = 8;
 
     constexpr std::uint32_t AlignUp4(std::uint32_t value) {
@@ -171,7 +171,7 @@ void CollectNuma(const Node& node, const Property& property, NumaCollector& coll
 
 void CollectCpu(const Node& node, const Property& property, CpuCollector& collector,
                 CpuSink sink) {
-    // Un noeud `cpu@N` n'est un processeur que sous `/cpus` : le meme nom
+    // Un nœud `cpu@N` n'est un processeur que sous `/cpus` : le meme nom
     // ailleurs dans l'arbre designerait tout autre chose.
     const bool is_cpu_node = node.depth == GRANDCHILD_DEPTH &&
                              NodeNameMatches(node.name, "cpu") &&
@@ -196,8 +196,8 @@ void CollectCpu(const Node& node, const Property& property, CpuCollector& collec
         collector.hardware_id = ReadCells(property.value, node.address_cells);
         collector.has_id      = true;
     } else if (PropertyNameIs(property, "status")) {
-        // « disabled » designe un coeur present mais que le firmware interdit de
-        // demarrer ; « fail » un coeur declare defaillant.
+        // « disabled » designe un cœur present mais que le firmware interdit de
+        // demarrer ; « fail » un cœur declare defaillant.
         collector.disabled = PropertyValueIs(property, "disabled") ||
                              PropertyValueIs(property, "fail");
     }
@@ -226,7 +226,7 @@ bool Parse(std::uintptr_t address, Visitor visitor, void* user) {
     // Cellules declarees par chaque noeud ouvert. L'indice 0 tient lieu de parent
     // fictif de la racine : 2 mots (soit 64 bits) est la valeur usuelle sur les
     // architectures 64 bits, et la seule hypothese raisonnable si le blob se
-    // taisait. Un noeud qui ne declare rien herite de son parent.
+    // taisait. Un nœud qui ne declare rien herite de son parent.
     std::uint32_t address_cells[MAX_DEPTH + 1];
     std::uint32_t size_cells[MAX_DEPTH + 1];
     address_cells[0] = 2;
@@ -287,7 +287,7 @@ bool Parse(std::uintptr_t address, Visitor visitor, void* user) {
         node.parent = (depth > 1 && depth <= MAX_DEPTH) ? names[depth - 2] : "";
         node.depth  = depth;
 
-        // Les proprietes d'un noeud precedent toujours ses enfants : les
+        // Les proprietes d'un nœud precedent toujours ses enfants : les
         // compteurs sont donc a jour quand le `reg` d'un enfant les reclame.
         if (depth >= 1 && depth <= MAX_DEPTH) {
             if (PropertyNameIs(property, "#address-cells")) {
@@ -297,7 +297,7 @@ bool Parse(std::uintptr_t address, Visitor visitor, void* user) {
             }
         }
 
-        // Le `reg` d'un noeud se lit avec les cellules de son parent.
+        // Le `reg` d'un nœud se lit avec les cellules de son parent.
         const int parent = (depth >= 1 && depth <= MAX_DEPTH) ? depth - 1 : 0;
         node.address_cells = address_cells[parent];
         node.size_cells    = size_cells[parent];

@@ -47,19 +47,19 @@ namespace kernel::memory {
         /// Les deux a la fois, pour une lecture-modification-ecriture.
         AcquireRelease = __ATOMIC_ACQ_REL,
 
-        /// Ordre total unique observe par tous les coeurs. Le plus couteux ;
+        /// Ordre total unique observe par tous les cœurs. Le plus couteux ;
         /// c'est la valeur par defaut, faute de raison de faire plus fin.
         Sequential = __ATOMIC_SEQ_CST,
     };
 
     /**
-     * @brief Valeur manipulable atomiquement par plusieurs coeurs.
+     * @brief Valeur manipulable atomiquement par plusieurs cœurs.
      *
      * Invariants : l'objet ne doit jamais etre copie — deux copies seraient deux
      * emplacements distincts, ce qui ruinerait l'exclusion. La copie et le
      * deplacement sont donc supprimes.
      *
-     * Garanties SMP : toutes les operations sont sures entre coeurs et vis-a-vis
+     * Garanties SMP : toutes les operations sont sures entre cœurs et vis-a-vis
      * des interruptions, sans verrou.
      */
     template <typename T>
@@ -68,7 +68,7 @@ namespace kernel::memory {
                       "Atomic ne porte que des entiers et des pointeurs.");
         static_assert(__atomic_always_lock_free(sizeof(T), nullptr),
                       "Ce type n'est pas atomique sans verrou sur cette architecture : "
-                      "l'employer dans un gestionnaire d'interruption bloquerait le coeur.");
+                      "l'employer dans un gestionnaire d'interruption bloquerait le cœur.");
 
     public:
         using ValueType = T;

@@ -32,7 +32,7 @@
  * @endcode
  *
  * Sur x86 ces appels sont des barrieres ; sur ARM ils nettoient et invalident
- * reellement. Les omettre ne se verrait pas sur x86 et corromprait les
+ * réellement. Les omettre ne se verrait pas sur x86 et corromprait les
  * transferts sur ARM — raison pour laquelle ils ne sont pas optionnels.
  */
 
@@ -146,7 +146,7 @@ namespace kernel::memory {
          * @brief A appeler apres que le peripherique a ecrit dans le tampon.
          *
          * Abandonne les lignes de cache correspondantes, forcant le processeur a
-         * relire ce que le peripherique a reellement ecrit.
+         * relire ce que le peripherique a réellement ecrit.
          */
         void CompleteFromDevice() const {
             if (m_direction == DmaDirection::ToDevice) {

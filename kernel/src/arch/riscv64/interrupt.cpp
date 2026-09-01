@@ -49,10 +49,18 @@ namespace {
 } /* namespace */
 
 bool Init(void) {
+    // La table des gestionnaires est partagée par tous les harts : elle ne se
+    // remet à zéro qu'une fois, depuis le hart d'amorçage.
     for (auto& handler : g_handlers) {
         handler = nullptr;
     }
 
+    return InitLocal();
+}
+
+bool InitLocal(void) {
+    // Chaque hart a son propre contexte PLIC et ses propres CSR : c'est
+    // entièrement du travail local.
     if (!riscv64::PLIC::Init(CPU::CoreId())) {
         return false;
     }

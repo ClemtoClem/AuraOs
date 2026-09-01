@@ -7,14 +7,14 @@
  *
  * Une plage virtuelle *logique* : ses bornes, ses droits, et surtout d'ou vient
  * son contenu. Les tables de traduction, elles, ne decrivent que ce qui est
- * mappe a l'instant present. La difference porte tout le reste du sous-systeme :
+ * mappe a l'instant present. La difference porte tout le reste du sous-système :
  * c'est parce qu'une VMA existe sans que les pages soient mappees qu'on peut
  * reserver une plage sans consommer de memoire, et c'est parce qu'elle sait d'ou
  * vient son contenu qu'une faute de page peut le fabriquer.
  *
  * ## Structure de recherche
  *
- * Le gestionnaire de fautes interroge la table a chaque faute : la recherche
+ * Le gestionnaire de fautes interroge la table à chaque faute : la recherche
  * doit rester rapide. Le conteneur est donc un parametre de l'espace
  * d'adressage, ce qui permettra de passer d'un tableau trie a un arbre
  * d'intervalles sans toucher a AddressSpace.
@@ -33,6 +33,7 @@
 #include "memory/core/memory_error.hpp"
 #include "memory/core/page.hpp"
 #include "memory/core/range.hpp"
+#include "memory/vmm/page_provider.hpp"
 
 namespace kernel::memory {
 
@@ -53,7 +54,7 @@ namespace kernel::memory {
         Shared,
         /// Trames partagees en lecture seule, dupliquees a la premiere ecriture.
         CopyOnWrite,
-        /// Contenu d'un fichier. L'abstraction existe, le systeme de fichiers
+        /// Contenu d'un fichier. L'abstraction existe, le système de fichiers
         /// n'existe pas : toute tentative rapporte NotSupported.
         File,
     };
@@ -64,25 +65,40 @@ namespace kernel::memory {
         /// Adresse physique de depart, pour BackingKind::Physical.
         PhysicalAddress physical{};
 
+        /// Support des trames, pour BackingKind::File. Le sous-système memoire
+        /// ne sait pas ce qu'il y a derriere — un fichier aujourd'hui, un
+        /// peripherique demain : il ne connait que le contrat.
+        PageProvider* provider = nullptr;
+
+        /// Decalage, dans le support, du premier octet de la zone.
+        std::uint64_t offset = 0;
+
         [[nodiscard]] static MemoryBacking Anonymous() {
-            return MemoryBacking{BackingKind::Anonymous, PhysicalAddress{}};
+            return MemoryBacking{BackingKind::Anonymous, PhysicalAddress{}, nullptr, 0};
         }
 
         [[nodiscard]] static MemoryBacking Fixed(PhysicalAddress address) {
-            return MemoryBacking{BackingKind::Physical, address};
+            return MemoryBacking{BackingKind::Physical, address, nullptr, 0};
         }
 
         /// Trames partagees : leur contenu initial vient de la zone d'origine.
         [[nodiscard]] static MemoryBacking Shared() {
-            return MemoryBacking{BackingKind::Shared, PhysicalAddress{}};
+            return MemoryBacking{BackingKind::Shared, PhysicalAddress{}, nullptr, 0};
         }
 
         [[nodiscard]] static MemoryBacking CopyOnWrite() {
-            return MemoryBacking{BackingKind::CopyOnWrite, PhysicalAddress{}};
+            return MemoryBacking{BackingKind::CopyOnWrite, PhysicalAddress{}, nullptr, 0};
         }
 
-        [[nodiscard]] static MemoryBacking File() {
-            return MemoryBacking{BackingKind::File, PhysicalAddress{}};
+        /**
+         * @brief Zone projetee sur un support exterieur.
+         *
+         * @param provider Source des trames. Doit survivre a la zone.
+         * @param offset   Decalage du premier octet de la zone dans le support.
+         */
+        [[nodiscard]] static MemoryBacking File(PageProvider& provider,
+                                                std::uint64_t offset = 0) {
+            return MemoryBacking{BackingKind::File, PhysicalAddress{}, &provider, offset};
         }
 
         /**
@@ -95,6 +111,9 @@ namespace kernel::memory {
          * physique n'en possede aucune.
          */
         [[nodiscard]] constexpr bool OwnsFrames() const {
+            // Une zone projetee ne possede pas ses trames : elles appartiennent
+            // au fichier, qui survit au demappage. Les rendre a l'allocateur
+            // effacerait le fichier sous les autres lecteurs.
             return kind == BackingKind::Anonymous || kind == BackingKind::Shared ||
                    kind == BackingKind::CopyOnWrite;
         }
@@ -156,7 +175,7 @@ namespace kernel::memory {
         }
 
         /**
-         * @brief Droits reellement poses dans les tables, qui ne sont pas
+         * @brief Droits réellement poses dans les tables, qui ne sont pas
          *        toujours ceux que la zone annonce.
          *
          * Une zone en Copy-on-Write est mappee **en lecture seule**, quels que

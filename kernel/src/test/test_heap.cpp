@@ -281,7 +281,7 @@ REGISTER_TEST(heap, deux_chemins_melanges, kernel::test::Phase::Heap, 22) {
     auto& frames = kernel::memory::PhysicalMemory();
 
     // Le releve doit suivre un nettoyage. Chaque cache retient un slab vide en
-    // reserve — c'est ce qui evite de relacher et reprendre une page a chaque
+    // reserve — c'est ce qui evite de relacher et reprendre une page à chaque
     // oscillation autour d'un seuil — et ces slabs, herites des tests
     // precedents, seraient rendus par le Trim final au lieu de rester stables.
     heap.Trim();
@@ -320,7 +320,7 @@ REGISTER_TEST(heap, operateurs_cpp, kernel::test::Phase::Heap, 23) {
     const std::uint64_t avant = frames.FreePageCount();
 
     // Le compilateur passe par ces operateurs : c'est le seul test qui verifie
-    // que new et delete sont reellement branches sur le tas.
+    // que new et delete sont réellement branches sur le tas.
     struct Objet {
         std::uint64_t valeurs[4];
         explicit Objet(std::uint64_t seed) {

@@ -1,4 +1,5 @@
 #include "acpi.hpp"
+#include "arch/x86_64/smp.hpp"
 #include "arch/x86_64/multiboot2.hpp"
 #include "hal/hal.hpp"
 
@@ -146,11 +147,20 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     ParseMultibootInfo(arg1);
     detail::MutableBootInfo().boot_protocol_valid = true;
 
-    // Sans table ACPI exploitable, le noyau ne saura rien des autres coeurs :
+    // Sans table ACPI exploitable, le noyau ne saura rien des autres cœurs :
     // il ne connait avec certitude que celui qui execute ce code.
     if (GetBootInfo().processor_count == 0) {
         detail::AddProcessor(CPU::CoreId(), true);
     }
+
+    // La page du trampoline SMP est retirée de la mémoire distribuable. Son
+    // adresse est imposée par le matériel — le vecteur d'un SIPI est un numéro
+    // de page sur huit bits — et elle tombe en pleine RAM utilisable : sans
+    // cette réservation, le gestionnaire physique la distribuerait, et la
+    // recopie du trampoline écraserait ce qui s'y trouve. La panne survient
+    // alors ailleurs, sans rapport visible avec sa cause.
+    detail::AddMemoryRegion(x86_64::Smp::TRAMPOLINE_ADDRESS, 0x1000,
+                            MemoryType::Reserved);
 
     // L'image du noyau est marquée réservée pour que le futur gestionnaire de
     // mémoire physique ne la distribue jamais.

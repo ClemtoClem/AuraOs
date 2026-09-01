@@ -25,7 +25,7 @@ namespace HAL::Console {
      */
     bool Init(void);
 
-    /// Ecrire un caractere ('\n' gere le retour a la ligne, '\t' la tabulation).
+    /// Ecrire un caractere ('\n' gère le retour a la ligne, '\t' la tabulation).
     void PutChar(char character);
 
     /// Ecrire `length` octets bruts.

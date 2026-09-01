@@ -8,16 +8,16 @@
  * C'est l'allocateur le plus econome en memoire — un bit pour quatre kilooctets,
  * soit 0,003 % — et le plus simple a verifier. En contrepartie, trouver n trames
  * consecutives demande de parcourir le bitmap : la recherche est lineaire la ou
- * l'allocateur binaire repond en temps constant.
+ * l'allocateur binaire répond en temps constant.
  *
  * Il reste le bon choix pour ce qui se compte en une poignee d'allocations —
- * l'amorcage, une petite configuration embarquee — et il sert de reference
+ * l'amorçage, une petite configuration embarquee — et il sert de reference
  * independante pour verifier le buddy.
  *
  * ## Convention
  *
  * Bit a zero : trame libre. Une reserve fraichement mise a zero est donc
- * entierement libre, ce qui correspond a ce que rend l'allocateur d'amorcage. La
+ * entierement libre, ce qui correspond a ce que rend l'allocateur d'amorçage. La
  * reservation est l'operation explicite, pas la liberation.
  */
 

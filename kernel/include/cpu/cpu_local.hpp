@@ -3,26 +3,26 @@
 /**
  * @brief Etat logiciel propre a un processeur.
  *
- * Chaque coeur possede un CpuLocal et un seul. La structure rassemble tout ce
- * qui n'a de sens que pour un coeur donne : son identite, son etat d'avancement
+ * Chaque cœur possede un CpuLocal et un seul. La structure rassemble tout ce
+ * qui n'a de sens que pour un cœur donne : son identite, son etat d'avancement
  * dans la sequence de demarrage, sa pile noyau, le fil qu'il execute, son
  * ordonnanceur local et ses compteurs.
  *
  * ## Propriete et duree de vie
  *
  * Les CpuLocal sont des objets statiques du noyau, propriete de CpuTopology :
- * ils existent d'un bout a l'autre de la vie du systeme et ne sont jamais ni
+ * ils existent d'un bout a l'autre de la vie du système et ne sont jamais ni
  * alloues, ni liberes, ni deplaces. Une reference obtenue de CpuTopology reste
- * donc valide indefiniment — ce qui est indispensable, un coeur secondaire ayant
+ * donc valide indéfiniment — ce qui est indispensable, un cœur secondaire ayant
  * besoin de la sienne avant que le tas n'existe de son point de vue.
  *
  * ## Garanties SMP
  *
- * Seul `status` est ecrit par un coeur autre que son proprietaire : le coeur
- * d'amorcage l'observe pour savoir ou en est un coeur secondaire. Il est donc
- * atomique. Les autres champs sont ecrits par le coeur proprietaire uniquement.
+ * Seul `status` est ecrit par un cœur autre que son proprietaire : le cœur
+ * d'amorçage l'observe pour savoir ou en est un cœur secondaire. Il est donc
+ * atomique. Les autres champs sont ecrits par le cœur proprietaire uniquement.
  *
- * Chaque CpuLocal est aligne sur une ligne de cache : deux coeurs qui mettent a
+ * Chaque CpuLocal est aligne sur une ligne de cache : deux cœurs qui mettent a
  * jour leurs statistiques respectives ne doivent pas se disputer la meme ligne.
  */
 
@@ -40,10 +40,10 @@ namespace kernel {
     class Scheduler;
 
     /**
-     * @brief Avancement d'un coeur dans la sequence de demarrage.
+     * @brief Avancement d'un cœur dans la sequence de demarrage.
      *
      * Nomme CpuStatus et non CpuState : ce dernier designerait tout aussi bien
-     * l'ensemble de l'etat logiciel du coeur, qui est CpuLocal.
+     * l'ensemble de l'etat logiciel du cœur, qui est CpuLocal.
      */
     enum class CpuStatus : std::uint32_t {
         Offline = 0,  ///< Declare par le firmware, jamais demarre.
@@ -56,7 +56,7 @@ namespace kernel {
     /// Nom lisible d'un etat, pour les journaux et les tests.
     const char* CpuStatusName(CpuStatus status);
 
-    /// Compteurs tenus par chaque coeur pour lui-meme.
+    /// Compteurs tenus par chaque cœur pour lui-meme.
     struct CpuStatistics {
         std::uint64_t interrupts     = 0;  ///< Interruptions traitees.
         std::uint64_t context_switch = 0;  ///< Commutations de contexte.
@@ -71,19 +71,19 @@ namespace kernel {
     public:
         CpuLocal() = default;
 
-        // Un CpuLocal est l'unique representant d'un coeur physique : le copier
+        // Un CpuLocal est l'unique representant d'un cœur physique : le copier
         // creerait un second etat pour le meme materiel.
         CpuLocal(const CpuLocal&)            = delete;
         CpuLocal& operator=(const CpuLocal&) = delete;
 
-        // --- Identite, fixee une fois pour toutes a l'amorcage ---
+        // --- Identite, fixee une fois pour toutes a l'amorçage ---
 
         [[nodiscard]] CpuId         Id() const { return m_id; }
         [[nodiscard]] HardwareCpuId HardwareId() const { return m_hardware_id; }
         [[nodiscard]] bool          IsUsable() const { return m_usable; }
         [[nodiscard]] bool          IsBootCpu() const { return m_id == BOOT_CPU; }
 
-        // --- Etat, seul champ lu et ecrit par d'autres coeurs ---
+        // --- Etat, seul champ lu et ecrit par d'autres cœurs ---
 
         [[nodiscard]] CpuStatus Status() const {
             return static_cast<CpuStatus>(m_status.Load());
@@ -91,13 +91,13 @@ namespace kernel {
 
         void SetStatus(CpuStatus status) {
             // Ordre par defaut (sequentiel) : le passage a Online doit etre
-            // observe apres tout ce que le coeur a ecrit avant de l'annoncer.
+            // observe apres tout ce que le cœur a ecrit avant de l'annoncer.
             m_status.Store(static_cast<std::uint32_t>(status));
         }
 
         [[nodiscard]] bool IsOnline() const { return Status() == CpuStatus::Online; }
 
-        // --- Pile noyau du coeur ---
+        // --- Pile noyau du cœur ---
 
         [[nodiscard]] memory::VirtualAddress KernelStackTop() const {
             return m_kernel_stack_top;
@@ -114,7 +114,7 @@ namespace kernel {
         void SetIdleThread(Thread* thread) { m_idle_thread = thread; }
         void SetLocalScheduler(Scheduler* scheduler) { m_scheduler = scheduler; }
 
-        // --- Statistiques, tenues par le coeur pour lui-meme ---
+        // --- Statistiques, tenues par le cœur pour lui-meme ---
 
         [[nodiscard]] CpuStatistics&       Statistics() { return m_statistics; }
         [[nodiscard]] const CpuStatistics& Statistics() const { return m_statistics; }

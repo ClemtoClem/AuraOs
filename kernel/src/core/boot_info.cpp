@@ -67,7 +67,7 @@ bool AddProcessor(std::uint64_t hardware_id, bool usable) {
     }
 
     // Le meme processeur peut etre decrit deux fois : l'ACPI declare parfois un
-    // coeur a la fois en Local APIC et en Local x2APIC. Le premier vu gagne.
+    // cœur a la fois en Local APIC et en Local x2APIC. Le premier vu gagne.
     for (std::size_t index = 0; index < g_boot_info.processor_count; ++index) {
         if (g_boot_info.processors[index].hardware_id == hardware_id) {
             return false;
@@ -85,7 +85,7 @@ bool AddMemoryAffinity(PhysAddr base, std::uint64_t length, std::uint32_t node,
         return false;
     }
     if (node >= MAX_NUMA_NODES) {
-        // Un noeud au-dela de ce que cette compilation sait decrire. L'ignorer
+        // Un nœud au-dela de ce que cette compilation sait decrire. L'ignorer
         // vaut mieux que de rattacher sa memoire au mauvais : elle rejoindra le
         // noeud zero par defaut, ce qui est faux mais sans danger.
         return false;

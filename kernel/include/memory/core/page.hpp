@@ -3,7 +3,7 @@
 /**
  * @brief Tailles de page et numeros de trame.
  *
- * Aucune couche du sous-systeme ne suppose que PAGE_SIZE vaut 4096 : les
+ * Aucune couche du sous-système ne suppose que PAGE_SIZE vaut 4096 : les
  * architectures ARM acceptent des granules de 16 et 64 Kio, et les trois cibles
  * offrent en plus des blocs de 2 Mio et 1 Gio. Une taille de page est donc
  * toujours transportee explicitement.
@@ -79,7 +79,7 @@ namespace kernel::memory {
      *
      * Le gestionnaire de memoire physique raisonne en trames et non en adresses :
      * un compteur de 32 bits suffit alors a decrire 16 Tio, et l'alignement est
-     * garanti par construction plutot que verifie a chaque appel.
+     * garanti par construction plutot que verifie à chaque appel.
      */
     class PhysicalPage {
     public:

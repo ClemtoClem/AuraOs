@@ -1,6 +1,6 @@
 /**
  * @file descriptions.cpp
- * @brief Libelles lisibles des enumerations du coeur memoire.
+ * @brief Libelles lisibles des enumerations du cœur memoire.
  *
  * Rassembles dans une seule unite de compilation : ce sont des tables de
  * correspondance sans logique, que rien ne justifie de disperser.

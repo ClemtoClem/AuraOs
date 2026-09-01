@@ -16,7 +16,7 @@
  *
  * ## Pourquoi un Concept et non une classe de base
  *
- * Meme raison qu'ailleurs dans ce sous-systeme : le backend est connu a la
+ * Meme raison qu'ailleurs dans ce sous-système : le backend est connu a la
  * compilation, et une table virtuelle sur le chemin d'une faute de page ne
  * paierait rien. `NoSwap` est vide, et un espace d'adressage qui l'emploie ne
  * porte pas un octet de plus qu'avant l'existence de ce fichier.
@@ -73,7 +73,7 @@ namespace kernel::memory {
     /**
      * @brief Le backend par defaut : aucun echange possible.
      *
-     * AuraOS n'a ni pilote de bloc ni systeme de fichiers ; il n'y a donc
+     * AuraOS n'a ni pilote de bloc ni système de fichiers ; il n'y a donc
      * aujourd'hui nulle part ou ecrire une page evincee. Plutot que de faire
      * comme si, ce backend refuse franchement, et l'espace d'adressage rapporte
      * `NotSupported` a qui tente d'evincer.

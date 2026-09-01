@@ -20,7 +20,7 @@
  *
  * Les instructions operent par ligne de cache, dont la taille est annoncee par
  * CTR_EL0 et varie d'une implementation a l'autre. La supposer a 64 octets
- * laisserait des lignes non traitees sur un coeur qui en utilise 128.
+ * laisserait des lignes non traitees sur un cœur qui en utilise 128.
  */
 
 #include <cstddef>
@@ -90,7 +90,7 @@ namespace aarch64 {
         }
 
     private:
-        /// Applique `operation` a chaque ligne couvrant la plage.
+        /// Applique `operation` à chaque ligne couvrant la plage.
         template <typename Operation>
         static void ForEachLine(kernel::memory::VirtualAddress address, std::size_t size,
                                 Operation operation) {

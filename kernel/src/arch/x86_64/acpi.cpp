@@ -143,9 +143,9 @@ namespace {
         std::uint32_t acpi_processor_uid;
     };
 
-    /// Bit 0 : le coeur est utilisable en l'etat.
+    /// Bit 0 : le cœur est utilisable en l'etat.
     constexpr std::uint32_t LOCAL_APIC_ENABLED = 1u << 0;
-    /// Bit 1 : le coeur est absent mais pourra etre branche a chaud.
+    /// Bit 1 : le cœur est absent mais pourra etre branche a chaud.
     constexpr std::uint32_t LOCAL_APIC_ONLINE_CAPABLE = 1u << 1;
 
     /**
@@ -189,7 +189,7 @@ namespace {
         return value;
     }
 
-    /// Parcourir les enregistrements de la MADT et publier chaque coeur trouve.
+    /// Parcourir les enregistrements de la MADT et publier chaque cœur trouve.
     void ParseMadt(const Madt* madt) {
         g_local_apic = madt->local_apic_address;
 
@@ -199,7 +199,7 @@ namespace {
         while (cursor + sizeof(MadtEntry) <= end) {
             const auto* entry = reinterpret_cast<const MadtEntry*>(cursor);
 
-            // Une longueur nulle ferait tourner la boucle indefiniment : c'est le
+            // Une longueur nulle ferait tourner la boucle indéfiniment : c'est le
             // signe d'une table corrompue, et il n'y a rien a en tirer de plus.
             if (entry->length < sizeof(MadtEntry) || cursor + entry->length > end) {
                 return;
@@ -216,8 +216,8 @@ namespace {
             }
 
             case MADT_LOCAL_X2APIC: {
-                // Au-dela de 255 coeurs, l'APIC ID ne tient plus sur un octet et
-                // le firmware decrit le coeur par cet enregistrement a la place.
+                // Au-dela de 255 cœurs, l'APIC ID ne tient plus sur un octet et
+                // le firmware decrit le cœur par cet enregistrement a la place.
                 const auto* local = reinterpret_cast<const LocalX2ApicEntry*>(cursor);
                 const bool  usable =
                     (local->flags & (LOCAL_APIC_ENABLED | LOCAL_APIC_ONLINE_CAPABLE)) != 0;
@@ -437,7 +437,7 @@ bool Parse(std::uintptr_t rsdp_address) {
     if (rsdp->revision >= 2 && rsdp->length >= sizeof(Rsdp) &&
         ChecksumValid(rsdp, rsdp->length) && rsdp->xsdt_address != 0) {
         if (FindAndParseMadt(rsdp->xsdt_address, true)) {
-            // La SRAT vient apres, et non avant : elle rattache a des noeuds des
+            // La SRAT vient apres, et non avant : elle rattache a des nœuds des
             // processeurs que seule la MADT a pu declarer.
             ParseAffinity(rsdp->xsdt_address, true);
             return true;

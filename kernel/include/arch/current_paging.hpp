@@ -8,7 +8,7 @@
  * lui-meme sur arch/current.hpp pour ses bornes d'adresse. Les reunir
  * fabriquerait un cycle d'inclusion.
  *
- * C'est, avec arch/current.hpp, le seul endroit du sous-systeme ou une
+ * C'est, avec arch/current.hpp, le seul endroit du sous-système ou une
  * architecture est nommee.
  */
 

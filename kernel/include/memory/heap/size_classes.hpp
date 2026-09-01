@@ -8,7 +8,7 @@
  * Servir chaque demande a l'octet pres imposerait de suivre la taille de chaque
  * bloc et de recoller les voisins libres — un allocateur a liste de blocs, dont
  * la fragmentation externe finit toujours par gagner. Regrouper les demandes en
- * quelques dizaines de tailles fixes supprime le probleme : deux blocs d'une
+ * quelques dizaines de tailles fixes supprime le problème : deux blocs d'une
  * meme classe sont interchangeables, et la liberation redevient un empilage.
  *
  * Le prix est la perte interne : 100 octets demandes en consomment 112.
@@ -16,7 +16,7 @@
  * ## Choix des paliers
  *
  * Des puissances de deux seules gaspilleraient jusqu'a la moitie de chaque bloc.
- * Un palier intermediaire ramene la perte maximale a un tiers, pour seulement
+ * Un palier intermédiaire ramène la perte maximale a un tiers, pour seulement
  * quelques classes de plus. Sous 128 octets, ou se concentrent la plupart des
  * objets d'un noyau, les paliers sont resserres a 16 octets.
  */

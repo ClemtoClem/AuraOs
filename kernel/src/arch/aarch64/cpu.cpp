@@ -121,13 +121,21 @@ void Relax(void) {
 
 std::uint64_t CoreId(void) {
     // MPIDR_EL1 melange aux quatre champs d'affinite des bits de statut (U, MT,
-    // et le bit 31 toujours a un). Seule l'affinite identifie le coeur, et c'est
+    // et le bit 31 toujours a un). Seule l'affinite identifie le cœur, et c'est
     // elle — et non le registre brut — que le Device Tree publie dans le `reg`
-    // d'un noeud `cpu@N`. Aff0..Aff2 occupent les bits 0..23, Aff3 les bits
+    // d'un nœud `cpu@N`. Aff0..Aff2 occupent les bits 0..23, Aff3 les bits
     // 32..39 : on les recolle en une valeur de 32 bits.
     const std::uint64_t mpidr = AARCH64_READ_SYSREG("mpidr_el1");
 
     return (mpidr & 0x00FF'FFFFull) | (((mpidr >> 32) & 0xFFull) << 24);
+}
+
+void SetLocal(void* pointer) {
+    AARCH64_WRITE_SYSREG("tpidr_el1", reinterpret_cast<std::uint64_t>(pointer));
+}
+
+void* GetLocal(void) {
+    return reinterpret_cast<void*>(AARCH64_READ_SYSREG("tpidr_el1"));
 }
 
 const char* VendorName(void) {

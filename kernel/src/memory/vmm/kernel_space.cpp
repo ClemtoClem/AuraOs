@@ -75,7 +75,7 @@ namespace {
         }
 
         // L'espace d'adressage a refuse : il n'y a rien a fabriquer ici. Rendre
-        // la main rejouerait l'instruction fautive indefiniment.
+        // la main rejouerait l'instruction fautive indéfiniment.
         Panic("Faute de page non recuperable.");
     }
 

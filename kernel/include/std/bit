@@ -3,7 +3,7 @@
 /**
  * @brief Sous-ensemble freestanding de <bit>. Voir <cstdint> pour la raison.
  *
- * Les operations de comptage de bits sont au coeur des allocateurs (recherche
+ * Les operations de comptage de bits sont au cœur des allocateurs (recherche
  * d'une trame libre dans un bitmap, calcul d'un ordre buddy) : elles doivent se
  * compiler en une seule instruction quand l'architecture en dispose, d'ou le
  * recours aux builtins du compilateur.

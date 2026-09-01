@@ -472,7 +472,7 @@ REGISTER_TEST(pma, allocation_reelle, kernel::test::Phase::Pma, 41) {
     KTEST_ASSERT_TRUE(page.IsOk());
     KTEST_EXPECT_EQ(physical.FreePageCount(), avant - 1);
 
-    // La trame rendue doit etre reellement de la RAM utilisable.
+    // La trame rendue doit etre réellement de la RAM utilisable.
     KTEST_EXPECT_TRUE(physical.Metadata().Covers(page.Value()));
 
     physical.FreePage(page.Value());

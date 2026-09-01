@@ -55,7 +55,7 @@ void NumaTopology::Initialise(const HAL::BootInfo& info) {
             node};
     }
 
-    // --- Machine sans NUMA : un noeud unique couvrant tout ---
+    // --- Machine sans NUMA : un nœud unique couvrant tout ---
     //
     // Ce n'est pas un repli par defaut mais la description exacte d'une machine
     // ordinaire. Le reste du noyau suit alors le meme chemin de code que sur une

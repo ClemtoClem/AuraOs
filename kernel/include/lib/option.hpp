@@ -198,7 +198,7 @@ namespace kernel::lib {
         [[nodiscard]] T*       operator->() { return &Value(); }
 
         /// Acces sans verification. Reserve aux chemins ou la presence vient
-        /// d'etre etablie et ou le cout du test compte reellement.
+        /// d'etre etablie et ou le cout du test compte réellement.
         [[nodiscard]] const T& ValueUnchecked() const noexcept { return m_value; }
         [[nodiscard]] T&       ValueUnchecked() noexcept { return m_value; }
 

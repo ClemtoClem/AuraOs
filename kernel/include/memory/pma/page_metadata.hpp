@@ -104,7 +104,7 @@ namespace kernel::memory {
      * de l'intervalle couvert est signalee par Covers() plutot que d'entrainer
      * un acces hors bornes.
      *
-     * Propriete : la memoire vient de l'allocateur d'amorcage et n'est jamais
+     * Propriete : la memoire vient de l'allocateur d'amorçage et n'est jamais
      * rendue — la table vit aussi longtemps que le noyau.
      */
     class PageMetadataTable {
@@ -118,7 +118,7 @@ namespace kernel::memory {
          * @brief Alloue et initialise la table couvrant `covered`.
          *
          * @param covered Intervalle de trames a decrire, aligne sur une page.
-         * @param source  Allocateur d'amorcage fournissant le stockage.
+         * @param source  Allocateur d'amorçage fournissant le stockage.
          * @post Toutes les trames sont marquees Reserved : c'est l'allocateur
          *       qui, en recevant ses plages libres, les rendra distribuables.
          *       Le sens de la precaution est de ne jamais distribuer par defaut.
@@ -151,7 +151,7 @@ namespace kernel::memory {
 
         // --- Compteur de references ---
         //
-        // Sans verrou : c'est le seul champ qu'un autre coeur peut modifier
+        // Sans verrou : c'est le seul champ qu'un autre cœur peut modifier
         // pendant qu'on le lit, et le Copy-on-Write en depend entierement.
 
         /// Incremente le compteur ; renvoie sa nouvelle valeur.
@@ -162,8 +162,8 @@ namespace kernel::memory {
         /**
          * @brief Decremente le compteur ; renvoie sa nouvelle valeur.
          *
-         * L'ordre Release garantit que tout ce que ce coeur a ecrit dans la page
-         * est visible du coeur qui observera le compteur tomber a zero et
+         * L'ordre Release garantit que tout ce que ce cœur a ecrit dans la page
+         * est visible du cœur qui observera le compteur tomber a zero et
          * recyclera la trame.
          */
         std::uint32_t Release(PhysicalPage page) {

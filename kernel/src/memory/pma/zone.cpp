@@ -108,7 +108,7 @@ MemoryStatus PhysicalMemoryManager::Initialise(const HAL::BootInfo& info,
         return metadata_status;
     }
 
-    // Un allocateur binaire par couple (noeud, zone). Ceux des noeuds que la
+    // Un allocateur binaire par couple (noeud, zone). Ceux des nœuds que la
     // machine ne declare pas restent vides et ne coutent que leur en-tete.
     for (std::size_t node = 0; node < MAX_NODES; ++node) {
         for (std::size_t zone = 0; zone < ZONE_COUNT; ++zone) {
@@ -122,7 +122,7 @@ MemoryStatus PhysicalMemoryManager::Initialise(const HAL::BootInfo& info,
     // --- Ce qu'il ne faut pas distribuer ---
     ObstacleSet obstacles = ObstacleSet::FromBootInfo(info);
 
-    // La part de la reserve d'amorcage deja consommee contient la table de
+    // La part de la reserve d'amorçage deja consommee contient la table de
     // metadonnees qu'on vient d'allouer : la distribuer reviendrait a la faire
     // ecraser par le premier appelant venu. Elle rejoint donc les obstacles,
     // *avant* tout versement — un allocateur binaire ayant deja fusionne ses
@@ -151,7 +151,7 @@ MemoryStatus PhysicalMemoryManager::Initialise(const HAL::BootInfo& info,
         return outcome;
     }
 
-    // L'allocateur d'amorcage n'a plus lieu d'etre : son reliquat vient d'etre
+    // L'allocateur d'amorçage n'a plus lieu d'etre : son reliquat vient d'etre
     // verse avec le reste de sa region.
     bootstrap.Retire();
 
@@ -193,7 +193,7 @@ MemoryResult<PhysicalPage> PhysicalMemoryManager::AllocateOrder(
     for (std::size_t rank = 0; rank < nodes; ++rank) {
         const auto page = AllocateInNode(candidates[rank], effective, constraints);
         if (page.IsOk()) {
-            // Le rang zero est le noeud vise : tout le reste est un eloignement,
+            // Le rang zero est le nœud vise : tout le reste est un eloignement,
             // et c'est la seule mesure qui dise si la politique fonctionne.
             if (rank == 0) {
                 m_local.FetchAdd(1, MemoryOrder::Relaxed);
@@ -224,7 +224,7 @@ std::size_t PhysicalMemoryManager::NodeOrder(
             order[0] = constraints.numa.node;
             return 1;
         }
-        // Un noeud invalide en Bind n'a pas de repli raisonnable : le premier
+        // Un nœud invalide en Bind n'a pas de repli raisonnable : le premier
         // noeud est le seul choix qui ne soit pas arbitraire.
         order[0] = FIRST_NODE;
         return 1;
@@ -237,7 +237,7 @@ std::size_t PhysicalMemoryManager::NodeOrder(
         return numa.FallbackOrder(FIRST_NODE, order);
 
     case MemoryPolicy::Interleave: {
-        // Chaque allocation part d'un noeud different, puis se replie comme les
+        // Chaque allocation part d'un nœud different, puis se replie comme les
         // autres : repartir la bande passante ne doit pas rendre l'echec plus
         // probable.
         const std::uint64_t turn = m_interleave.FetchAdd(1, MemoryOrder::Relaxed);
@@ -249,8 +249,8 @@ std::size_t PhysicalMemoryManager::NodeOrder(
         break;
     }
 
-    // Par defaut, le noeud du coeur courant. Tant qu'un seul coeur s'execute,
-    // c'est toujours celui du coeur d'amorcage — le CpuId n'est pas consulte
+    // Par defaut, le nœud du cœur courant. Tant qu'un seul cœur s'execute,
+    // c'est toujours celui du cœur d'amorçage — le CpuId n'est pas consulte
     // ici pour ne pas faire dependre le gestionnaire physique de la topologie
     // des processeurs, dont il n'a pas besoin par ailleurs.
     return numa.FallbackOrder(numa.NodeOfCpu(0), order);
@@ -312,7 +312,7 @@ void PhysicalMemoryManager::FreeOrder(PhysicalPage page, Order order) {
     KERNEL_REQUIRE(m_metadata.Covers(page),
                    "PhysicalMemoryManager : trame hors de la memoire geree");
 
-    // L'ordre reellement alloue est celui qu'a enregistre l'allocateur binaire,
+    // L'ordre réellement alloue est celui qu'a enregistre l'allocateur binaire,
     // et il peut depasser celui demande : une contrainte d'alignement severe
     // fait servir un bloc plus grand. Rendre l'ordre demande libererait alors
     // moins que ce qui a ete pris, et la difference serait perdue a jamais.

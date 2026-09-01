@@ -112,6 +112,19 @@ std::uint64_t CoreId(void) {
     return riscv64_boot_hart;
 }
 
+// Le registre `tp` est reserve par l'ABI au stockage local d'un fil. Le noyau
+// n'ayant pas de TLS, il se l'approprie pour son pointeur per-CPU — c'est ce que
+// fait Linux, et pour la meme raison : aucune instruction ne l'ecrase.
+void SetLocal(void* pointer) {
+    asm volatile("mv tp, %0" : : "r"(pointer));
+}
+
+void* GetLocal(void) {
+    void* pointer = nullptr;
+    asm volatile("mv %0, tp" : "=r"(pointer));
+    return pointer;
+}
+
 const char* VendorName(void) {
     // La détection se fait à la demande : VendorName peut être appelée pour la
     // bannière de démarrage avant même que CPU::Init n'ait eu lieu.

@@ -119,7 +119,7 @@ int memcmp(const void* left, const void* right, std::size_t count) {
 // ====================================================================
 //
 // Ces fonctions ne font que rediriger vers le tas du noyau. Elles restent ici,
-// dans le coeur, parce que le compilateur les reclame par ces noms precis — et
+// dans le cœur, parce que le compilateur les reclame par ces noms precis — et
 // parce que rien ne garantit qu'elles ne soient appelees avant que le tas
 // n'existe : le repli explicite vaut mieux qu'une faute silencieuse.
 

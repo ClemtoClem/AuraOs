@@ -37,7 +37,7 @@ namespace kernel::memory {
     template <typename T>
     concept IommuBackend = requires(PhysicalAddress physical, DeviceAddress device,
                                     std::size_t size) {
-        /// `true` si une traduction est reellement en place.
+        /// `true` si une traduction est réellement en place.
         { T::IsPresent() } -> std::same_as<bool>;
 
         /// Rend la plage physique visible du peripherique.

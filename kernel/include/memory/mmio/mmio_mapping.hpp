@@ -40,7 +40,7 @@ namespace kernel::memory {
     /**
      * @brief Registre accessible en lecture et en ecriture.
      *
-     * `volatile` garantit que chaque acces atteint reellement le materiel : sans
+     * `volatile` garantit que chaque acces atteint réellement le materiel : sans
      * lui, le compilateur supprimerait une lecture dont il croit connaitre le
      * resultat, ou fusionnerait deux ecritures successives.
      */
@@ -90,7 +90,7 @@ namespace kernel::memory {
     /**
      * @brief Registre dont l'ecriture est interdite a la compilation.
      *
-     * Symetrique du precedent : registres d'etat, identifiants materiels,
+     * Symetrique du precedent : registres d'état, identifiants materiels,
      * compteurs. Ecrire dedans est au mieux sans effet, au pire destructeur.
      */
     template <typename T>

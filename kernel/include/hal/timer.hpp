@@ -11,7 +11,7 @@
 
 namespace HAL::Timer {
 
-    /// Callback appele a chaque tick, depuis le contexte d'interruption.
+    /// Callback appele à chaque tick, depuis le contexte d'interruption.
     using TickHandler = void (*)(std::uint64_t ticks);
 
     /**

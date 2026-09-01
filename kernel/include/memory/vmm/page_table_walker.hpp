@@ -93,7 +93,7 @@ namespace kernel::memory {
         /**
          * @brief Etablit la traduction de `length` octets.
          *
-         * Choisit a chaque pas la plus grande page que l'alignement des deux
+         * Choisit à chaque pas la plus grande page que l'alignement des deux
          * adresses et la longueur restante autorisent. Sans cela, l'identity
          * mapping du premier gigaoctet consommerait 512 tables de niveau
          * inferieur — et epuiserait l'allocateur avant meme d'avoir fini.
@@ -363,7 +363,7 @@ namespace kernel::memory {
                 } else if (Format::IsLeaf(entry, level)) {
                     // Un bloc recouvre deja cette plage. Le fractionner
                     // demanderait de recopier ses attributs sur 512 entrees ;
-                    // ce n'est pas gere, et le signaler vaut mieux que de
+                    // ce n'est pas gère, et le signaler vaut mieux que de
                     // l'ecraser.
                     return nullptr;
                 }

@@ -182,7 +182,7 @@ REGISTER_TEST(mmio, projection, kernel::test::Phase::Dma, 20) {
     // Un premier cycle sert de rodage : projeter dans une partie encore vierge
     // de l'espace d'adressage y fait naitre des tables intermediaires, que le
     // demappage ne recupere pas — elles resservent au mappage suivant. Relever
-    // la reference apres ce cycle isole ce que le test veut reellement mesurer.
+    // la reference apres ce cycle isole ce que le test veut réellement mesurer.
     {
         const auto rodage = kernel::memory::MapDevice(
             faux_peripherique.Value().Address(), 256, "rodage");

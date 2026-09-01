@@ -61,6 +61,8 @@ namespace {
 } /* namespace */
 
 bool Init(void) {
+    // La table des gestionnaires est partagee par tous les cœurs : elle ne se
+    // remet a zero qu'une fois, depuis le cœur d'amorçage.
     for (auto& handler : g_handlers) {
         handler = nullptr;
     }
@@ -69,7 +71,15 @@ bool Init(void) {
         return false;
     }
 
+    // Le PIC est un peripherique unique de la machine, non un registre de cœur.
     x86_64::PIC::Init();
+    return true;
+}
+
+bool InitLocal(void) {
+    // L'IDT est batie une fois, mais chaque cœur doit charger son registre
+    // IDTR : celui d'un cœur fraichement reveille est nul.
+    x86_64::IDT::Load();
     return true;
 }
 

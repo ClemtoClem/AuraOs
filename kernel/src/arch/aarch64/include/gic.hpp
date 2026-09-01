@@ -38,6 +38,9 @@ namespace aarch64::GIC {
      */
     bool Init(void);
 
+    /// Met en service l'interface CPU du cœur courant.
+    void InitLocal(void);
+
     /// Autoriser / interdire une source d'interruption.
     void Enable(std::uint32_t interrupt_id);
     void Disable(std::uint32_t interrupt_id);

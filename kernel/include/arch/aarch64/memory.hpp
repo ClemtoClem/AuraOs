@@ -10,7 +10,7 @@
 namespace aarch64 {
 
     struct MemoryLayout {
-        /// Borne haute de l'espace physique. La valeur reellement implementee est
+        /// Borne haute de l'espace physique. La valeur réellement implementee est
         /// annoncee par ID_AA64MMFR0_EL1.PARange ; 48 bits est le choix conservateur
         /// retenu a la compilation, commun a toutes les implementations ARMv8-A.
         static constexpr unsigned PHYSICAL_ADDRESS_BITS = 48;

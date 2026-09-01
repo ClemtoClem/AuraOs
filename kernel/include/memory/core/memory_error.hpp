@@ -1,7 +1,7 @@
 #pragma once
 
 /**
- * @brief Erreurs du sous-systeme memoire.
+ * @brief Erreurs du sous-système memoire.
  *
  * Le noyau est compile en -fno-exceptions : ces valeurs voyagent dans un
  * Result<T, MemoryError>. L'enumeration est volontairement fermee et courte —
@@ -34,12 +34,12 @@ namespace kernel::memory {
         InvalidRange,
         /// La memoire visee est reservee et ne peut pas etre distribuee.
         ReservedMemory,
-        /// L'operation n'a pas de sens dans l'etat courant du sous-systeme.
+        /// L'operation n'a pas de sens dans l'etat courant du sous-système.
         InvalidState,
         /// Aucune plage libre ne satisfait les contraintes demandees.
         NoSpace,
         /// L'operation est prevue par l'abstraction mais pas par cette
-        /// implementation : un support de fichier sans systeme de fichiers, une
+        /// implementation : un support de fichier sans système de fichiers, une
         /// eviction sans peripherique d'echange.
         NotSupported,
     };
@@ -47,7 +47,7 @@ namespace kernel::memory {
     /// Message lisible, pour les diagnostics et les paniques.
     const char* Describe(MemoryError error);
 
-    /// Raccourci : la quasi-totalite du sous-systeme renvoie cette forme.
+    /// Raccourci : la quasi-totalite du sous-système renvoie cette forme.
     template <typename T>
     using MemoryResult = lib::Result<T, MemoryError>;
 

@@ -1,32 +1,32 @@
 #pragma once
 
 /**
- * @brief Allocateur slab : objets de taille fixe, decoupes dans des pages.
+ * @brief Allocateur slab : objets de taille fixe, découpes dans des pages.
  *
  * ## Le principe
  *
- * Une page est decoupee en objets d'une seule taille, dont les libres sont
+ * Une page est découpée en objets d'une seule taille, dont les libres sont
  * chaines entre eux *dans les objets eux-memes* — un bloc libre n'a pas de
- * contenu a preserver, autant y ranger le chainage. Allouer revient a depiler,
- * liberer a empiler : les deux en temps constant, sans recherche ni fusion.
+ * contenu a preserver, autant y ranger le chaînage. Allouer revient a dépiler,
+ * libérer a empiler : les deux en temps constant, sans recherche ni fusion.
  *
  * ## Trouver le slab depuis l'objet
  *
  * A la liberation, l'appelant ne fournit qu'un pointeur. Comme un slab occupe
- * exactement une page alignee, masquer les douze bits de poids faible du
- * pointeur donne l'en-tete. C'est toute la raison pour laquelle un slab ne fait
+ * exactement une page alignée, masquer les douze bits de poids faible du
+ * pointeur donne l'en-tête. C'est toute la raison pour laquelle un slab ne fait
  * qu'une page : un slab multi-pages exigerait une table de correspondance.
  *
- * Le drapeau PageFlag::Slab, pose dans les metadonnees de la trame, permet de
+ * Le drapeau PageFlag::Slab, pose dans les métadonnées de la trame, permet de
  * distinguer une page de slab d'une grande allocation sans lire son contenu.
  *
  * ## Trois listes
  *
- * Les slabs vides, partiellement remplis et pleins sont chaines separement.
+ * Les slabs vides, partiellement remplis et pleins sont chaines séparément.
  * L'allocation sert d'abord depuis un partiel — c'est ce qui concentre les
  * objets vivants sur peu de pages et permet d'en rendre d'autres. Un slab
  * devenu vide est rendu a la source, sauf le dernier : le garder evite de
- * relacher puis reprendre une page a chaque oscillation autour d'un seuil.
+ * relâcher puis reprendre une page à chaque oscillation autour d'un seuil.
  */
 
 #include <cstddef>
@@ -44,13 +44,13 @@
 
 namespace kernel::memory {
 
-    /// Marque un objet libre en fin de chaine.
+    /// Marque un objet libre en fin de chaîne.
     inline constexpr std::uint16_t SLAB_NO_OBJECT = 0xFFFF;
 
     /**
-     * @brief En-tete place au debut de chaque page de slab.
+     * @brief En-tête place au debut de chaque page de slab.
      *
-     * Sa taille est retranchee de l'espace utile : la garder compacte augmente
+     * Sa taille est retranchée de l'espace utile : la garder compacte augmente
      * directement le nombre d'objets par page.
      */
     struct SlabHeader {
@@ -66,13 +66,13 @@ namespace kernel::memory {
         SlabHeader* next;
         SlabHeader* previous;
 
-        /// Cache d'origine, verifie a la liberation.
+        /// Cache d'origine, vérifie à la liberation.
         void* owner;
     };
 
-    // L'en-tete est retranche de l'espace utile de chaque page : quarante octets
+    // L'en-tête est retranche de l'espace utile de chaque page : quarante octets
     // coutent cinq objets de huit sur une page de quatre kilooctets. La borne
-    // n'a rien d'arbitraire — elle empeche qu'un champ ajoute a la legere ne se
+    // n'a rien d'arbitraire — elle empêche qu'un champ ajoute a la légère ne se
     // paie sur toutes les pages du tas.
     static_assert(sizeof(SlabHeader) <= 48, "L'en-tete se paie sur l'espace utile");
 
@@ -82,13 +82,13 @@ namespace kernel::memory {
      * Invariants : tout objet rendu par Allocate appartient a un slab de ce
      * cache ; la somme des objets libres des trois listes est exacte.
      *
-     * Propriete : le cache possede ses pages et les rend a la source quand un
+     * Propriété : le cache possède ses pages et les rend a la source quand un
      * slab se vide. Les objets, eux, appartiennent a l'appelant entre Allocate
      * et Free.
      *
-     * Garanties SMP : le verrou est un parametre de type. IrqSpinlock par
-     * defaut, l'allocation pouvant survenir depuis un gestionnaire
-     * d'interruption ; NullLock pour un cache confine a un seul coeur.
+     * Garanties SMP : le verrou est un paramètre de type. IrqSpinlock par
+     * défaut, l'allocation pouvant survenir depuis un gestionnaire
+     * d'interruption ; NullLock pour un cache confine a un seul cœur.
      */
     template <PageSource Source, typename LockPolicy = IrqSpinlock>
     class SlabCache {
@@ -134,7 +134,7 @@ namespace kernel::memory {
         [[nodiscard]] std::size_t LiveObjects() const { return m_live; }
 
         /**
-         * @brief Rend un objet, ou nullptr si la source est epuisee.
+         * @brief Rend un objet, ou nullptr si la source est épuisée.
          */
         [[nodiscard]] void* Allocate() {
             const LockGuard guard(m_lock);
@@ -176,7 +176,7 @@ namespace kernel::memory {
          * @brief Rend un objet au cache.
          *
          * Un pointeur qui n'appartient pas a ce cache interrompt le noyau : le
-         * laisser passer chainerait de la memoire etrangere dans la liste libre,
+         * laisser passer chaînerait de la mémoire étrangère dans la liste libre,
          * et la corruption ne se manifesterait que bien plus tard.
          */
         void Free(void* object) {
@@ -203,9 +203,9 @@ namespace kernel::memory {
             KERNEL_REQUIRE(index < slab->total, "SlabCache : objet hors du slab");
 
 #if KERNEL_TESTS
-            // Le parcours de la liste libre coute O(objets libres). Il n'est fait
+            // Le parcours de la liste libre coûte O(objets libres). Il n'est fait
             // que dans les images de test : une double liberation y devient une
-            // erreur franche plutot qu'une corruption differee.
+            // erreur franche plutôt qu'une corruption diffère.
             for (std::uint16_t cursor = slab->free_head; cursor != SLAB_NO_OBJECT;
                  cursor = NextOf(slab, cursor)) {
                 KERNEL_REQUIRE(cursor != index, "SlabCache : double liberation");
@@ -229,7 +229,7 @@ namespace kernel::memory {
 
                 // Garder un slab vide en reserve : sans cela, une charge qui
                 // oscille autour d'un seuil relacherait et reprendrait une page
-                // a chaque aller-retour.
+                // à chaque aller-retour.
                 if (m_empty == nullptr) {
                     Attach(m_empty, slab);
                 } else {

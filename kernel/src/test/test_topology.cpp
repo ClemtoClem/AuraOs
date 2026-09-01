@@ -3,7 +3,7 @@
  *
  * Ils portent sur la traduction des identifiants materiels du firmware en
  * identifiants logiques : c'est la seule chose que le noyau sache des autres
- * coeurs tant qu'aucun n'est demarre.
+ * cœurs tant qu'aucun n'est demarre.
  */
 
 #include "cpu/topology.hpp"
@@ -22,7 +22,7 @@ REGISTER_TEST(topology, initialisee, kernel::test::Phase::Smp, 10) {
     const kernel::CpuTopology& topology = kernel::Topology();
 
     KTEST_ASSERT(topology.IsInitialised());
-    // Le coeur qui execute ce test existe : la table ne peut pas etre vide.
+    // Le cœur qui execute ce test existe : la table ne peut pas etre vide.
     KTEST_EXPECT_GE(topology.Count(), std::size_t{1});
     KTEST_EXPECT_LE(topology.Count(), kernel::MAX_CPUS);
     KTEST_EXPECT_LE(topology.OnlineCount(), topology.Count());
@@ -32,7 +32,7 @@ REGISTER_TEST(topology, initialisee, kernel::test::Phase::Smp, 10) {
 REGISTER_TEST(topology, coeur_amorcage_est_zero, kernel::test::Phase::Smp, 20) {
     kernel::CpuLocal& boot = kernel::Topology().BootCpu();
 
-    // L'invariant central : quel que soit le rang du coeur d'amorcage dans
+    // L'invariant central : quel que soit le rang du cœur d'amorçage dans
     // l'enumeration du firmware, il porte l'identifiant logique zero.
     KTEST_EXPECT_EQ(boot.Id().Value(), CpuId::ValueType{0});
     KTEST_EXPECT_TRUE(boot.IsBootCpu());
@@ -40,7 +40,7 @@ REGISTER_TEST(topology, coeur_amorcage_est_zero, kernel::test::Phase::Smp, 20) {
     KTEST_EXPECT_TRUE(boot.IsOnline());
     KTEST_EXPECT_EQ(boot.Status(), CpuStatus::Online);
 
-    // Il porte bien l'identifiant materiel du coeur qui execute ce test.
+    // Il porte bien l'identifiant materiel du cœur qui execute ce test.
     KTEST_EXPECT_EQ(boot.HardwareId().Value(), HAL::CPU::CoreId());
 }
 
@@ -88,7 +88,7 @@ REGISTER_TEST(topology, identifiants_materiels_uniques, kernel::test::Phase::Smp
                     .UnwrapOr(nullptr);
             KTEST_ASSERT_NE(second, nullptr);
 
-            // Deux coeurs partageant un identifiant materiel recevraient les
+            // Deux cœurs partageant un identifiant materiel recevraient les
             // memes IPI : la table serait inexploitable.
             KTEST_EXPECT_NE(first->HardwareId().Value(), second->HardwareId().Value());
         }
@@ -119,41 +119,45 @@ REGISTER_TEST(topology, traduction_reversible, kernel::test::Phase::Smp, 60) {
 REGISTER_TEST(topology, coeur_courant, kernel::test::Phase::Smp, 70) {
     kernel::CpuLocal& current = kernel::Topology().Current();
 
-    // Tant qu'aucun coeur secondaire n'est demarre, le coeur courant est
-    // necessairement le coeur d'amorcage.
+    // Tant qu'aucun cœur secondaire n'est demarre, le cœur courant est
+    // necessairement le cœur d'amorçage.
     KTEST_EXPECT_EQ(current.Id().Value(), kernel::BOOT_CPU.Value());
     KTEST_EXPECT_EQ(current.HardwareId().Value(), HAL::CPU::CoreId());
     KTEST_EXPECT_EQ(&current, &kernel::Topology().BootCpu());
 }
 
-REGISTER_TEST(topology, etat_des_coeurs_secondaires, kernel::test::Phase::Smp, 80) {
+REGISTER_TEST(topology, les_coeurs_utilisables_sont_en_ligne, kernel::test::Phase::Smp, 80) {
     kernel::CpuTopology& topology = kernel::Topology();
 
-    KTEST_EXPECT_EQ(topology.OnlineCount(), std::size_t{1});
-
-    for (std::size_t index = 1; index < topology.Count(); ++index) {
+    // Cette phase s'execute apres le réveil des cœurs secondaires : tout cœur
+    // que le firmware declare demarrable doit avoir repondu.
+    for (std::size_t index = 0; index < topology.Count(); ++index) {
         const auto* cpu =
             topology.GetCpu(CpuId{static_cast<CpuId::ValueType>(index)}).UnwrapOr(nullptr);
         KTEST_ASSERT_NE(cpu, nullptr);
 
-        // Aucun mecanisme de demarrage n'existe encore : tout coeur autre que
-        // celui d'amorcage doit etre declare hors ligne, et non suppose pret.
-        KTEST_EXPECT_EQ(cpu->Status(), CpuStatus::Offline);
-        KTEST_EXPECT_FALSE(cpu->IsBootCpu());
+        if (cpu->IsUsable()) {
+            KTEST_EXPECT_EQ(cpu->Status(), CpuStatus::Online);
+        }
+        KTEST_EXPECT_EQ(cpu->IsBootCpu(), index == 0);
     }
+
+    KTEST_EXPECT_EQ(topology.OnlineCount(), topology.UsableCount());
 }
 
 REGISTER_TEST(topology, etat_ecrit_puis_relu, kernel::test::Phase::Smp, 90) {
     kernel::CpuLocal& boot = kernel::Topology().BootCpu();
+    const std::size_t online = kernel::Topology().OnlineCount();
 
-    // L'etat est le seul champ qu'un autre coeur observera : il doit se relire
+    // L'etat est le seul champ qu'un autre cœur observera : il doit se relire
     // exactement tel qu'il a ete ecrit. On restitue Online pour ne pas fausser
     // les tests suivants.
     boot.SetStatus(CpuStatus::Stopping);
     KTEST_EXPECT_EQ(boot.Status(), CpuStatus::Stopping);
     KTEST_EXPECT_FALSE(boot.IsOnline());
+    KTEST_EXPECT_EQ(kernel::Topology().OnlineCount(), online - 1);
 
     boot.SetStatus(CpuStatus::Online);
     KTEST_EXPECT_TRUE(boot.IsOnline());
-    KTEST_EXPECT_EQ(kernel::Topology().OnlineCount(), std::size_t{1});
+    KTEST_EXPECT_EQ(kernel::Topology().OnlineCount(), online);
 }

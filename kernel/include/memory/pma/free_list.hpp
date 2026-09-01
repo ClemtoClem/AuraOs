@@ -10,8 +10,8 @@
  * limite, car une liste ne dit rien de la contiguite. Il ne sait donc rendre que
  * des trames isolees.
  *
- * Il convient a l'amorcage, aux configurations tres contraintes, et servira de
- * cache par coeur au-dessus de l'allocateur binaire (jalon 5) : la ou l'on ne
+ * Il convient a l'amorçage, aux configurations tres contraintes, et servira de
+ * cache par cœur au-dessus de l'allocateur binaire (jalon 5) : la ou l'on ne
  * demande jamais qu'une trame a la fois, payer une recherche n'aurait pas de sens.
  *
  * ## Ou vivent les chainages

@@ -18,7 +18,7 @@ namespace kernel::DeviceTree {
     /// Nombre magique en tete de tout blob DTB valide.
     constexpr std::uint32_t MAGIC = 0xD00DFEED;
 
-    /// Profondeur du noeud racine, de ses enfants directs, puis de leurs enfants.
+    /// Profondeur du nœud racine, de ses enfants directs, puis de leurs enfants.
     constexpr int ROOT_DEPTH       = 1;
     constexpr int CHILD_DEPTH      = 2;
     constexpr int GRANDCHILD_DEPTH = 3;
@@ -30,18 +30,18 @@ namespace kernel::DeviceTree {
         std::uint32_t       length;
     };
 
-    /// Le noeud auquel appartient la propriete visitee.
+    /// Le nœud auquel appartient la propriete visitee.
     struct Node {
-        /// Nom du noeud, partie « @adresse » comprise ("memory@40000000").
+        /// Nom du nœud, partie « @adresse » comprise ("memory@40000000").
         const char* name;
         /// 1 pour la racine, 2 pour ses enfants directs, etc.
         int depth;
-        /// Nom du noeud parent, ou "" a la racine. Deux noeuds homonymes places
+        /// Nom du nœud parent, ou "" a la racine. Deux noeuds homonymes places
         /// ailleurs dans l'arbre se distinguent ainsi ("cpu@0" sous "/cpus").
         const char* parent;
         /**
-         * @brief Cellules declarees par le noeud *parent*, avec lesquelles se lit
-         *        le `reg` du noeud visite.
+         * @brief Cellules declarees par le nœud *parent*, avec lesquelles se lit
+         *        le `reg` du nœud visite.
          *
          * C'est bien le parent qui fixe le format : `/` declare les cellules qui
          * codent le `reg` de `/memory@...`, et `/cpus` celles qui codent le `reg`
@@ -54,7 +54,7 @@ namespace kernel::DeviceTree {
         std::uint32_t size_cells;
     };
 
-    /// Appele pour chaque propriete rencontree.
+    /// Appèle pour chaque propriete rencontree.
     using Visitor = void (*)(const Node& node, const Property& property, void* user);
 
     /**
@@ -73,7 +73,7 @@ namespace kernel::DeviceTree {
     std::uint64_t ReadCells(const std::uint8_t* source, std::uint32_t cells);
 
     /**
-     * @brief Compare le nom d'un noeud a un prefixe, en ignorant le « @adresse ».
+     * @brief Compare le nom d'un nœud a un prefixe, en ignorant le « @adresse ».
      *        NodeNameMatches("memory@40000000", "memory") vaut `true`.
      */
     bool NodeNameMatches(const char* name, const char* prefix);
@@ -91,13 +91,13 @@ namespace kernel::DeviceTree {
     /**
      * @brief Etat a conserver d'un appel a l'autre pendant la collecte des CPU.
      *
-     * Un noeud `/cpus/cpu@N` est decrit par plusieurs proprietes, visitees
+     * Un nœud `/cpus/cpu@N` est decrit par plusieurs proprietes, visitees
      * separement : `reg` porte l'identifiant materiel, `status` peut le declarer
      * inutilisable, et rien ne garantit leur ordre. Le processeur n'est donc
-     * publie qu'au changement de noeud, une fois toutes ses proprietes vues.
+     * publie qu'au changement de nœud, une fois toutes ses proprietes vues.
      */
     struct CpuCollector {
-        const char*   node        = nullptr;  ///< Noeud en cours d'accumulation.
+        const char*   node        = nullptr;  ///< Nœud en cours d'accumulation.
         std::uint64_t hardware_id = 0;
         bool          has_id      = false;
         bool          disabled    = false;
@@ -108,7 +108,7 @@ namespace kernel::DeviceTree {
     using CpuSink = void (*)(std::uint64_t hardware_id, bool usable);
 
     /**
-     * @brief Visiteur partiel : reconnait les noeuds `/cpus/cpu@N` et alimente
+     * @brief Visiteur partiel : reconnait les nœuds `/cpus/cpu@N` et alimente
      *        `collector`. A appeler depuis le visiteur de l'architecture.
      */
     void CollectCpu(const Node& node, const Property& property,
@@ -157,8 +157,8 @@ namespace kernel::DeviceTree {
     /**
      * @brief Visiteur partiel : reconnait les affinites de proximite.
      *
-     * Il traite les `numa-node-id` des noeuds `/memory@...` et `/cpus/cpu@...`,
-     * ainsi que la `distance-matrix` d'un noeud `/distance-map`.
+     * Il traite les `numa-node-id` des nœuds `/memory@...` et `/cpus/cpu@...`,
+     * ainsi que la `distance-matrix` d'un nœud `/distance-map`.
      */
     void CollectNuma(const Node& node, const Property& property, NumaCollector& collector,
                      MemoryNodeSink memory, CpuNodeSink cpu, DistanceSink distance);

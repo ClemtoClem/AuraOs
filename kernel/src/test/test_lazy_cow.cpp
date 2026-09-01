@@ -9,7 +9,7 @@
  *   directe. C'est ce qui permet de verifier les compteurs de references et la
  *   duplication sans risquer d'emporter la machine.
  * - Un seul test emploie l'espace du noyau, qui lui est actif : il ecrit
- *   reellement dans une plage paresseuse et laisse le materiel fauter. C'est le
+ *   réellement dans une plage paresseuse et laisse le materiel fauter. C'est le
  *   seul qui prouve que la chaine complete fonctionne.
  */
 
@@ -232,19 +232,22 @@ REGISTER_TEST(lazy, une_faute_hors_zone_est_refusee, kernel::test::Phase::Late, 
     KTEST_EXPECT_EQ(frames.FreePageCount(), avant_espace);
 }
 
-REGISTER_TEST(lazy, support_fichier_refuse, kernel::test::Phase::Late, 13) {
+REGISTER_TEST(lazy, support_fichier_sans_source_refuse, kernel::test::Phase::Late, 13) {
     auto& frames = kernel::memory::PhysicalMemory();
 
     Space space;
     KTEST_ASSERT_TRUE(space.Initialise(frames).IsOk());
 
-    // L'abstraction declare le support de fichier ; le noyau n'a pas de systeme
-    // de fichiers. Le refus doit etre explicite, et non un mappage silencieux.
-    const auto status =
-        space.MapAt(At(0, 1), Attributes::KernelData, MemoryBacking::File(),
-                    VmaFlag::Populated, "fichier");
+    // Une zone projetee sans support est un etat incoherent : le gestionnaire
+    // de fautes n'aurait rien a qui demander la trame. Il doit le dire, plutot
+    // que de fabriquer une page de zeros qui passerait pour le fichier.
+    kernel::memory::MemoryBacking sans_source{};
+    sans_source.kind = BackingKind::File;
+
+    const auto status = space.MapAt(At(0, 1), Attributes::KernelData, sans_source,
+                                    VmaFlag::Populated, "fichier");
     KTEST_ASSERT_TRUE(status.IsError());
-    KTEST_EXPECT_EQ(status.Error(), kernel::memory::MemoryError::NotSupported);
+    KTEST_EXPECT_EQ(status.Error(), kernel::memory::MemoryError::InvalidState);
     KTEST_EXPECT_EQ(space.AreaCount(), 0u);
 
     space.Destroy();
@@ -370,7 +373,7 @@ REGISTER_TEST(cow, le_dernier_detenteur_ne_copie_pas, kernel::test::Phase::Late,
     const std::uint64_t avant = frames.FreePageCount();
 
     // La source ecrit a son tour. Il n'y a plus personne a preserver : dupliquer
-    // serait du gaspillage pur, indefiniment repete a chaque ecriture.
+    // serait du gaspillage pur, indéfiniment repete à chaque ecriture.
     KTEST_ASSERT_TRUE(space.HandleFault(Fault(source.Start(), AccessType::Write)).IsOk());
 
     KTEST_EXPECT_EQ(frames.FreePageCount(), avant);
@@ -427,7 +430,7 @@ REGISTER_TEST(swap, aucun_peripherique_par_defaut, kernel::test::Phase::Late, 30
                           .IsOk());
 
     // NoSwap refuse franchement plutot que de faire semblant : le noyau n'a ni
-    // pilote de bloc ni systeme de fichiers ou ranger une page.
+    // pilote de bloc ni système de fichiers ou ranger une page.
     const auto status = space.Evict(range.Start());
     KTEST_ASSERT_TRUE(status.IsError());
     KTEST_EXPECT_EQ(status.Error(), kernel::memory::MemoryError::NotSupported);

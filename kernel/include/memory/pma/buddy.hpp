@@ -30,7 +30,7 @@
  *
  * Les compagnons se calculent sur les numeros de trame *absolus*, et non
  * relatifs au debut de la plage geree. C'est ce qui garantit qu'un bloc d'ordre
- * n est reellement aligne sur 2^n trames dans l'espace physique — ce qu'exige un
+ * n est réellement aligne sur 2^n trames dans l'espace physique — ce qu'exige un
  * controleur DMA. Une numerotation relative n'obligerait a aligner que la plage,
  * gaspillant jusqu'a quatre megaoctets a son debut.
  */
@@ -49,7 +49,7 @@ namespace kernel::memory {
     class BuddyAllocator {
     public:
         /**
-         * @brief Plus grand ordre gere : blocs de 2^10 trames, soit 4 Mio.
+         * @brief Plus grand ordre gère : blocs de 2^10 trames, soit 4 Mio.
          *
          * La meme borne que Linux. Au-dela, la fragmentation interne devient
          * prohibitive et les rares besoins — un tampon DMA geant — passent par

@@ -34,7 +34,28 @@ namespace HAL::Interrupt {
     /**
      * @brief Initialiser le controleur d'interruptions et la table des vecteurs.
      */
+    /**
+     * @brief Initialisation **globale** du sous-systeme d'interruptions.
+     *
+     * A n'appeler qu'une fois, depuis le cœur d'amorçage : elle remet a zero la
+     * table des gestionnaires, qui est partagee par tous les cœurs, et
+     * programme les controleurs qui le sont aussi.
+     */
     bool Init(void);
+
+    /**
+     * @brief Initialisation **par cœur**.
+     *
+     * A appeler sur chaque cœur, celui d'amorçage compris. Elle ne touche que
+     * ce qui lui appartient en propre : sa table de descripteurs, son interface
+     * de controleur, ses masques locaux.
+     *
+     * La distinction n'est pas cosmetique. Confondre les deux fait qu'un cœur
+     * secondaire, en s'initialisant, efface les gestionnaires que le cœur
+     * d'amorçage avait installes — et la panne survient bien plus tard, sur une
+     * faute de page devenue soudain fatale.
+     */
+    bool InitLocal(void);
 
     /**
      * @brief Associer un gestionnaire a un vecteur.

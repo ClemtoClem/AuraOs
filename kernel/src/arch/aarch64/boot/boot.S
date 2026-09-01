@@ -73,6 +73,46 @@ _start:
     wfe
     b       .Lpark_secondary
 
+// ----------------------------------------------------------------------------
+// Point d'entrée des cœurs secondaires
+// ----------------------------------------------------------------------------
+// Atteint par l'appel PSCI CPU_ON. Le cœur arrive au même niveau d'exception
+// que l'appelant — EL1 — avec la MMU éteinte et x0 portant le « context_id »
+// transmis à l'appel : ici, le sommet de la pile réservée à ce cœur.
+//
+// L'identifiant matériel n'est pas transmis : le cœur le lit lui-même dans
+// MPIDR_EL1, ce qui évite d'avoir à le faire tenir dans le seul argument que
+// PSCI accepte.
+    .section .text.boot, "ax"
+    .global aarch64_secondary_entry
+    .type   aarch64_secondary_entry, @function
+
+aarch64_secondary_entry:
+    msr     daifset, #3                 // ni IRQ ni FIQ avant VBAR_EL1
+
+    mov     sp, x0                      // la pile, avant tout appel
+
+    // Table des vecteurs : une exception prise pendant l'initialisation doit
+    // déjà être rattrapable.
+    ldr     x1, =exception_vectors
+    msr     vbar_el1, x1
+    isb
+
+    // Identifiant matériel = les quatre champs d'affinité de MPIDR_EL1, recollés
+    // comme le fait HAL::CPU::CoreId : Aff0..Aff2 en bits 0..23, Aff3 en 24..31.
+    mrs     x2, mpidr_el1
+    and     x0, x2, #0x00ffffff
+    ubfx    x3, x2, #32, #8
+    orr     x0, x0, x3, lsl #24
+
+    bl      SecondaryEntry
+
+.Lsecondary_hang:
+    wfi
+    b       .Lsecondary_hang
+
+    .size aarch64_secondary_entry, . - aarch64_secondary_entry
+
 .Lprimary_core:
     // x0 contient l'adresse du DTB fournie par le firmware : on la met de côté
     // dans x19, registre callee-saved qu'aucune des étapes suivantes n'écrase.

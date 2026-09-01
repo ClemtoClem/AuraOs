@@ -8,7 +8,7 @@ ARCH_SUPPORTED := yes
 # --- Jeu d'instructions ---
 #   i        entiers de base          m  multiplication et division
 #   a        operations atomiques     c  instructions compressees (16 bits)
-#   zicsr    acces aux CSR — indispensable a tout code systeme, et separe du
+#   zicsr    acces aux CSR — indispensable a tout code système, et separe du
 #            jeu de base depuis la version 2.2 de la specification
 #   zifencei fence.i, synchronisation du cache d'instructions
 # Le flottant (f/d) est volontairement exclu : le noyau ne sauvegarde pas l'etat

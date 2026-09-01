@@ -3,7 +3,7 @@
 /**
  * @brief Prise de verrou a duree de vie liee a la portee.
  *
- * Un `Unlock()` oublie sur un chemin d'erreur fige le coeur, et c'est le genre
+ * Un `Unlock()` oublie sur un chemin d'erreur fige le cœur, et c'est le genre
  * d'oubli qui ne se voit qu'en production. Le garde s'en charge : le verrou est
  * rendu a la sortie de la portee, quel qu'en soit le chemin.
  */

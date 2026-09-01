@@ -25,7 +25,7 @@ _start:
     csrw    sie, zero
     csrci   sstatus, 2                  // sstatus.SIE = 0
 
-    // --- Designation du hart d'amorcage ---
+    // --- Designation du hart d'amorçage ---
     //
     // Ne PAS se fier au numero de hart. Sous OpenSBI, c'est le firmware qui
     // choisit lequel demarrer, et ce n'est pas toujours le zero : avec quatre
@@ -34,7 +34,7 @@ _start:
     //
     // Le premier arrive revendique le role, quel que soit son numero. Le test
     // couvre les deux modeles de demarrage : celui d'OpenSBI, qui ne lance que
-    // le hart d'amorcage, et celui d'un firmware qui les relacherait tous ici.
+    // le hart d'amorçage, et celui d'un firmware qui les relacherait tous ici.
     //
     // Le drapeau vit en .data et non en .bss : il est consulte avant l'effacement
     // de .bss, et n'aurait donc aucune valeur garantie s'il y residait.
@@ -107,7 +107,51 @@ _start:
     .size _start, . - _start
 
 // ----------------------------------------------------------------------------
-// Revendication du role de hart d'amorcage
+// Point d'entrée des harts secondaires
+// ----------------------------------------------------------------------------
+// Atteint par sbi_hart_start. Le firmware nous rend la main en mode superviseur
+// avec :
+//     a0 = identifiant du hart
+//     a1 = valeur « opaque » transmise par l'appelant — ici, le sommet de la
+//          pile que le cœur d'amorçage a réservée pour ce hart
+//
+// La pagination est ÉTEINTE (satp = 0) : le code s'exécute à son adresse
+// physique. Le noyau étant projeté à l'identique, cela ne change rien — mais
+// c'est la raison pour laquelle l'adresse d'entrée transmise au firmware est
+// physique et non virtuelle.
+    .section .text.boot, "ax"
+    .global riscv64_secondary_entry
+    .type   riscv64_secondary_entry, @function
+
+riscv64_secondary_entry:
+    // Aucune trappe ne doit survenir avant que stvec ne soit armé.
+    csrw    sie, zero
+    csrci   sstatus, 2
+
+    // La pile d'abord : rien de ce qui suit ne peut s'en passer.
+    mv      sp, a1
+
+    .option push
+    .option norelax
+    la      gp, __global_pointer$
+    .option pop
+
+    la      t0, trap_entry
+    csrw    stvec, t0
+    csrw    sscratch, zero
+
+    // a0 porte déjà l'identifiant du hart : c'est l'argument attendu.
+    call    SecondaryEntry
+
+    // SecondaryEntry ne revient jamais.
+.Lsecondary_hang:
+    wfi
+    j       .Lsecondary_hang
+
+    .size riscv64_secondary_entry, . - riscv64_secondary_entry
+
+// ----------------------------------------------------------------------------
+// Revendication du role de hart d'amorçage
 // ----------------------------------------------------------------------------
 // En .data : sa valeur doit etre nulle des le chargement de l'image, avant que
 // le moindre hart n'ait efface .bss.

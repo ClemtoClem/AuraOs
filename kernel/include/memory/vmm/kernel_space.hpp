@@ -53,7 +53,7 @@ namespace kernel::memory {
      * @param frames Gestionnaire physique, source des tables.
      *
      * @post Les nouvelles tables sont actives et l'ancienne configuration —
-     *       celle du code d'amorcage — n'est plus referencee.
+     *       celle du code d'amorçage — n'est plus referencee.
      */
     MemoryStatus InitialiseKernelSpace(const HAL::BootInfo& info,
                                        PhysicalMemoryManager& frames);

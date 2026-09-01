@@ -63,7 +63,7 @@ namespace kernel::test {
     /**
      * @brief État d'un test en cours d'execution.
      *
-     * Passe par reference a chaque test sous le nom `ctx` (voir REGISTER_TEST) ;
+     * Passe par reference à chaque test sous le nom `ctx` (voir REGISTER_TEST) ;
      * les macros KTEST_* s'en servent implicitement.
      */
     class Context {

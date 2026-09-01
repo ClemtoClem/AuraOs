@@ -54,6 +54,15 @@ bool Init(void) {
 
     HAL::IO::MmioWrite32(GICD_CTLR, 1); // Distributeur en service (groupe 0)
 
+    InitLocal();
+    return true;
+}
+
+void InitLocal(void) {
+    // Ces trois registres sont *bancarisés* : chaque cœur voit les siens à la
+    // même adresse. Un cœur fraîchement réveillé a donc son interface au repos,
+    // quoi qu'ait fait le cœur d'amorçage.
+    //
     // PMR = 0xFF : aucune priorité n'est filtrée. Une valeur trop basse ferait
     // silencieusement disparaître toutes les interruptions.
     HAL::IO::MmioWrite32(GICC_PMR, 0xFF);
@@ -61,7 +70,6 @@ bool Init(void) {
     HAL::IO::MmioWrite32(GICC_CTLR, 1); // Interface CPU en service
 
     HAL::IO::Barrier();
-    return true;
 }
 
 void Enable(std::uint32_t interrupt_id) {

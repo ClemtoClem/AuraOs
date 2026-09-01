@@ -75,17 +75,17 @@ namespace kernel::memory {
      * @brief Exigences d'une allocation physique.
      *
      * Regroupees en structure : la liste d'arguments reste lisible, et ajouter
-     * une contrainte plus tard — un noeud NUMA — ne cassera aucun appel.
+     * une contrainte plus tard — un nœud NUMA — ne cassera aucun appel.
      */
     struct PhysicalAllocationConstraints {
         /// Zone souhaitee. Le repli vers les zones plus basses est automatique.
         PhysicalZone zone = PhysicalZone::Normal;
 
         /**
-         * @brief Placement souhaite parmi les noeuds de proximite.
+         * @brief Placement souhaite parmi les nœuds de proximite.
          *
          * La valeur par defaut — politique Default, noeud invalide — designe le
-         * noeud du coeur courant, puis les autres par distance croissante. C'est
+         * noeud du cœur courant, puis les autres par distance croissante. C'est
          * exactement le comportement d'avant l'existence du NUMA sur une machine
          * a un seul noeud : aucun appel existant ne change de sens.
          */
@@ -128,10 +128,10 @@ namespace kernel::memory {
          *
          * Dimensionne la table de metadonnees sur les seules regions utilisables,
          * puis verse dans les zones tout ce qui n'est ni reserve, ni occupe par
-         * l'image du noyau, ni deja consomme par l'allocateur d'amorcage.
+         * l'image du noyau, ni deja consomme par l'allocateur d'amorçage.
          *
          * @param info      Carte memoire normalisee.
-         * @param bootstrap Allocateur d'amorcage, source du stockage interne.
+         * @param bootstrap Allocateur d'amorçage, source du stockage interne.
          *                  Il est retire a l'issue de l'operation et son reliquat
          *                  verse dans les zones.
          */
@@ -186,7 +186,7 @@ namespace kernel::memory {
         [[nodiscard]] std::uint64_t FreePageCount(NodeId node) const;
         [[nodiscard]] std::uint64_t TotalPageCount(NodeId node) const;
 
-        /// Allocations servies par le noeud demande, et par un autre.
+        /// Allocations servies par le nœud demande, et par un autre.
         [[nodiscard]] std::uint64_t LocalAllocations() const { return m_local.Load(); }
         [[nodiscard]] std::uint64_t RemoteAllocations() const { return m_remote.Load(); }
 
@@ -208,11 +208,11 @@ namespace kernel::memory {
         /// Verse le fragment d'un seul noeud dans ses zones.
         MemoryStatus ReleaseToNode(PhysicalRange range, NodeId node);
 
-        /// Tente une allocation dans un noeud donne, avec repli entre zones.
+        /// Tente une allocation dans un nœud donne, avec repli entre zones.
         MemoryResult<PhysicalPage> AllocateInNode(
             NodeId node, Order order, const PhysicalAllocationConstraints& constraints);
 
-        /// Ordre d'essai des noeuds, selon la politique demandee.
+        /// Ordre d'essai des nœuds, selon la politique demandee.
         std::size_t NodeOrder(const PhysicalAllocationConstraints& constraints,
                               NodeId (&order)[MAX_NODES]);
 
@@ -225,7 +225,7 @@ namespace kernel::memory {
             return m_zones[node.Index()][static_cast<std::size_t>(zone)];
         }
 
-        /// Noeud d'une adresse, ramene au premier quand rien ne la couvre.
+        /// Nœud d'une adresse, ramene au premier quand rien ne la couvre.
         [[nodiscard]] static NodeId NodeOfAddress(PhysicalAddress address) {
             const auto node = Numa().NodeOf(address);
             return node.IsSome() ? node.Unwrap() : FIRST_NODE;
@@ -239,7 +239,7 @@ namespace kernel::memory {
 
         /// Compteur tournant de la politique Interleave.
         ///
-        /// Il est global, donc partage entre tous les coeurs. C'est acceptable
+        /// Il est global, donc partage entre tous les cœurs. C'est acceptable
         /// tant qu'un seul s'execute ; il devra devenir per-CPU avec le SMP,
         /// faute de quoi chaque allocation deviendrait un point de contention.
         Atomic<std::uint64_t> m_interleave{0};

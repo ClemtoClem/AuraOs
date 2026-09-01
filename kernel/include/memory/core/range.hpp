@@ -3,7 +3,7 @@
 /**
  * @brief Plage d'adresses semi-ouverte [start, end).
  *
- * La convention semi-ouverte est celle de toutes les couches du sous-systeme :
+ * La convention semi-ouverte est celle de toutes les couches du sous-système :
  * elle rend la longueur egale a `end - start`, permet de representer une plage
  * vide sans cas particulier, et evite le classique debordement d'une unite quand
  * une plage touche le sommet de l'espace d'adressage.

@@ -4,7 +4,7 @@
  * @brief Point de selection unique de l'architecture.
  *
  * C'est le SEUL fichier du noyau autorise a contenir un `#if` d'architecture
- * pour la memoire. Tout le reste du sous-systeme memoire s'ecrit contre les
+ * pour la memoire. Tout le reste du sous-système memoire s'ecrit contre les
  * alias definis ici, jamais contre une architecture nommee.
  *
  * Ajouter une architecture consiste donc a fournir son repertoire

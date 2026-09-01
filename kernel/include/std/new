@@ -6,8 +6,30 @@
  * Seul le « placement new » y figure : il n'alloue rien et se contente de
  * construire un objet a une adresse imposee, ce dont un noyau a constamment
  * besoin (structures materielles, objets batis dans une trame fraichement
- * allouee). Les operateurs new/delete qui allouent reellement sont declares par
- * kernel/memory.hpp et definis par le tas du noyau.
+ * allouee). Les operateurs new/delete qui allouent réellement sont declares par
+ * kernel/memory.hpp et definis par kernel/src/core/memory.cpp.
+ *
+ * ## Pourquoi les operateurs qui allouent ne peuvent pas venir ici
+ *
+ * Ce fichier doit rester une **feuille** : il n'inclut que <cstddef>, et rien
+ * du noyau. Deux raisons, chacune suffisante.
+ *
+ * 1. **Le cycle d'inclusion.** <new> est inclus par lib/option.hpp, donc par
+ *    presque tout. Lui faire inclure le tas ferme une boucle :
+ *
+ *        option.hpp -> <new> -> kernel_heap.hpp -> memory_error.hpp
+ *                   -> result.hpp -> a besoin de lib::Option, pas encore defini
+ *
+ *    Le compilateur ne signale pas la boucle mais son symptome, tres loin de
+ *    sa cause : « Option ne nomme pas un type », dans result.hpp.
+ *
+ * 2. **La definition multiple.** Un operateur defini ici, sans `inline`, serait
+ *    emis dans chaque unite de compilation qui inclut <new> — c'est-a-dire
+ *    presque toutes — et l'edition de liens echouerait.
+ *
+ * L'aiguillage par zone et par taille prevu au jalon 4 se fera donc dans
+ * core/memory.cpp, ou les operateurs sont deja definis une seule fois et ou le
+ * tas est legitimement visible.
  */
 
 #include <cstddef>

@@ -1,10 +1,10 @@
 /**
  * @brief Tests de la topologie de proximite et du placement des allocations.
  *
- * Ils s'executent sur une machine a un seul noeud comme sur une machine a
+ * Ils s'exécutent sur une machine a un seul noeud comme sur une machine a
  * plusieurs, et c'est voulu : la moitie des proprietes verifiees ici — densite
  * de la numerotation, coherence de NodeOf, absence de fuite — doivent tenir
- * dans les deux cas. Les tests qui exigent reellement plusieurs noeuds le disent
+ * dans les deux cas. Les tests qui exigent réellement plusieurs noeuds le disent
  * et se retirent proprement quand la machine n'en a qu'un.
  *
  * `make NODES=2 test` fournit la seconde configuration.
@@ -35,7 +35,7 @@ REGISTER_TEST(numa, topologie_initialisee, kernel::test::Phase::Pma, 60) {
 
     KTEST_ASSERT_TRUE(numa.IsInitialised());
 
-    // Une machine sans NUMA declare un noeud unique : ce n'est pas un repli,
+    // Une machine sans NUMA declare un nœud unique : ce n'est pas un repli,
     // c'est sa description exacte. La table n'est donc jamais vide.
     KTEST_EXPECT_GE(numa.Count(), std::size_t{1});
     KTEST_EXPECT_LE(numa.Count(), kernel::memory::MAX_NODES);
@@ -55,7 +55,7 @@ REGISTER_TEST(numa, plages_coherentes, kernel::test::Phase::Pma, 61) {
 
         // Chaque adresse de la plage doit se retrouver dans son propre noeud :
         // c'est la seule chose que le gestionnaire physique demande a cette
-        // table, et il la demande a chaque liberation.
+        // table, et il la demande à chaque liberation.
         const auto debut = numa.NodeOf(described.range.Start());
         KTEST_ASSERT_TRUE(debut.IsSome());
         KTEST_EXPECT_EQ(debut.Unwrap().Value(), described.node.Value());
@@ -81,7 +81,7 @@ REGISTER_TEST(numa, distances_plausibles, kernel::test::Phase::Pma, 62) {
     const auto& numa = kernel::memory::Numa();
 
     for (std::size_t from = 0; from < numa.Count(); ++from) {
-        // La distance d'un noeud a lui-meme est la reference : dix, par
+        // La distance d'un nœud a lui-meme est la reference : dix, par
         // convention ACPI reprise par le Device Tree.
         KTEST_EXPECT_EQ(numa.Distance(Node(from), Node(from)),
                         kernel::memory::LOCAL_DISTANCE);
@@ -106,11 +106,11 @@ REGISTER_TEST(numa, ordre_de_repli_trie_par_distance, kernel::test::Phase::Pma, 
 
         KTEST_ASSERT_EQ(count, numa.Count());
 
-        // Le noeud de depart vient toujours en premier : c'est la definition
+        // Le nœud de depart vient toujours en premier : c'est la definition
         // meme de l'affinite locale.
         KTEST_EXPECT_EQ(order[0].Value(), Node(start).Value());
 
-        // Les distances doivent croitre : le noeud le plus proche n'est pas le
+        // Les distances doivent croitre : le nœud le plus proche n'est pas le
         // suivant dans la numerotation, et l'y supposer choisirait la mauvaise
         // banque une fois sur deux.
         for (std::size_t rank = 1; rank < count; ++rank) {
@@ -118,7 +118,7 @@ REGISTER_TEST(numa, ordre_de_repli_trie_par_distance, kernel::test::Phase::Pma, 
                             numa.Distance(Node(start), order[rank]));
         }
 
-        // Tous les noeuds doivent figurer, et une seule fois : un noeud oublie
+        // Tous les nœuds doivent figurer, et une seule fois : un nœud oublie
         // serait de la memoire inaccessible en cas de saturation.
         for (std::size_t left = 0; left < count; ++left) {
             for (std::size_t right = left + 1; right < count; ++right) {
@@ -140,7 +140,7 @@ REGISTER_TEST(numa, comptes_par_noeud_coherents, kernel::test::Phase::Pma, 64) {
         total  += physical.TotalPageCount(Node(index));
     }
 
-    // La somme des noeuds doit egaler le total : une trame versee dans le
+    // La somme des nœuds doit egaler le total : une trame versee dans le
     // mauvais allocateur disparaitrait de ce compte sans autre symptome.
     KTEST_EXPECT_EQ(libres, physical.FreePageCount());
     KTEST_EXPECT_EQ(total, physical.TotalPageCount());
@@ -165,7 +165,7 @@ REGISTER_TEST(numa, allocation_placee_dans_le_noeud_demande, kernel::test::Phase
         const auto page = physical.AllocatePages(1, constraints);
         KTEST_ASSERT_TRUE(page.IsOk());
 
-        // La trame doit venir du noeud demande, et non d'un voisin : c'est la
+        // La trame doit venir du nœud demande, et non d'un voisin : c'est la
         // seule chose que Bind promette, et toute la raison de son existence.
         const auto node = numa.NodeOf(page.Value().Address());
         KTEST_ASSERT_TRUE(node.IsSome());
@@ -181,9 +181,9 @@ REGISTER_TEST(numa, la_liberation_retrouve_le_noeud, kernel::test::Phase::Pma, 6
     auto&       physical = kernel::memory::PhysicalMemory();
     const auto& numa     = kernel::memory::Numa();
 
-    // Le noeud d'une trame n'est stocke nulle part : il se recalcule depuis
+    // Le nœud d'une trame n'est stocke nulle part : il se recalcule depuis
     // l'adresse. Si ce calcul se trompait, la trame reviendrait dans le mauvais
-    // allocateur et le compte par noeud deriverait a chaque cycle.
+    // allocateur et le compte par noeud deriverait à chaque cycle.
     for (std::size_t index = 0; index < numa.Count(); ++index) {
         const std::uint64_t avant = physical.FreePageCount(Node(index));
 
@@ -252,7 +252,7 @@ REGISTER_TEST(numa, statistiques_local_et_distant, kernel::test::Phase::Pma, 68)
     const auto page = physical.AllocatePages(1, constraints);
     KTEST_ASSERT_TRUE(page.IsOk());
 
-    // Une allocation sans contrainte, sur une machine dont le noeud local a de
+    // Une allocation sans contrainte, sur une machine dont le nœud local a de
     // la memoire, doit etre servie localement. Sans ce compteur, une politique
     // qui ne ferait rien rendrait exactement les memes adresses valides.
     KTEST_EXPECT_GT(physical.LocalAllocations(), local_avant);

@@ -2,7 +2,7 @@
  * @file test_bit.cpp
  * @brief Tests du remplacant freestanding de <bit>.
  *
- * Ces operations sont au coeur des allocateurs a venir : une recherche de trame
+ * Ces operations sont au cœur des allocateurs a venir : une recherche de trame
  * libre dans un bitmap et le calcul d'un ordre buddy en dependent entierement.
  * Une erreur de decalage y passerait inapercue tres longtemps.
  */

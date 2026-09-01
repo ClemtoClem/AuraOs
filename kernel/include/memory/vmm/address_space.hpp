@@ -97,7 +97,7 @@ namespace kernel::memory {
          * @brief Reprend les tables deja actives au lieu d'en creer de neuves.
          *
          * C'est ainsi que le noyau prend possession de ce que le code
-         * d'amorcage a bati : les traductions existantes restent valides, et il
+         * d'amorçage a bati : les traductions existantes restent valides, et il
          * n'y a aucun instant ou le processeur se retrouve sans tables.
          *
          * @post L'espace ne possede pas sa racine : la detruire liberait des
@@ -241,7 +241,7 @@ namespace kernel::memory {
          * @brief Supprime la zone commencant a cette adresse.
          *
          * La zone entiere est retiree : demapper une partie demanderait de la
-         * couper en deux, ce qui n'est pas encore gere et ne doit pas se faire
+         * couper en deux, ce qui n'est pas encore gère et ne doit pas se faire
          * en silence.
          */
         MemoryStatus Unmap(VirtualAddress start) {
@@ -651,7 +651,7 @@ namespace kernel::memory {
         [[nodiscard]] PageTableRoot Root() const { return m_root; }
         [[nodiscard]] bool IsReady() const { return m_ready; }
 
-        /// Rend cet espace actif sur le coeur courant.
+        /// Rend cet espace actif sur le cœur courant.
         void Activate() {
             KERNEL_REQUIRE(m_ready, "AddressSpace : activation d'un espace non initialise");
             Paging::Activate(m_root);
@@ -685,10 +685,50 @@ namespace kernel::memory {
                 return AllocateAndMap(area, page);
 
             case BackingKind::File:
-                return lib::Err(MemoryError::NotSupported);
+                return MapFromProvider(area, page);
             }
 
             return lib::Err(MemoryError::InvalidState);
+        }
+
+        /**
+         * @brief Projette la trame que le support porte a ce decalage.
+         *
+         * Rien n'est copie : pour un tmpfs, la trame *est* le fichier. C'est ce
+         * qui rend la projection d'un fichier en memoire gratuite — le cache de
+         * pages et le contenu sont la meme chose.
+         *
+         * La reference prise est indispensable : la trame appartient au support
+         * **et** a cet espace d'adressage, et le compteur du jalon 2 est ce qui
+         * leur permet de la lacher dans n'importe quel ordre.
+         */
+        MemoryStatus MapFromProvider(const VirtualMemoryArea& area, VirtualAddress page) {
+            if (area.backing.provider == nullptr) {
+                return lib::Err(MemoryError::InvalidState);
+            }
+
+            const std::uint64_t offset =
+                area.backing.offset + (page - area.range.Start());
+
+            const auto frame = area.backing.provider->PageAt(offset);
+            if (frame.IsNone()) {
+                // Le support n'a rien a cet endroit — au-dela de la fin d'un
+                // fichier, par exemple. La faute reste une erreur, plutot qu'une
+                // page de zeros fabriquee en silence.
+                return lib::Err(MemoryError::NotMapped);
+            }
+
+            m_frames->Acquire(frame.Unwrap());
+
+            const auto status = Paging::Map(m_root, page, frame.Unwrap().Address(),
+                                            Page::SIZE, area.MappingAttributes(), *m_frames);
+            if (status.IsError()) {
+                m_frames->ReleaseReference(frame.Unwrap());
+                return status;
+            }
+
+            Tlb::Shootdown(VirtualRange::FromLength(page, Page::SIZE));
+            return {};
         }
 
         /**
@@ -729,8 +769,8 @@ namespace kernel::memory {
          *   serait du gaspillage ; le droit d'ecrire est simplement rendu.
          *
          * Ce second cas n'est pas une optimisation de detail : sans lui, une page
-         * partagee puis abandonnee par tous sauf un serait recopiee a chaque
-         * ecriture, indefiniment.
+         * partagee puis abandonnee par tous sauf un serait recopiee à chaque
+         * ecriture, indéfiniment.
          */
         MemoryStatus ResolveCopyOnWrite(const VirtualMemoryArea& area,
                                         VirtualAddress page) {
@@ -857,9 +897,10 @@ namespace kernel::memory {
                 return area.IsEager() ? PopulateAnonymous(area) : MemoryStatus{};
 
             case BackingKind::File:
-                // Le contenu viendrait d'un systeme de fichiers, qui n'existe
-                // pas. L'abstraction est declaree, l'implementation refusee.
-                return lib::Err(MemoryError::NotSupported);
+                // Une zone projetee est peuplee page par page sous le
+                // gestionnaire de fautes : peupler d'avance obligerait a
+                // parcourir tout le fichier, ce que personne n'a demande.
+                return area.IsEager() ? PopulateFile(area) : MemoryStatus{};
             }
 
             return lib::Err(MemoryError::InvalidState);
@@ -901,11 +942,26 @@ namespace kernel::memory {
             return {};
         }
 
+        /// Projette toutes les pages d'une zone de fichier, pour VmaFlag::Populated.
+        MemoryStatus PopulateFile(const VirtualMemoryArea& area) {
+            const std::uint64_t pages = area.range.PageCount();
+
+            for (std::uint64_t index = 0; index < pages; ++index) {
+                const VirtualAddress page = area.range.Start() + index * Page::SIZE;
+                const auto status = MapFromProvider(area, page);
+                if (status.IsError()) {
+                    UnmapPages(area.range.Start(), index, area.backing.OwnsFrames());
+                    return status;
+                }
+            }
+            return {};
+        }
+
         /// Demappe une zone, en rendant ses trames si elle les possede.
         void ReleaseArea(const VirtualMemoryArea& area) {
             // Les pages evincees de cette zone n'ont plus de raison d'occuper le
             // peripherique d'echange : leurs jetons sont abandonnes ici, faute de
-            // quoi ils fuiraient a chaque destruction d'espace.
+            // quoi ils fuiraient à chaque destruction d'espace.
             DiscardSwapped(area.range);
 
             if (area.IsGuard()) {

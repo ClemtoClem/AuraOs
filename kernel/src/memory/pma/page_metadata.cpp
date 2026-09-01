@@ -27,7 +27,7 @@ MemoryStatus PageMetadataTable::Initialise(PhysicalRange covered,
     auto* entries = reinterpret_cast<PageMetadata*>(
         static_cast<std::uintptr_t>(storage.Value().Value()));
 
-    // Construction explicite : la memoire rendue par l'allocateur d'amorcage est
+    // Construction explicite : la memoire rendue par l'allocateur d'amorçage est
     // nulle, mais NO_FRAME ne l'est pas — un chainage laisse a zero designerait
     // la trame zero au lieu de « aucune ».
     for (std::uint64_t index = 0; index < count; ++index) {

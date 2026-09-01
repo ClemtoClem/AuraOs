@@ -5,13 +5,13 @@
  *
  * CpuTopology est la table de correspondance entre le monde du firmware —
  * des identifiants materiels epars — et celui du noyau — des identifiants
- * logiques denses. Elle est construite une fois, a l'amorcage, a partir de la
+ * logiques denses. Elle est construite une fois, a l'amorçage, a partir de la
  * liste que HAL::BootInfo a extraite de l'ACPI ou du Device Tree, et n'est plus
- * modifiee ensuite : seul l'etat de chaque coeur evolue.
+ * modifiee ensuite : seul l'etat de chaque cœur evolue.
  *
  * ## Invariants
  *
- * - Le coeur d'amorcage porte toujours CpuId(0), quel que soit son rang dans
+ * - Le cœur d'amorçage porte toujours CpuId(0), quel que soit son rang dans
  *   l'enumeration du firmware. Rien n'oblige le firmware a le citer en premier
  *   — OpenSBI, en particulier, choisit librement le hart qu'il demarre.
  * - Les identifiants logiques sont denses : `0..Count()-1`, sans trou.
@@ -23,7 +23,7 @@
  *
  * ## Garanties SMP
  *
- * La construction a lieu sur le coeur d'amorcage, avant tout demarrage de coeur
+ * La construction a lieu sur le cœur d'amorçage, avant tout demarrage de cœur
  * secondaire : elle n'a pas besoin de verrou. Les lectures qui suivent portent
  * sur des champs constants, sauf `Status()` qui est atomique.
  */
@@ -46,12 +46,12 @@ namespace kernel {
          * @brief Construire la table a partir de la liste du firmware.
          *
          * @param info            Informations de demarrage, deja remplies.
-         * @param boot_hardware_id Identifiant materiel du coeur qui execute cet
+         * @param boot_hardware_id Identifiant materiel du cœur qui execute cet
          *                         appel ; il recevra CpuId(0).
          * @returns `false` si la liste est vide — ce qui ne devrait pas arriver,
-         *          la HAL y inscrivant au minimum le coeur d'amorcage.
+         *          la HAL y inscrivant au minimum le cœur d'amorçage.
          *
-         * @post Count() >= 1, le coeur d'amorcage est Online, les autres Offline.
+         * @post Count() >= 1, le cœur d'amorçage est Online, les autres Offline.
          */
         bool Initialise(const HAL::BootInfo& info, HardwareCpuId boot_hardware_id);
 
@@ -64,7 +64,7 @@ namespace kernel {
         /// Nombre de processeurs que le firmware declare demarrables.
         [[nodiscard]] std::size_t UsableCount() const;
 
-        /// L'etat du coeur d'amorcage. Precondition : Initialise() a reussi.
+        /// L'etat du cœur d'amorçage. Precondition : Initialise() a reussi.
         [[nodiscard]] CpuLocal& BootCpu() { return m_cpus[BOOT_CPU.Index()]; }
 
         /**
@@ -79,10 +79,10 @@ namespace kernel {
         /**
          * @brief Le processeur qui execute cet appel.
          *
-         * La resolution se fait aujourd'hui par recherche sur l'identifiant
-         * materiel, ce qui coute un parcours de la table. Le registre per-CPU
-         * (GS_BASE, TPIDR_EL1, tp) la remplacera par une simple lecture des que
-         * les donnees per-CPU seront en place ; l'interface, elle, ne bougera pas.
+         * La resolution passe par le registre per-CPU — GS_BASE, TPIDR_EL1 ou
+         * tp selon l'architecture — soit une seule lecture, quel que soit le
+         * nombre de cœurs. Le parcours de la table ne subsiste qu'en repli,
+         * pour l'intervalle ou le registre n'est pas encore arme.
          */
         [[nodiscard]] CpuLocal& Current();
 

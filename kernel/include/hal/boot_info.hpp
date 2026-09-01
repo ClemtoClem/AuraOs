@@ -4,7 +4,7 @@
  * @brief Description normalisee de l'etat de la machine au demarrage.
  *
  * Chaque architecture remplit cette structure a partir de la source qui lui est
- * propre (Multiboot2 sur x86_64, Device Tree sur AArch64) afin que le coeur du
+ * propre (Multiboot2 sur x86_64, Device Tree sur AArch64) afin que le cœur du
  * noyau n'ait jamais a connaitre le protocole de boot utilise.
  */
 
@@ -50,7 +50,7 @@ namespace HAL {
      * `hardware_id` est l'identifiant que le materiel lui donne : APIC ID sur
      * x86_64, champs d'affinite de MPIDR_EL1 sur AArch64, numero de hart sur
      * RISC-V. Ces valeurs ne sont ni continues ni ordonnees ; elles ne servent
-     * qu'a s'adresser au coeur, jamais a indexer un tableau. C'est le role de
+     * qu'a s'adresser au cœur, jamais a indexer un tableau. C'est le role de
      * CpuId, construit par kernel::CpuTopology par-dessus cette liste.
      */
     struct ProcessorInfo {
@@ -65,10 +65,10 @@ namespace HAL {
     constexpr std::size_t MAX_PROCESSORS = 64;
 
     /**
-     * @brief Une plage de memoire rattachee a un noeud de proximite.
+     * @brief Une plage de memoire rattachee a un nœud de proximite.
      *
      * Sur une machine multi-socket, la RAM n'est pas equidistante de tous les
-     * processeurs : chaque banque est physiquement proche d'un groupe de coeurs
+     * processeurs : chaque banque est physiquement proche d'un groupe de cœurs
      * et loin des autres. Le firmware decrit ce decoupage — table SRAT sur
      * x86_64, propriete `numa-node-id` du Device Tree ailleurs.
      *
@@ -112,15 +112,15 @@ namespace HAL {
 
         /**
          * @brief Processeurs declares par le firmware, dans l'ordre ou il les
-         *        enumere. Le coeur d'amorcage n'est pas necessairement le
+         *        enumere. Le cœur d'amorçage n'est pas necessairement le
          *        premier : c'est CpuTopology qui l'identifie, en comparant les
-         *        identifiants materiels a celui du coeur courant.
+         *        identifiants materiels a celui du cœur courant.
          */
         ProcessorInfo processors[MAX_PROCESSORS];
         std::size_t   processor_count;
 
         /**
-         * @brief Noeud de proximite de chaque processeur, indexe comme
+         * @brief Nœud de proximite de chaque processeur, indexe comme
          *        `processors`. Vaut 0 quand le firmware ne dit rien — une
          *        machine sans NUMA est une machine a un seul noeud.
          */
@@ -174,14 +174,14 @@ namespace HAL {
         bool AddProcessor(std::uint64_t hardware_id, bool usable);
 
         /**
-         * @brief Rattacher une plage physique a un noeud de proximite.
+         * @brief Rattacher une plage physique a un nœud de proximite.
          * @returns `false` si MAX_MEMORY_AFFINITIES est atteint ou la plage vide.
          */
         bool AddMemoryAffinity(PhysAddr base, std::uint64_t length, std::uint32_t node,
                                bool usable);
 
         /**
-         * @brief Rattacher un processeur deja declare a un noeud de proximite.
+         * @brief Rattacher un processeur deja declare a un nœud de proximite.
          * @returns `false` si l'identifiant materiel est inconnu.
          */
         bool SetProcessorNode(std::uint64_t hardware_id, std::uint32_t node);

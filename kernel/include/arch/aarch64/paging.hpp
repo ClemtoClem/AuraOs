@@ -109,7 +109,7 @@ namespace aarch64 {
 
             // La memoire de peripherique est par nature non partageable ; la
             // memoire normale doit etre « inner shareable » pour rester coherente
-            // entre les coeurs.
+            // entre les cœurs.
             if (!device) {
                 entry |= SHAREABLE_INNER;
             }

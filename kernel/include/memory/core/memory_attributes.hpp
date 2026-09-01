@@ -36,7 +36,7 @@ namespace kernel::memory {
      *     seule ou lecture-ecriture.
      *
      * L'intention « ecriture seule » reste legitime — registre d'emission d'un
-     * UART dont la lecture depile la FIFO, sonnette d'interruption inter-coeurs,
+     * UART dont la lecture depile la FIFO, sonnette d'interruption inter-cœurs,
      * framebuffer qu'on ne relit jamais — mais elle releve de l'accesseur et non
      * de la page : voir WriteOnly<T>, du cote MMIO, qui la fera respecter par le
      * compilateur plutot que par une faute a l'execution.
@@ -51,7 +51,7 @@ namespace kernel::memory {
 
     // Une page RWX permet a une ecriture erronee de devenir du code execute :
     // c'est le point de depart de la plupart des exploitations memoire. Le
-    // sous-systeme ne l'interdit pas — le chargement d'un module en a besoin —
+    // sous-système ne l'interdit pas — le chargement d'un module en a besoin —
     // mais aucune de ses valeurs par defaut ne l'emploie.
 
     [[nodiscard]] constexpr bool IsReadable(MemoryPermissions permissions) {
@@ -135,7 +135,7 @@ namespace kernel::memory {
         [[nodiscard]] constexpr bool operator==(const MemoryAttributes&) const = default;
     };
 
-    // --- Combinaisons usuelles, pour ne pas les reecrire a chaque appel ---
+    // --- Combinaisons usuelles, pour ne pas les reecrire à chaque appel ---
 
     namespace Attributes {
 

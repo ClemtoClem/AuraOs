@@ -3,7 +3,7 @@
 /**
  * @brief Balayage de la carte memoire en evitant les regions reservees.
  *
- * L'allocateur d'amorcage et le gestionnaire physique ont le meme besoin :
+ * L'allocateur d'amorçage et le gestionnaire physique ont le meme besoin :
  * parcourir une region utilisable en sautant tout ce qui ne doit pas etre
  * distribue — image du noyau, firmware, tables ACPI, memoire defectueuse, et
  * pour le second la reserve deja consommee par le premier.
@@ -26,12 +26,12 @@ namespace kernel::memory {
     /**
      * @brief Ensemble borne de plages a eviter.
      *
-     * Volontairement de taille fixe : il est construit pendant l'amorcage, avant
+     * Volontairement de taille fixe : il est construit pendant l'amorçage, avant
      * tout allocateur, et ne peut donc rien allouer lui-meme.
      */
     class ObstacleSet {
     public:
-        /// Une entree par region de la carte, plus la reserve d'amorcage.
+        /// Une entree par region de la carte, plus la reserve d'amorçage.
         static constexpr std::size_t CAPACITY = HAL::MAX_MEMORY_REGIONS + 4;
 
         constexpr ObstacleSet() = default;

@@ -3,7 +3,7 @@
 /**
  * @brief Selection des operations d'entretien du cache.
  *
- * Troisieme et dernier point de selection d'architecture du sous-systeme, avec
+ * Troisieme et dernier point de selection d'architecture du sous-système, avec
  * arch/current.hpp et arch/current_paging.hpp.
  */
 

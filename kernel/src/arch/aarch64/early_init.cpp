@@ -1,9 +1,12 @@
 #include "hal/hal.hpp"
+#include "arch/aarch64/smp.hpp"
 #include "kernel/device_tree.hpp"
 
 namespace HAL {
 
 namespace {
+
+    using aarch64::Smp;
 
     using kernel::DeviceTree::Node;
     using kernel::DeviceTree::Property;
@@ -48,9 +51,9 @@ namespace {
      * @brief Seconde passe sur l'arbre, dediee a la topologie de proximite.
      *
      * Elle est separee de la premiere pour une raison de fond : rattacher un
-     * processeur a un noeud suppose que ce processeur soit deja declare, et rien
-     * ne garantit l'ordre des noeuds dans le blob. Deux passes coutent un
-     * parcours de plus a l'amorcage, et evitent d'avoir a memoriser l'arbre.
+     * processeur a un nœud suppose que ce processeur soit deja declare, et rien
+     * ne garantit l'ordre des nœuds dans le blob. Deux passes coutent un
+     * parcours de plus a l'amorçage, et evitent d'avoir a memoriser l'arbre.
      */
     void CollectNumaTopology(const Node& node, const Property& property, void* user) {
         auto& collector = *static_cast<kernel::DeviceTree::NumaCollector*>(user);
@@ -95,6 +98,18 @@ namespace {
             return;
         }
 
+        // Le conduit d'appel PSCI : « hvc » si le firmware reside en EL2, « smc »
+        // s'il est en EL3. Se tromper arrete la machine sans un mot.
+        if (kernel::DeviceTree::NodeNameMatches(node.name, "psci") &&
+            kernel::DeviceTree::PropertyNameIs(property, "method")) {
+            if (kernel::DeviceTree::PropertyValueIs(property, "smc")) {
+                Smp::SetConduit(Smp::Conduit::Smc);
+            } else if (kernel::DeviceTree::PropertyValueIs(property, "hvc")) {
+                Smp::SetConduit(Smp::Conduit::Hvc);
+            }
+            return;
+        }
+
         if (kernel::DeviceTree::NodeNameMatches(node.name, "chosen") &&
             kernel::DeviceTree::PropertyNameIs(property, "bootargs") &&
             property.length > 0) {
@@ -127,7 +142,7 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::DeviceTree::FlushCpu(collected.cpus, &AddProcessor);
 
     // Un arbre muet sur les processeurs ne nous laisse qu'une certitude : le
-    // coeur qui execute ce code existe.
+    // cœur qui execute ce code existe.
     if (GetBootInfo().processor_count == 0) {
         detail::AddProcessor(CPU::CoreId(), true);
     }

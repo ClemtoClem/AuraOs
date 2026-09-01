@@ -56,6 +56,13 @@ bool Init(void) {
     return aarch64::GIC::Init();
 }
 
+bool InitLocal(void) {
+    // Le distributeur est commun a la machine ; l'interface CPU du GIC est
+    // bancarisee par cœur, et celle d'un cœur reveille est au repos.
+    aarch64::GIC::InitLocal();
+    return true;
+}
+
 bool Register(std::uint32_t vector, Handler handler) {
     if (vector >= VECTOR_COUNT) {
         return false;

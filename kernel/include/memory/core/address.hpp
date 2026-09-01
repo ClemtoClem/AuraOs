@@ -177,7 +177,7 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Adresse dans l'espace virtuel, telle que la voit le coeur apres la MMU.
+     * @brief Adresse dans l'espace virtuel, telle que la voit le cœur apres la MMU.
      *
      * Invariant : une adresse virtuelle valide est *canonique*, c'est-a-dire que
      * ses bits de poids fort recopient le bit VIRTUAL_ADDRESS_BITS - 1. C'est ce

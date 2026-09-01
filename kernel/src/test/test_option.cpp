@@ -2,7 +2,7 @@
  * @file test_option.cpp
  * @brief Tests d'Option<T>, Ref<T> et RefMut<T>.
  *
- * L'essentiel porte sur le cycle de vie : Option gere a la main la duree de vie
+ * L'essentiel porte sur le cycle de vie : Option gère a la main la duree de vie
  * d'un membre d'union, et une erreur y provoquerait une double destruction ou
  * une fuite — deux fautes qu'aucune de nos assertions ne verrait sans un temoin
  * explicite.

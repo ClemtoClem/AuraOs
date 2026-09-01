@@ -7,11 +7,11 @@
  *
  * Modifier une table de traduction ne suffit pas : le processeur garde en cache
  * les traductions deja resolues, et continuera de les utiliser. Il faut le lui
- * dire. Sur une machine multi-coeurs, il faut le dire a *tous* les coeurs qui
+ * dire. Sur une machine multi-cœurs, il faut le dire a *tous* les cœurs qui
  * partagent l'espace d'adressage — une operation que la litterature appelle un
  * « TLB shootdown », et qui passe par une interruption inter-processeur.
  *
- * Le mecanisme de notification inter-coeurs est deliberement separe des
+ * Le mecanisme de notification inter-cœurs est deliberement separe des
  * primitives materielles : le premier releve de l'ordonnancement, les secondes
  * du backend. Les melanger rendrait le portage plus difficile qu'il ne l'est.
  */
@@ -27,20 +27,20 @@ namespace kernel::memory {
     /**
      * @brief Invalidations, parametrees par le backend d'architecture.
      *
-     * Garanties SMP : pour l'instant, aucune au-dela du coeur courant. Le noyau
-     * ne demarre pas encore les coeurs secondaires ; Shootdown se reduit donc a
+     * Garanties SMP : pour l'instant, aucune au-dela du cœur courant. Le noyau
+     * ne demarre pas encore les cœurs secondaires ; Shootdown se reduit donc a
      * l'invalidation locale, et le point d'extension est en place.
      */
     template <typename Paging>
     class TlbManager {
     public:
-        /// Invalide une seule adresse sur le coeur courant.
+        /// Invalide une seule adresse sur le cœur courant.
         static void InvalidateLocal(VirtualAddress address) {
             Paging::InvalidatePage(address);
         }
 
         /**
-         * @brief Invalide une plage sur le coeur courant.
+         * @brief Invalide une plage sur le cœur courant.
          *
          * Au-dela d'un certain nombre de pages, une purge globale coute moins
          * cher que les invalidations une a une — le seuil habituel se situe
@@ -64,7 +64,7 @@ namespace kernel::memory {
             }
         }
 
-        /// Purge complete du coeur courant.
+        /// Purge complete du cœur courant.
         static void InvalidateAll() { Paging::InvalidateAll(); }
 
         /**
@@ -80,10 +80,10 @@ namespace kernel::memory {
         }
 
         /**
-         * @brief Propage l'invalidation a tous les coeurs concernes.
+         * @brief Propage l'invalidation a tous les cœurs concernes.
          *
-         * Sur une machine a un seul coeur actif, c'est exactement l'invalidation
-         * locale. Le jour ou les coeurs secondaires demarreront, c'est ici que
+         * Sur une machine a un seul cœur actif, c'est exactement l'invalidation
+         * locale. Le jour ou les cœurs secondaires demarreront, c'est ici que
          * partira l'interruption inter-processeur — et nulle part ailleurs, ce
          * qui est tout l'interet de nommer l'operation des maintenant.
          */

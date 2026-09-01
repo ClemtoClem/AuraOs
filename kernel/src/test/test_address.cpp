@@ -5,7 +5,7 @@
  * Ces tests sont deliberement ecrits contre les constantes d'architecture et
  * non contre des valeurs en dur : c'est precisement ce qu'on veut verifier, le
  * fait que rien ne suppose 48 bits d'adresse virtuelle ni 4 Kio de page. Sur
- * RISC-V en Sv39, les memes tests s'executent avec 39 bits.
+ * RISC-V en Sv39, les memes tests s'exécutent avec 39 bits.
  */
 
 #include "memory/core/address.hpp"

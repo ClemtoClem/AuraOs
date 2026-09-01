@@ -1,7 +1,7 @@
 #pragma once
 
 /**
- * @brief Allocateur lineaire d'amorcage.
+ * @brief Allocateur lineaire d'amorçage.
  *
  * ## Le probleme de la poule et de l'oeuf
  *
@@ -30,7 +30,7 @@
  *
  * Il ne mappe rien. Les adresses rendues sont *physiques* ; les ecrire suppose
  * qu'elles soient accessibles, ce que garantit pour l'instant l'identity mapping
- * mis en place par le code d'amorcage. Le jour ou le noyau passera en adressage
+ * mis en place par le code d'amorçage. Le jour ou le noyau passera en adressage
  * haut, la conversion deviendra explicite.
  */
 
@@ -122,7 +122,7 @@ namespace kernel::memory {
      *
      * Sans constructeur a executer : l'objet est entierement nul en .bss, ce qui
      * evite toute dependance a une initialisation statique — que les scripts
-     * d'edition de liens du projet n'executent de toute facon pas.
+     * d'edition de liens du projet n'exécutent de toute facon pas.
      */
     [[nodiscard]] BootstrapAllocator& Bootstrap();
 

@@ -7,7 +7,7 @@ namespace kernel::Console {
 
 namespace {
 
-    /// Longueur maximale d'un entier converti (64 bits en base 2 non gere -> base 8).
+    /// Longueur maximale d'un entier converti (64 bits en base 2 non gère -> base 8).
     constexpr std::size_t MAX_DIGITS = 24;
 
     /// Longueurs d'entier reconnues par le formateur.
