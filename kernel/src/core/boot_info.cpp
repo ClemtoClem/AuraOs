@@ -79,6 +79,51 @@ bool AddProcessor(std::uint64_t hardware_id, bool usable) {
     return true;
 }
 
+bool AddMemoryAffinity(PhysAddr base, std::uint64_t length, std::uint32_t node,
+                       bool usable) {
+    if (length == 0 || g_boot_info.memory_affinity_count >= MAX_MEMORY_AFFINITIES) {
+        return false;
+    }
+    if (node >= MAX_NUMA_NODES) {
+        // Un noeud au-dela de ce que cette compilation sait decrire. L'ignorer
+        // vaut mieux que de rattacher sa memoire au mauvais : elle rejoindra le
+        // noeud zero par defaut, ce qui est faux mais sans danger.
+        return false;
+    }
+
+    g_boot_info.memory_affinities[g_boot_info.memory_affinity_count++] =
+        MemoryAffinity{base, length, node, usable};
+    return true;
+}
+
+bool SetProcessorNode(std::uint64_t hardware_id, std::uint32_t node) {
+    if (node >= MAX_NUMA_NODES) {
+        return false;
+    }
+
+    for (std::size_t index = 0; index < g_boot_info.processor_count; ++index) {
+        if (g_boot_info.processors[index].hardware_id == hardware_id) {
+            g_boot_info.processor_node[index] = node;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool SetNumaDistances(const std::uint8_t* values, std::size_t count) {
+    if (values == nullptr || count == 0 || count > MAX_NUMA_NODES) {
+        return false;
+    }
+
+    for (std::size_t from = 0; from < count; ++from) {
+        for (std::size_t to = 0; to < count; ++to) {
+            g_boot_info.numa_distances[from][to] = values[from * count + to];
+        }
+    }
+    g_boot_info.numa_distance_nodes = count;
+    return true;
+}
+
 } /* namespace detail */
 
 } /* namespace HAL */

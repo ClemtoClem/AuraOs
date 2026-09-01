@@ -24,6 +24,7 @@ const char* Describe(MemoryError error) {
     case MemoryError::ReservedMemory:      return "memoire reservee";
     case MemoryError::InvalidState:        return "etat invalide";
     case MemoryError::NoSpace:             return "aucune plage libre convenable";
+    case MemoryError::NotSupported:        return "operation non prise en charge";
     }
     return "erreur inconnue";
 }

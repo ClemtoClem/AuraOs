@@ -38,6 +38,10 @@ namespace kernel::memory {
         InvalidState,
         /// Aucune plage libre ne satisfait les contraintes demandees.
         NoSpace,
+        /// L'operation est prevue par l'abstraction mais pas par cette
+        /// implementation : un support de fichier sans systeme de fichiers, une
+        /// eviction sans peripherique d'echange.
+        NotSupported,
     };
 
     /// Message lisible, pour les diagnostics et les paniques.

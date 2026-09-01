@@ -53,24 +53,20 @@
   - [3.3. Modules implémentés](#modules)
     - [3.3.1. La HAL (`kernel/include/hal/`)](#mod-hal)
     - [3.3.2. La topologie des processeurs (`cpu/`)](#mod-cpu)
-      - [3.3.2.1. Deux types, précisément pour qu'ils ne se confondent pas](#ch-deux-types-precisement-pour-qu-ils-ne-se-confond)
-      - [3.3.2.2. L'invariant central : le cœur d'amorçage porte toujours `CpuId(0)`](#ch-l-invariant-central-le-c-ur-d-amorcage-porte-tou)
-      - [3.3.2.3. `CpuLocal` : ce qu'un cœur possède en propre](#ch-cpulocal-ce-qu-un-c-ur-possede-en-propre)
-      - [3.3.2.4. D'où vient la liste des processeurs](#ch-d-ou-vient-la-liste-des-processeurs)
-      - [3.3.2.5. Deux corrections rendues nécessaires par cette étape](#ch-deux-corrections-rendues-necessaires-par-cette-e)
     - [3.3.3. Les types du cœur mémoire (`memory/core/`)](#mod-core)
     - [3.3.4. La bibliothèque de base (`lib/`)](#mod-lib)
     - [3.3.5. La synchronisation (`memory/sync/`)](#mod-sync)
     - [3.3.6. Le gestionnaire de mémoire physique (`memory/pma/`)](#mod-pma)
-    - [3.3.7. Les backends de pagination (`arch/<arch>/paging.hpp`)](#mod-paging)
-    - [3.3.8. Les espaces d'adressage (`memory/vmm/`)](#mod-vmm)
-    - [3.3.9. Les fautes de page](#mod-fault)
-    - [3.3.10. Bascule des tables : une opération sans filet](#mod-bascule)
-    - [3.3.11. Le tas du noyau (`memory/heap/`)](#mod-heap)
-    - [3.3.12. Le DMA et les registres de périphériques (`memory/dma/`, `memory/mmio/`)](#mod-dma)
-    - [3.3.13. Le framework de tests (`test/framework.hpp`)](#mod-test)
-    - [3.3.14. Pourquoi des en-têtes standard maison](#mod-std)
-    - [3.3.15. Ce qui reste à bâtir (jalon 6)](#mod-jalon6)
+    - [3.3.7. La topologie de proximité (`memory/pma/numa.hpp`)](#mod-numa)
+    - [3.3.8. Les backends de pagination (`arch/<arch>/paging.hpp`)](#mod-paging)
+    - [3.3.9. Les espaces d'adressage (`memory/vmm/`)](#mod-vmm)
+    - [3.3.10. Les fautes de page](#mod-fault)
+    - [3.3.11. La mémoire virtuelle paresseuse (`memory/vmm/`)](#mod-jalon6)
+    - [3.3.12. Bascule des tables : une opération sans filet](#mod-bascule)
+    - [3.3.13. Le tas du noyau (`memory/heap/`)](#mod-heap)
+    - [3.3.14. Le DMA et les registres de périphériques (`memory/dma/`, `memory/mmio/`)](#mod-dma)
+    - [3.3.15. Le framework de tests (`test/framework.hpp`)](#mod-test)
+    - [3.3.16. Pourquoi des en-têtes standard maison](#mod-std)
   - [3.4. Conception du sous-système SMP](#ch-smp)
     - [État d'avancement du SMP](#smp-etat)
     - [3.4.1. Définir le modèle abstrait d'un CPU](#smp-1)
@@ -267,20 +263,24 @@ trois architectures et embarque ses tests, exécutés au démarrage.
 
 ##### Jalon 2 bis — NUMA — [détails](#numa-etapes)
 
-- [ ] **1.** Sources firmware : `SRAT` ACPI, `numa-node-id` du Device Tree.
-- [ ] **2.** Distances entre nœuds : `SLIT`, `numa-distance-map-v1`.
-- [ ] **3.** Extension de `BootInfo` : plages et affinités normalisées.
-- [ ] **4.** Type fort `NodeId`.
-- [ ] **5.** `NumaTopology` (`memory/pma/numa.hpp`).
-- [ ] **6.** Zones par nœud dans `PhysicalMemoryManager`.
-- [ ] **7.** Nœud d'une trame déduit de l'adresse, non stocké.
-- [ ] **8.** Nœud et politique dans `PhysicalAllocationConstraints`.
-- [ ] **9.** Politiques `DEFAULT`, `BIND`, `INTERLEAVE`, `PREFERRED`.
-- [ ] **10.** Liste de secours triée par distance.
-- [ ] **11.** Statistiques locales contre distantes.
-- [ ] **12.** Environnement de test : QEMU multi-nœuds.
-- [ ] **13.** Tests en phase `Pma`.
-- [ ] **14.** Documentation.
+- [x] **1.** Sources firmware : `SRAT` ACPI, `numa-node-id` du Device Tree.
+- [x] **2.** Distances entre nœuds : `SLIT`, `numa-distance-map-v1`.
+- [x] **3.** Extension de `BootInfo` : plages et affinités normalisées.
+- [x] **4.** Type fort `NodeId`.
+- [x] **5.** `NumaTopology` (`memory/pma/numa.hpp`).
+- [x] **6.** Zones par nœud dans `PhysicalMemoryManager`.
+- [x] **7.** Nœud d'une trame déduit de l'adresse, non stocké.
+- [x] **8.** Nœud et politique dans `PhysicalAllocationConstraints`.
+- [x] **9.** Politiques `Default`, `Bind`, `Interleave`, `Preferred`.
+- [x] **10.** Liste de secours triée par distance.
+- [x] **11.** Statistiques locales contre distantes.
+- [x] **12.** Environnement de test : `make NODES=2`, et un contrôle qui exige
+  que le noyau reconnaisse exactement les nœuds émulés.
+- [x] **13.** Tests — 9 en phase `Pma` ; 132 au total, verts à un et à deux
+  nœuds sur les trois architectures.
+- [x] **14.** Documentation — [§3.3.7](#mod-numa).
+- [ ] **15.** Compteur d'entrelacement per-CPU, quand le SMP existera : il est
+  aujourd'hui global, donc partagé entre tous les cœurs.
 
 > Les étapes 8 à 11 ne se valident qu'une fois le [chapitre 6](#smp-etat)
 > acquis : « le nœud local » ne veut rien dire tant qu'un seul cœur s'exécute.
@@ -342,10 +342,22 @@ trois architectures et embarque ses tests, exécutés au démarrage.
 
 ##### Jalon 6 — Mémoire virtuelle avancée — [détails](#mod-jalon6)
 
-- [ ] **1.** Allocation paresseuse.
-- [ ] **2.** Copy-on-Write, au-dessus du compteur de références du jalon 2.
-- [ ] **3.** Formes restantes de `MemoryBacking` : `Shared`, `CopyOnWrite`, `File`.
-- [ ] **4.** `SwapBackend`, puis `mmap` et `munmap`.
+- [x] **1.** Allocation paresseuse — `VmaFlag::Populated` devient l'exception,
+  et son absence la règle : une zone anonyme ne consomme plus rien avant d'être
+  touchée.
+- [x] **2.** Résolution des fautes (`AddressSpace::HandleFault`) — branchée sur
+  le gestionnaire installé au jalon 3, qui ne panique plus qu'après son refus.
+- [x] **3.** Copy-on-Write (`ShareAsCopyOnWrite`), au-dessus du compteur de
+  références du [jalon 2](#todo-jalon2).
+- [x] **4.** Formes restantes de `MemoryBacking` : `Shared` et `CopyOnWrite`
+  honorées ; `File` refusée explicitement, faute de système de fichiers.
+- [x] **5.** `SwapBackend` (`memory/vmm/swap.hpp`) — Concept, `NoSwap` par
+  défaut, `Evict` et retour à la faute suivante.
+- [x] **6.** `Mmap` et `Munmap` anonymes.
+- [x] **7.** Tests — 12 en phase `Late` ; 123 au total, verts sur les trois
+  architectures.
+- [ ] **8.** Un vrai périphérique d'échange, quand il y aura un pilote de bloc.
+- [ ] **9.** Support de fichier projeté, quand il y aura un système de fichiers.
 
 
 <a id="todo-smp"></a>
@@ -481,7 +493,7 @@ kernel/                     le noyau : seul à connaître le matériel
   src/main.cpp              kmain() : séquence de démarrage, identique aux trois architectures
   include/
     std/                    <cstdint>, <cstddef>, <cstdarg>, <type_traits>, <utility>,
-                            <new>, <concepts>, <bit>, <functional> — freestanding (§3.3.15)
+                            <new>, <concepts>, <bit>, <functional> — freestanding (§3.3.16)
     hal/                    l'interface que le userland voit : la seule API stable
     cpu/                    identité des processeurs et registre de topologie
     lib/                    Option, Result, Ref, conteneurs, chaînes
@@ -1021,7 +1033,7 @@ plage vide se distinguer d'une plage d'un octet.
 `Privilege` ne portent aucun bit matériel : c'est le backend de pagination qui
 traduit, et lui seul. `MemoryPermissions` n'offre d'ailleurs pas d'écriture
 seule — aucune des trois architectures ne sait l'exprimer dans une entrée de
-table ; elle est rendue par le compilateur, voir [§3.3.12](#mod-dma).
+table ; elle est rendue par le compilateur, voir [§3.3.14](#mod-dma).
 
 
 <a id="mod-lib"></a>
@@ -1158,9 +1170,100 @@ un allocateur binaire ayant déjà fusionné ses blocs, il serait impossible de 
 retrancher après coup.
 
 
+<a id="mod-numa"></a>
+
+#### 3.3.7. La topologie de proximité (`memory/pma/numa.hpp`)
+
+**Rôle.** Répondre à trois questions, et rien de plus : à quel nœud appartient
+cette adresse physique, à quel nœud appartient ce processeur, et quels nœuds
+essayer — dans quel ordre — quand le nœud local est plein. L'allocation
+elle-même reste l'affaire du [§3.3.6](#mod-pma), qui l'interroge.
+
+**Le cas à un seul nœud n'est pas un cas particulier.** Une machine sans NUMA
+déclare un nœud unique couvrant toute la RAM utilisable. C'est sa description
+exacte, pas un repli : tout le reste du noyau suit alors le même chemin de code
+que sur une machine à quatre sockets, et la recherche du nœud d'une adresse se
+résout en une comparaison. Un cas particulier aurait coûté un branchement de
+plus à chaque allocation, et une seconde occasion de se tromper.
+
+**Le nœud d'une trame n'est stocké nulle part.** `PageMetadata` fait seize
+octets, vérifiés par un `static_assert`, et n'a pas de champ libre. L'élargir
+coûterait de la RAM proportionnellement à la RAM décrite — 0,4 % de plus pour un
+seul octet — alors que le nœud se **recalcule** depuis l'adresse en parcourant
+une poignée de plages. C'est exactement le compromis déjà retenu pour la zone,
+retrouvée de la même façon lors d'une libération.
+
+**Un allocateur binaire par couple (nœud, zone).** Le gestionnaire physique
+détenait `m_zones[ZONE_COUNT]` ; il détient maintenant
+`m_zones[MAX_NODES][ZONE_COUNT]`. Le versement des plages découpe d'abord par
+nœud, puis par zone — et l'ordre importe :
+
+> Une plage à cheval sur deux nœuds versée en bloc rendrait fausses toutes les
+> réponses ultérieures de `NodeOf`, **sans le moindre symptôme visible** :
+> l'allocation continuerait de rendre des adresses valides, simplement pas dans
+> le bon nœud. C'est le genre de défaut qu'aucun test de correction ne trouve, et
+> que seul un compteur par nœud révèle.
+
+**Trois sources firmware, aucune en commun :**
+
+| | Nœuds mémoire | Affinité des cœurs | Distances |
+| --- | --- | --- | --- |
+| x86_64 | table `SRAT`, entrées *Memory Affinity* | `SRAT`, entrées *Local APIC* et *x2APIC* | table `SLIT` |
+| AArch64 | `numa-node-id` des nœuds `/memory@…` | `numa-node-id` des `/cpus/cpu@…` | `/distance-map` |
+| RISC-V | idem | idem | idem |
+
+Sur Device Tree, la lecture se fait en **deux passes**. Ce n'est pas une
+négligence : rattacher un processeur à un nœud suppose que ce processeur soit
+déjà déclaré, et rien dans le format ne garantit l'ordre des nœuds du blob. Deux
+passes coûtent un parcours de plus à l'amorçage et évitent d'avoir à mémoriser
+l'arbre.
+
+**Les identifiants du firmware sont traduits, comme ceux des cœurs.** Un domaine
+ACPI ou un `numa-node-id` n'est ni dense ni ordonné ; `NodeId` l'est. La
+démonstration est venue toute seule au premier essai sur AArch64 :
+
+```
+[NUMA] noeuds detectes : 2 (2 plage(s))
+       noeud 0 (firmware 1)    63 Mio libres  distances : 10 20
+       noeud 1 (firmware 0)    63 Mio libres  distances : 20 10
+```
+
+Le Device Tree y déclare le domaine 1 en premier. Sans traduction, le nœud
+« zéro » du noyau aurait désigné une banque différente selon l'architecture.
+
+**Quatre politiques, qui ne changent que l'ordre d'essai :**
+
+| Politique | Ordre des nœuds | Échec possible |
+| --- | --- | --- |
+| `Default` | le nœud du cœur courant, puis par distance croissante | seulement si tout est plein |
+| `Bind` | le nœud demandé, **et lui seul** | oui, et c'est tout son objet |
+| `Preferred` | le nœud demandé, puis les autres | seulement si tout est plein |
+| `Interleave` | un nœud différent à chaque appel, puis repli normal | seulement si tout est plein |
+
+`Bind` est la seule à interdire le repli : l'appelant a demandé ce nœud
+précisément parce qu'aucun autre ne convient. Les trois autres se replient, car
+une allocation qui échoue est toujours pire qu'une allocation éloignée.
+
+L'ordre de repli est **trié par distance, pas par numéro**. Le tri est une
+insertion sur au plus huit nœuds — stable, donc reproductible à distance égale.
+
+**Les statistiques ne sont pas décoratives.** `LocalAllocations` et
+`RemoteAllocations` comptent les allocations servies par le nœud visé et par un
+autre. Sans elles, une politique de placement qui ne ferait rien du tout
+rendrait exactement les mêmes adresses valides qu'une politique correcte : c'est
+la seule mesure qui distingue les deux.
+
+**Ce qui reste global.** Le compteur d'entrelacement est partagé par tous les
+cœurs. C'est sans conséquence tant qu'un seul s'exécute, mais il devra devenir
+per-CPU avec le [§3.4.8](#smp-8) — sans quoi chaque allocation entrelacée
+deviendrait un point de contention entre tous les cœurs.
+
+---
+
+
 <a id="mod-paging"></a>
 
-#### 3.3.7. Les backends de pagination (`arch/<arch>/paging.hpp`)
+#### 3.3.8. Les backends de pagination (`arch/<arch>/paging.hpp`)
 
 **Ce que les trois architectures partagent.** Beaucoup plus qu'il n'y paraît :
 toutes découpent l'adresse virtuelle en tranches de neuf bits indexant des
@@ -1212,7 +1315,7 @@ passerait inaperçue à travers un simple aller-retour.
 
 <a id="mod-vmm"></a>
 
-#### 3.3.8. Les espaces d'adressage (`memory/vmm/`)
+#### 3.3.9. Les espaces d'adressage (`memory/vmm/`)
 
 **Ce qu'ils ajoutent au backend.** Le backend sait poser une traduction ; il ne
 sait pas ce que *représente* une plage, ni où en trouver une de libre, ni qui
@@ -1265,7 +1368,7 @@ délibéré, dont le [§3.4.20](#smp-20) décrit le raccordement aux IPI.
 
 <a id="mod-fault"></a>
 
-#### 3.3.9. Les fautes de page
+#### 3.3.10. Les fautes de page
 
 Trois architectures, trois mécanismes sans rien de commun — et un seul
 diagnostic :
@@ -1286,9 +1389,97 @@ beaucoup plus qu'une adresse : `pile-garde [0x…] --- (garde)` désigne un
 débordement de pile, là où l'adresse seule n'aurait rien appris.
 
 
+<a id="mod-jalon6"></a>
+
+#### 3.3.11. La mémoire virtuelle paresseuse (`memory/vmm/`)
+
+**Rôle.** Ne fabriquer une page qu'au moment où quelqu'un la réclame — et, quand
+plusieurs zones partagent la même trame, ne la dupliquer qu'à la première
+écriture. Les deux mécanismes reposent sur la même chose : une faute de page
+n'est pas une erreur, c'est une **demande**.
+
+**Une faute est d'abord une demande.** Le gestionnaire soumet chaque faute à
+l'espace d'adressage avant de conclure quoi que ce soit. Trois cas s'y résolvent
+sans que personne ne le remarque — page paresseuse à peupler, page partagée à
+dupliquer, page évincée à faire revenir. Ce n'est qu'après le refus de l'espace
+que la faute redevient fatale, avec le diagnostic du [§3.3.10](#mod-fault).
+
+> **La cause rapportée par le matériel ne décide de rien.** Le gestionnaire
+> consulte l'état réel des tables. RISC-V ne distingue pas une page absente d'un
+> droit refusé — s'y fier rendrait le comportement dépendant de l'architecture,
+> et le Copy-on-Write ne fonctionnerait que sur deux machines sur trois. La cause
+> ne sert donc qu'au diagnostic.
+
+**Allocation paresseuse.** `VmaFlag::Populated` existait depuis le jalon 3 et
+promettait exactement cela ; il est maintenant tenu. Son absence est la règle :
+une zone anonyme est déclarée, aucune trame n'est prise, et chaque page naît
+quand on la touche. Réserver quatre mégaoctets ne coûte donc que l'entrée de
+zone qui les décrit — ce que le test `mmap` vérifie en réservant 1024 pages puis
+en n'en touchant que deux.
+
+**Copy-on-Write.** `ShareAsCopyOnWrite` duplique une zone sans rien copier : les
+deux zones désignent les mêmes trames, mappées **en lecture seule des deux
+côtés**, et le compteur de références de chaque trame passe à deux. C'est le
+mécanisme d'un `fork` — il ne copie rien, il partage tout et remet la copie à
+plus tard, un plus tard qui n'arrive jamais pour les pages qui ne sont que lues.
+
+Retirer le droit d'écriture des *tables* sans le retirer de la *zone* est
+précisément ce qui distingue les deux notions ; c'est le rôle de
+`VirtualMemoryArea::MappingAttributes()`.
+
+À l'écriture, le compteur tranche :
+
+| Détenteurs | Ce qui se passe | Pourquoi |
+| --- | --- | --- |
+| plusieurs | une trame neuve, copiée, et l'ancienne perd une référence | les autres doivent continuer à voir l'original |
+| un seul | le droit d'écrire est simplement rendu | il n'y a plus personne à préserver |
+
+Le second cas n'est pas une optimisation de détail. Sans lui, une page partagée
+puis abandonnée par tous sauf un serait recopiée **à chaque écriture**,
+indéfiniment.
+
+**Éviction.** `memory/vmm/swap.hpp` définit ce qu'un périphérique d'échange doit
+savoir faire : prendre une page et rendre un jeton, restituer la page contre ce
+jeton, abandonner un jeton. Trois opérations, un Concept, aucune table virtuelle.
+
+`NoSwap` est le backend par défaut et **refuse franchement** : AuraOS n'a ni
+pilote de bloc ni système de fichiers, il n'y a donc nulle part où écrire une
+page. Plutôt que de faire comme si, `Evict` rapporte `NotSupported`.
+
+> Le mécanisme est néanmoins vérifié de bout en bout : les tests instancient un
+> espace d'adressage avec un périphérique d'échange adossé à la RAM. Il ne prouve
+> rien sur un vrai disque, mais il prouve tout ce que le VMM doit garantir — que
+> le contenu part, que la trame est rendue, que la faute suivante le fait revenir
+> intact, et que le jeton est restitué. Une abstraction non exercée n'est qu'une
+> déclaration d'intention.
+
+**Ce que les tests ont trouvé.** Deux défauts réels, dont un que la relecture
+n'aurait pas donné :
+
+- **Une référence dans la table de zones ne survit pas à une insertion.**
+  `ShareAsCopyOnWrite` retenait la zone source par référence, puis insérait la
+  copie — ce qui décale les entrées pour préserver l'ordre. La référence
+  désignait alors la *copie*, et le partage échouait sur une plage non mappée.
+  La zone est désormais retenue par valeur, et retrouvée après l'insertion.
+  L'avertissement est inscrit sur `StaticVmaTable` : il se reproduira.
+- **Le compte de trames libres ne se lit pas au même endroit selon la question
+  posée.** Un espace consomme ses tables dès sa création et les rend à sa
+  destruction ; mesurer la consommation d'une zone exige donc une ligne de base
+  *après* `Initialise`, et vérifier l'absence de fuite une ligne de base
+  *avant*. Confondre les deux fait paraître une fuite là où il n'y a qu'une
+  racine de table.
+
+**Ce qui manque encore.** Un vrai périphérique d'échange, et le support de
+fichier projeté — tous deux suspendus au même préalable, un système de fichiers.
+Les deux branches existent et refusent explicitement, plutôt que de ne pas
+exister.
+
+---
+
+
 <a id="mod-bascule"></a>
 
-#### 3.3.10. Bascule des tables : une opération sans filet
+#### 3.3.12. Bascule des tables : une opération sans filet
 
 Activer des tables incomplètes ne produit aucun message. Le processeur faute sur
 l'instruction suivante, faute à nouveau en tentant de traiter cette faute, et la
@@ -1300,7 +1491,7 @@ seule sonde manquante annule la bascule et rapporte laquelle.
 
 <a id="mod-heap"></a>
 
-#### 3.3.11. Le tas du noyau (`memory/heap/`)
+#### 3.3.13. Le tas du noyau (`memory/heap/`)
 
 **Dix-sept classes de tailles.** De 8 à 2048 octets, resserrées sous 128 où se
 concentrent les objets d'un noyau : une liste, un nœud d'arbre, un descripteur
@@ -1343,7 +1534,7 @@ et reprendrait une page à chaque aller-retour. `Trim()` force la restitution.
 
 <a id="mod-dma"></a>
 
-#### 3.3.12. Le DMA et les registres de périphériques (`memory/dma/`, `memory/mmio/`)
+#### 3.3.14. Le DMA et les registres de périphériques (`memory/dma/`, `memory/mmio/`)
 
 **Rôle.** Donner à un pilote de quoi parler à un périphérique : de la mémoire
 que celui-ci peut atteindre, et un accès discipliné à ses registres.
@@ -1390,7 +1581,7 @@ laissé croire au lecteur qu'une protection matérielle existe.
 
 <a id="mod-test"></a>
 
-#### 3.3.13. Le framework de tests (`test/framework.hpp`)
+#### 3.3.15. Le framework de tests (`test/framework.hpp`)
 
 Chaque composant livré embarque ses tests, exécutés **au démarrage du noyau**, sur les trois architectures.
 
@@ -1438,39 +1629,12 @@ compilé — donc vérifié par le compilateur — mais n'est ni enregistré ni 
 
 <a id="mod-std"></a>
 
-#### 3.3.14. Pourquoi des en-têtes standard maison
+#### 3.3.16. Pourquoi des en-têtes standard maison
 
 La libstdc++ installée sur la machine de développement est compilée *pour cette machine* : ses en-têtes ne sont pas utilisables en cross-compilation. Le projet compile donc avec `-nostdinc++` et fournit ses propres remplaçants sous `kernel/include/std/` : `<cstdint>`, `<cstddef>`, `<cstdarg>`, `<type_traits>`, `<utility>`, `<new>`, `<concepts>` et `<bit>`. Ils réexportent dans `std::` ce que le compilateur fournit déjà en *freestanding*, et s'appuient sur ses builtins pour ce que le langage seul ne permet pas d'exprimer.
 
 Ce répertoire est le seul, avec `kernel/include/`, à figurer dans les chemins
 d'inclusion : tout en-tête du noyau s'inclut par son chemin complet (`memory/pma/buddy.hpp`), ce qui évite qu'un fichier homonyme d'une autre architecture — trois `arch/<arch>/paging.hpp`, par exemple — ne soit résolu au hasard de l'ordre des `-I`.
-
-
-<a id="mod-jalon6"></a>
-
-#### 3.3.15. Ce qui reste à bâtir (jalon 6)
-
-Quatre mécanismes manquent encore, et chacun a déjà son point d'accroche dans le
-code — c'est ce qui rend leur ordre naturel.
-
-**Allocation paresseuse.** Une zone déclarée sans pages mappées, peuplée à la
-première faute. Le gestionnaire de fautes [§3.3.9](#mod-fault) nomme déjà la zone
-concernée ; il ne lui manque que le droit de la peupler au lieu de paniquer.
-
-**Copy-on-Write.** Le compteur de références atomique de `PageMetadata` existe
-depuis le [jalon 2](#todo-jalon2) et n'a été écrit que pour cela. Il ne manque
-que la faute en écriture sur une trame partagée, et la duplication qu'elle
-déclenche.
-
-**Les formes restantes de `MemoryBacking`.** L'énumération de
-`memory/vmm/vma.hpp` déclare déjà `Shared`, `CopyOnWrite` et `File` ; seules
-`Anonymous` et `Physical` sont aujourd'hui peuplées. Les autres branches
-existent et renvoient une erreur explicite, plutôt que de ne pas exister.
-
-**`SwapBackend`, puis `mmap` et `munmap`.** Le dernier étage, et le seul qui
-suppose un système de fichiers.
-
----
 
 
 <a id="ch-smp"></a>
@@ -1654,7 +1818,7 @@ Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni pr�
 > invisibles tant qu'on ne lisait qu'un seul cœur : le lecteur de Device Tree
 > n'utilisait que les cellules d'adresse de la racine, alors que `/cpus` déclare
 > les siennes ; et `CoreId()` ne renvoyait sur AArch64 que `MPIDR_EL1.Aff0`, ce
-> qui aurait confondu deux cœurs de clusters différents. Le détail est en [§3.3.3](#mod-cpu).
+> qui aurait confondu deux cœurs de clusters différents. Le détail est en [§3.3.2](#mod-cpu).
 
 ---
 
@@ -3270,9 +3434,9 @@ passer une détection muette.
 ### 5.7. Ce que vérifie `make test`
 
 Le test démarre le noyau sans interface, journalise le port série et contrôle
-trois choses : que le marqueur de fin de `kmain()` apparaît, qu'aucune étape
-d'initialisation n'a rapporté `[FAILED]`, et que le noyau annonce exactement
-`CPUS` processeurs détectés. Un seul démarrage couvre ainsi le chargeur, la
+quatre choses : que le marqueur de fin de `kmain()` apparaît, qu'aucune étape
+d'initialisation n'a rapporté `[FAILED]`, que le noyau annonce exactement `CPUS`
+processeurs détectés, et qu'il annonce exactement `NODES` nœuds de proximité. Un seul démarrage couvre ainsi le chargeur, la
 console, les tables de descripteurs, le contrôleur d'interruptions, la MMU, la
 minuterie et l'énumération des cœurs. En cas d'échec, la fin du journal est
 affichée et le code de retour est non nul, ce qui rend la cible utilisable en
@@ -3280,12 +3444,17 @@ intégration continue.
 
 ```
 $ make test-all
-[TEST]   aarch64  4 coeur(s), 20s max... OK
-[TEST]   riscv64  4 coeur(s), 30s max... OK
-[TEST]   x86_64   4 coeur(s), 20s max... OK
+[TEST]   aarch64  4 coeur(s), 1 noeud(s), 20s max... OK
+[TEST]   riscv64  4 coeur(s), 1 noeud(s), 30s max... OK
+[TEST]   x86_64   4 coeur(s), 1 noeud(s), 20s max... OK
 
 == Les 3 architectures demarrent correctement ==
 ```
+
+`make NODES=2 test` découpe la RAM et les cœurs en deux domaines de proximité,
+seule façon d'exercer réellement le [§3.3.7](#mod-numa) : sur une machine à un
+seul nœud, une politique de placement défaillante donne exactement les mêmes
+résultats qu'une politique correcte.
 
 Le troisième contrôle a été éprouvé en désaccordant volontairement les deux
 nombres :

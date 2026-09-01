@@ -57,6 +57,67 @@ namespace {
         std::uint8_t length;
     };
 
+    /**
+     * @brief SRAT : « System Resource Affinity Table ».
+     *
+     * Elle dit quel processeur et quelle plage de RAM appartiennent a quel
+     * domaine de proximite. C'est la seule source de topologie NUMA sur x86_64.
+     */
+    struct [[gnu::packed]] Srat {
+        TableHeader   header;
+        std::uint32_t reserved1;
+        std::uint64_t reserved2;
+    };
+
+    constexpr std::uint8_t SRAT_PROCESSOR_APIC = 0;
+    constexpr std::uint8_t SRAT_MEMORY         = 1;
+    constexpr std::uint8_t SRAT_PROCESSOR_X2APIC = 2;
+
+    /// Le domaine d'un processeur est decoupe en quatre octets non contigus,
+    /// heritage d'une revision ou il n'en comptait qu'un.
+    struct [[gnu::packed]] SratProcessorApic {
+        MadtEntry     entry;
+        std::uint8_t  domain_low;      ///< Bits 0..7 du domaine
+        std::uint8_t  apic_id;
+        std::uint32_t flags;           ///< Bit 0 : entree valide
+        std::uint8_t  sapic_eid;
+        std::uint8_t  domain_high[3];  ///< Bits 8..31 du domaine
+        std::uint32_t clock_domain;
+    };
+
+    struct [[gnu::packed]] SratMemory {
+        MadtEntry     entry;
+        std::uint32_t domain;
+        std::uint16_t reserved1;
+        std::uint32_t base_low;
+        std::uint32_t base_high;
+        std::uint32_t length_low;
+        std::uint32_t length_high;
+        std::uint32_t reserved2;
+        std::uint32_t flags;           ///< Bit 0 : plage activee
+        std::uint64_t reserved3;
+    };
+
+    struct [[gnu::packed]] SratProcessorX2Apic {
+        MadtEntry     entry;
+        std::uint16_t reserved1;
+        std::uint32_t domain;
+        std::uint32_t x2apic_id;
+        std::uint32_t flags;
+        std::uint32_t clock_domain;
+        std::uint32_t reserved2;
+    };
+
+    /// SLIT : matrice des distances entre domaines, une ligne par domaine.
+    struct [[gnu::packed]] Slit {
+        TableHeader   header;
+        std::uint64_t domain_count;
+        std::uint8_t  distances[1];
+    };
+
+    /// Bit 0 des drapeaux SRAT : l'entree est prise en compte.
+    constexpr std::uint32_t SRAT_ENABLED = 1u << 0;
+
     constexpr std::uint8_t MADT_LOCAL_APIC          = 0;
     constexpr std::uint8_t MADT_LOCAL_APIC_OVERRIDE = 5;
     constexpr std::uint8_t MADT_LOCAL_X2APIC        = 9;
@@ -181,6 +242,133 @@ namespace {
         }
     }
 
+    /// Parcourir la SRAT et publier les affinites qu'elle declare.
+    void ParseSrat(const Srat* srat) {
+        const auto* cursor = reinterpret_cast<const std::uint8_t*>(srat) + sizeof(Srat);
+        const auto* end    = reinterpret_cast<const std::uint8_t*>(srat) + srat->header.length;
+
+        while (cursor + sizeof(MadtEntry) <= end) {
+            const auto* entry = reinterpret_cast<const MadtEntry*>(cursor);
+            if (entry->length < sizeof(MadtEntry) || cursor + entry->length > end) {
+                return;
+            }
+
+            switch (entry->type) {
+            case SRAT_PROCESSOR_APIC: {
+                const auto* processor = reinterpret_cast<const SratProcessorApic*>(cursor);
+                if ((processor->flags & SRAT_ENABLED) != 0) {
+                    const std::uint32_t domain =
+                        static_cast<std::uint32_t>(processor->domain_low) |
+                        (static_cast<std::uint32_t>(processor->domain_high[0]) << 8) |
+                        (static_cast<std::uint32_t>(processor->domain_high[1]) << 16) |
+                        (static_cast<std::uint32_t>(processor->domain_high[2]) << 24);
+                    HAL::detail::SetProcessorNode(processor->apic_id, domain);
+                }
+                break;
+            }
+
+            case SRAT_PROCESSOR_X2APIC: {
+                const auto* processor = reinterpret_cast<const SratProcessorX2Apic*>(cursor);
+                if ((processor->flags & SRAT_ENABLED) != 0) {
+                    HAL::detail::SetProcessorNode(processor->x2apic_id, processor->domain);
+                }
+                break;
+            }
+
+            case SRAT_MEMORY: {
+                const auto* memory = reinterpret_cast<const SratMemory*>(cursor);
+                const std::uint64_t base =
+                    (static_cast<std::uint64_t>(memory->base_high) << 32) | memory->base_low;
+                const std::uint64_t length =
+                    (static_cast<std::uint64_t>(memory->length_high) << 32) |
+                    memory->length_low;
+
+                HAL::detail::AddMemoryAffinity(base, length, memory->domain,
+                                               (memory->flags & SRAT_ENABLED) != 0);
+                break;
+            }
+
+            default:
+                break;
+            }
+
+            cursor += entry->length;
+        }
+    }
+
+    /// Lire la matrice des distances, si le firmware la fournit.
+    void ParseSlit(const Slit* slit) {
+        const std::uint64_t count = slit->domain_count;
+        if (count == 0 || count > HAL::MAX_NUMA_NODES) {
+            return;
+        }
+
+        // La matrice doit tenir dans la table : une SLIT tronquee ferait lire
+        // au-dela, et les distances sont trop peu critiques pour ce risque.
+        const std::uint64_t needed = sizeof(TableHeader) + sizeof(std::uint64_t) +
+                                     count * count;
+        if (slit->header.length < needed) {
+            return;
+        }
+
+        HAL::detail::SetNumaDistances(slit->distances, static_cast<std::size_t>(count));
+    }
+
+    /// Chercher une table par sa signature parmi celles listees par le RSDT/XSDT.
+    const TableHeader* FindTable(std::uint64_t root_address, bool extended,
+                                 const char* signature) {
+        if (root_address == 0) {
+            return nullptr;
+        }
+
+        const auto* root = reinterpret_cast<const TableHeader*>(root_address);
+        if (root->length < sizeof(TableHeader) || !ChecksumValid(root, root->length)) {
+            return nullptr;
+        }
+
+        const std::uint32_t stride  = extended ? 8u : 4u;
+        const auto entries = static_cast<std::uint32_t>(
+            (root->length - sizeof(TableHeader)) / stride);
+        const auto* table = reinterpret_cast<const std::uint8_t*>(root) + sizeof(TableHeader);
+
+        for (std::uint32_t index = 0; index < entries; ++index) {
+            const std::uint64_t address = ReadPointer(table + index * stride, extended);
+            if (address == 0) {
+                continue;
+            }
+
+            const auto* header = reinterpret_cast<const TableHeader*>(address);
+            if (!SignatureIs(header->signature, signature)) {
+                continue;
+            }
+            if (header->length < sizeof(TableHeader) ||
+                !ChecksumValid(header, header->length)) {
+                return nullptr;
+            }
+            return header;
+        }
+
+        return nullptr;
+    }
+
+    /**
+     * @brief Lire la topologie de proximite, si le firmware la decrit.
+     *
+     * Son absence n'est pas une erreur : une machine a un seul noeud n'a rien a
+     * declarer, et c'est le cas le plus courant.
+     */
+    void ParseAffinity(std::uint64_t root_address, bool extended) {
+        const TableHeader* srat = FindTable(root_address, extended, "SRAT");
+        if (srat != nullptr && srat->length >= sizeof(Srat)) {
+            ParseSrat(reinterpret_cast<const Srat*>(srat));
+        }
+
+        const TableHeader* slit = FindTable(root_address, extended, "SLIT");
+        if (slit != nullptr && slit->length >= sizeof(Slit)) {
+            ParseSlit(reinterpret_cast<const Slit*>(slit));
+        }
+    }
+
     /// Chercher la MADT parmi les tables listees par le RSDT ou le XSDT.
     bool FindAndParseMadt(std::uint64_t root_address, bool extended) {
         if (root_address == 0) {
@@ -249,11 +437,19 @@ bool Parse(std::uintptr_t rsdp_address) {
     if (rsdp->revision >= 2 && rsdp->length >= sizeof(Rsdp) &&
         ChecksumValid(rsdp, rsdp->length) && rsdp->xsdt_address != 0) {
         if (FindAndParseMadt(rsdp->xsdt_address, true)) {
+            // La SRAT vient apres, et non avant : elle rattache a des noeuds des
+            // processeurs que seule la MADT a pu declarer.
+            ParseAffinity(rsdp->xsdt_address, true);
             return true;
         }
     }
 
-    return FindAndParseMadt(rsdp->rsdt_address, false);
+    if (!FindAndParseMadt(rsdp->rsdt_address, false)) {
+        return false;
+    }
+
+    ParseAffinity(rsdp->rsdt_address, false);
+    return true;
 }
 
 } /* namespace x86_64::Acpi */

@@ -64,10 +64,15 @@ namespace kernel::memory {
     /**
      * @brief Installe le gestionnaire de fautes de page.
      *
-     * Tant que l'allocation paresseuse n'existe pas, toute faute est fatale ;
-     * mais le diagnostic devient exploitable — adresse, nature de l'acces,
-     * cause, et zone concernee lorsqu'il y en a une.
+     * Il commence par soumettre la faute a l'espace d'adressage du noyau :
+     * allocation paresseuse, duplication d'une page partagee ou retour d'une
+     * page evincee s'y resolvent sans que personne ne le remarque. Ce n'est
+     * qu'apres son refus que la faute devient fatale — et le diagnostic nomme
+     * alors l'adresse, la nature de l'acces, la cause et la zone concernee.
      */
     bool InstallPageFaultHandler();
+
+    /// Nombre de fautes resolues silencieusement depuis le demarrage.
+    [[nodiscard]] std::uint64_t ResolvedFaultCount();
 
 } /* namespace kernel::memory */

@@ -41,7 +41,9 @@
 #include "memory/sync/lock_guard.hpp"
 #include "memory/sync/spinlock.hpp"
 #include "memory/vmm/hardware_paging.hpp"
+#include "memory/vmm/page_fault.hpp"
 #include "memory/vmm/page_table.hpp"
+#include "memory/vmm/swap.hpp"
 #include "memory/vmm/tlb.hpp"
 #include "memory/vmm/vma.hpp"
 
@@ -50,8 +52,13 @@ namespace kernel::memory {
     /// Nombre de zones qu'un espace peut decrire avant l'arrivee du tas.
     inline constexpr std::size_t DEFAULT_VMA_CAPACITY = 64;
 
+    /// Nombre de pages evincees qu'un espace peut suivre simultanement.
+    inline constexpr std::size_t DEFAULT_SWAP_CAPACITY = 32;
+
     template <HardwarePaging Paging,
-              typename VmaTable = StaticVmaTable<DEFAULT_VMA_CAPACITY>>
+              typename VmaTable = StaticVmaTable<DEFAULT_VMA_CAPACITY>,
+              SwapBackend Swap  = NoSwap,
+              std::size_t SwapCapacity = DEFAULT_SWAP_CAPACITY>
     class AddressSpace {
     public:
         using Tlb = TlbManager<Paging>;
@@ -154,9 +161,10 @@ namespace kernel::memory {
          * @param flags      Proprietes de la zone.
          *
          * Une zone de garde n'est jamais mappee : c'est tout son objet. Une zone
-         * a support physique est mappee immediatement. Une zone anonyme l'est
-         * aussi pour l'instant ; l'allocation paresseuse viendra avec le
-         * gestionnaire de fautes.
+         * a support physique l'est immediatement, ses trames existant deja. Une
+         * zone anonyme, elle, n'est mappee **que si** VmaFlag::Populated est
+         * demande : sans lui, elle est declaree et rien de plus, et chaque page
+         * n'existera qu'a partir du moment ou quelqu'un la touchera.
          */
         MemoryStatus MapAt(VirtualRange range, MemoryAttributes attributes,
                            MemoryBacking backing, VmaFlag flags = VmaFlag::None,
@@ -280,17 +288,341 @@ namespace kernel::memory {
                 return lib::Err(MemoryError::InvalidState);
             }
 
+            area->attributes = attributes;
+
+            // Les droits poses dans les tables ne sont pas toujours ceux de la
+            // zone : une zone en Copy-on-Write reste mappee sans ecriture, sans
+            // quoi la duplication ne serait jamais declenchee.
             const auto status =
                 Paging::Protect(m_root, area->range.Start(), area->range.Length(),
-                                attributes);
+                                area->MappingAttributes());
             if (status.IsError()) {
                 return status;
             }
-
-            area->attributes = attributes;
             Tlb::Shootdown(area->range);
             return {};
         }
+
+        // ====================================================================
+        // FAUTES DE PAGE
+        // ====================================================================
+
+        /**
+         * @brief Tente de resoudre une faute de page.
+         *
+         * C'est ici que l'allocation paresseuse, le Copy-on-Write et le retour
+         * d'une page evincee prennent effet. Une faute qui ne correspond a aucun
+         * de ces trois cas est une vraie erreur, et l'appelant doit la traiter
+         * comme telle.
+         *
+         * @returns NotMapped si aucune zone ne couvre l'adresse, PermissionDenied
+         *          si l'acces est refuse par la zone elle-meme.
+         *
+         * @note La cause rapportee par le materiel sert au diagnostic, pas a la
+         *       decision : c'est l'etat reel des tables qui tranche. RISC-V ne
+         *       distingue pas une page absente d'un droit refuse, et se fier a sa
+         *       cause rendrait le comportement dependant de l'architecture.
+         */
+        MemoryStatus HandleFault(const PageFault& fault) {
+            if (!m_ready) {
+                return lib::Err(MemoryError::InvalidState);
+            }
+
+            const LockGuard guard(m_lock);
+
+            auto found = m_areas.Find(fault.address);
+            if (found.IsNone()) {
+                return lib::Err(MemoryError::NotMapped);
+            }
+
+            VirtualMemoryArea& area = *found.Unwrap();
+            if (area.IsGuard()) {
+                // Une page de garde a pour seul role de fauter : la peupler
+                // reviendrait a supprimer la protection qu'elle incarne.
+                return lib::Err(MemoryError::PermissionDenied);
+            }
+
+            const VirtualAddress page = fault.address.AlignDown(Page::SIZE);
+
+            // Une page evincee revient, quel que soit le type d'acces qui l'a
+            // reclamee : son contenu doit etre la avant toute autre decision.
+            const std::size_t swapped = FindSwapped(page);
+            if (swapped != NO_SWAP_ENTRY) {
+                return RestoreSwapped(area, page, swapped);
+            }
+
+            if (Paging::Translate(m_root, page).IsNone()) {
+                return PopulatePage(area, page);
+            }
+
+            // La page est presente : seule une ecriture sur une zone en
+            // Copy-on-Write a une suite legitime.
+            if (fault.access == AccessType::Write &&
+                area.backing.kind == BackingKind::CopyOnWrite) {
+                return ResolveCopyOnWrite(area, page);
+            }
+
+            return lib::Err(MemoryError::PermissionDenied);
+        }
+
+        // ====================================================================
+        // PARTAGE ET COPY-ON-WRITE
+        // ====================================================================
+
+        /**
+         * @brief Duplique une zone en partage Copy-on-Write.
+         *
+         * Les deux zones designent ensuite les **memes trames**, mappees en
+         * lecture seule de part et d'autre. La premiere ecriture, d'un cote ou
+         * de l'autre, faute : le gestionnaire duplique alors la seule page
+         * touchee, et les deux zones divergent page par page.
+         *
+         * C'est le mecanisme d'un `fork` : il ne copie rien, il partage tout et
+         * remet la copie a plus tard — et le plus tard n'arrive jamais pour les
+         * pages qui ne sont que lues.
+         *
+         * @param source_start Debut exact de la zone a partager.
+         * @param target       Plage ou etablir la seconde zone.
+         *
+         * @note Seules les pages **presentes** au moment du partage sont mises en
+         *       commun. Une page encore paresseuse des deux cotes naitra
+         *       independamment dans chacune — ce qui est correct pour un support
+         *       anonyme, dont toute page neuve est nulle.
+         */
+        MemoryStatus ShareAsCopyOnWrite(VirtualAddress source_start, VirtualRange target) {
+            if (!m_ready) {
+                return lib::Err(MemoryError::InvalidState);
+            }
+
+            const LockGuard guard(m_lock);
+
+            auto found = m_areas.Find(source_start);
+            if (found.IsNone()) {
+                return lib::Err(MemoryError::NotMapped);
+            }
+
+            // Copie par valeur, et non reference : l'insertion qui suit decale
+            // les entrees de la table pour preserver leur ordre, et invaliderait
+            // toute reference prise avant elle.
+            const VirtualMemoryArea source = *found.Unwrap();
+            if (source.range.Start() != source_start) {
+                return lib::Err(MemoryError::InvalidRange);
+            }
+            if (!source.backing.OwnsFrames()) {
+                // Partager un framebuffer en Copy-on-Write n'a pas de sens : ses
+                // trames n'appartiennent a personne et ne se dupliquent pas.
+                return lib::Err(MemoryError::NotSupported);
+            }
+            if (target.PageCount() != source.range.PageCount()) {
+                return lib::Err(MemoryError::InvalidRange);
+            }
+
+            VirtualMemoryArea copy{};
+            copy.range      = target;
+            copy.attributes = source.attributes;
+            copy.backing    = MemoryBacking::CopyOnWrite();
+            copy.flags      = source.flags;
+            copy.label      = source.label;
+
+            const auto inserted = m_areas.Insert(copy);
+            if (inserted.IsError()) {
+                return inserted;
+            }
+
+            // Le support de la source devient lui aussi Copy-on-Write : sans
+            // cela, une ecriture de son cote modifierait des trames desormais
+            // partagees, et la copie verrait le changement.
+            //
+            // La zone est retrouvee plutot que reutilisee : l'insertion vient
+            // peut-etre de la deplacer dans la table.
+            auto again = m_areas.Find(source_start);
+            if (again.IsNone()) {
+                return lib::Err(MemoryError::NotMapped);
+            }
+            again.Unwrap()->backing = MemoryBacking::CopyOnWrite();
+
+            const std::uint64_t pages = source.range.PageCount();
+            for (std::uint64_t index = 0; index < pages; ++index) {
+                const VirtualAddress from = source.range.Start() + index * Page::SIZE;
+                const auto physical = Paging::Translate(m_root, from);
+                if (physical.IsNone()) {
+                    continue;   // page encore paresseuse : rien a partager
+                }
+
+                const PhysicalPage frame = PhysicalPage::Containing(physical.Unwrap());
+                const VirtualAddress to  = target.Start() + index * Page::SIZE;
+
+                const auto mapped = Paging::Map(m_root, to, frame.Address(), Page::SIZE,
+                                                copy.MappingAttributes(), *m_frames);
+                if (mapped.IsError()) {
+                    return mapped;
+                }
+
+                // Un detenteur de plus : la trame ne retournera a l'allocateur
+                // qu'avec le dernier des deux.
+                m_frames->Acquire(frame);
+            }
+
+            // Les deux cotes doivent perdre le droit d'ecrire, sans quoi l'un
+            // d'eux modifierait en silence ce que l'autre croit posseder seul.
+            const auto protect = Paging::Protect(m_root, source.range.Start(),
+                                                 source.range.Length(),
+                                                 source.MappingAttributes());
+            if (protect.IsError()) {
+                return protect;
+            }
+
+            Tlb::Shootdown(source.range);
+            Tlb::Shootdown(target);
+            return {};
+        }
+
+        /// Meme chose, en laissant l'espace choisir ou placer la copie.
+        MemoryResult<VirtualRange> ShareAsCopyOnWrite(VirtualAddress source_start) {
+            auto area = FindArea(source_start);
+            if (area.IsNone()) {
+                return lib::Err(MemoryError::NotMapped);
+            }
+
+            const std::uint64_t length = area.Unwrap()->range.Length();
+
+            lib::Option<VirtualRange> target;
+            {
+                const LockGuard guard(m_lock);
+                target = m_areas.FindFreeRange(m_window, length, Page::SIZE);
+            }
+            if (target.IsNone()) {
+                return lib::Err(MemoryError::NoSpace);
+            }
+
+            const auto status = ShareAsCopyOnWrite(source_start, target.Unwrap());
+            if (status.IsError()) {
+                return lib::Err(status.Error());
+            }
+            return lib::Ok(target.Unwrap());
+        }
+
+        // ====================================================================
+        // EVICTION
+        // ====================================================================
+
+        /**
+         * @brief Evince une page vers le peripherique d'echange.
+         *
+         * Le contenu part chez le backend, la traduction disparait, la trame
+         * retourne a l'allocateur. La zone, elle, reste declaree : la prochaine
+         * reference fautera, et le contenu reviendra.
+         *
+         * @returns NotSupported si l'espace n'a pas de peripherique d'echange —
+         *          ce qui est le cas par defaut, `NoSwap` etant le backend
+         *          retenu tant qu'AuraOS n'a ni pilote de bloc ni fichiers.
+         */
+        MemoryStatus Evict(VirtualAddress address) {
+            if (!m_ready) {
+                return lib::Err(MemoryError::InvalidState);
+            }
+
+            const LockGuard guard(m_lock);
+
+            auto found = m_areas.Find(address);
+            if (found.IsNone()) {
+                return lib::Err(MemoryError::NotMapped);
+            }
+
+            const VirtualMemoryArea& area = *found.Unwrap();
+            if (!area.backing.OwnsFrames()) {
+                // On ne peut pas evincer ce qu'on ne possede pas : les registres
+                // d'un peripherique ne se rangent nulle part.
+                return lib::Err(MemoryError::NotSupported);
+            }
+
+            const VirtualAddress page = address.AlignDown(Page::SIZE);
+            const auto physical = Paging::Translate(m_root, page);
+            if (physical.IsNone()) {
+                return lib::Err(MemoryError::NotMapped);
+            }
+
+            const std::size_t entry = FreeSwapEntry();
+            if (entry == NO_SWAP_ENTRY) {
+                return lib::Err(MemoryError::NoSpace);
+            }
+
+            const PhysicalPage frame = PhysicalPage::Containing(physical.Unwrap());
+
+            // Une trame partagee ne peut pas etre evincee sans le consentement
+            // des autres detenteurs, dont l'espace ne sait rien.
+            if (m_frames->Metadata().References(frame) != 1) {
+                return lib::Err(MemoryError::NotSupported);
+            }
+
+            const auto slot = m_swap.Store(DirectPointer<const void>(frame.Address()));
+            if (slot.IsError()) {
+                return lib::Err(slot.Error());
+            }
+
+            m_swapped[entry] = SwappedPage{page, slot.Value(), true};
+
+            (void)Paging::Unmap(m_root, page, Page::SIZE);
+            m_frames->ReleaseReference(frame);
+            Tlb::Shootdown(VirtualRange::FromLength(page, Page::SIZE));
+            return {};
+        }
+
+        /// Nombre de pages actuellement evincees.
+        [[nodiscard]] std::size_t SwappedCount() const {
+            std::size_t count = 0;
+            for (const SwappedPage& entry : m_swapped) {
+                count += entry.used ? 1 : 0;
+            }
+            return count;
+        }
+
+        /// Acces au peripherique d'echange, pour le configurer ou l'observer.
+        [[nodiscard]] Swap&       SwapDevice() { return m_swap; }
+        [[nodiscard]] const Swap& SwapDevice() const { return m_swap; }
+
+        // ====================================================================
+        // PROJECTION ANONYME
+        // ====================================================================
+
+        /**
+         * @brief Reserve une plage anonyme, sans consommer de memoire.
+         *
+         * C'est le `mmap` anonyme : la plage existe, aucune trame n'est prise, et
+         * chaque page naitra sous le gestionnaire de fautes. Reserver un
+         * gigaoctet ne coute donc que l'entree de zone qui le decrit.
+         *
+         * @param flags Ajouter VmaFlag::Populated pour peupler immediatement.
+         */
+        MemoryResult<VirtualRange> Mmap(std::uint64_t length, MemoryAttributes attributes,
+                                        VmaFlag flags = VmaFlag::None,
+                                        const char* label = "mmap") {
+            if (!m_ready) {
+                return lib::Err(MemoryError::InvalidState);
+            }
+
+            const std::uint64_t size = AlignUp(length, Page::SIZE);
+
+            lib::Option<VirtualRange> found;
+            {
+                const LockGuard guard(m_lock);
+                found = m_areas.FindFreeRange(m_window, size, Page::SIZE);
+            }
+            if (found.IsNone()) {
+                return lib::Err(MemoryError::NoSpace);
+            }
+
+            const VirtualRange range = found.Unwrap();
+            const auto status =
+                MapAt(range, attributes, MemoryBacking::Anonymous(), flags, label);
+            if (status.IsError()) {
+                return lib::Err(status.Error());
+            }
+            return lib::Ok(range);
+        }
+
+        /// Libere une plage etablie par Mmap. Synonyme d'Unmap, pour la symetrie.
+        MemoryStatus Munmap(VirtualAddress start) { return Unmap(start); }
 
         // ====================================================================
         // INTERROGATION
@@ -335,6 +667,175 @@ namespace kernel::memory {
         [[nodiscard]] VirtualRange SearchWindow() const { return m_window; }
 
     private:
+        static constexpr std::size_t NO_SWAP_ENTRY = ~std::size_t{0};
+
+        /// Fabrique la page manquante d'une zone, selon l'origine de son contenu.
+        MemoryStatus PopulatePage(const VirtualMemoryArea& area, VirtualAddress page) {
+            switch (area.backing.kind) {
+            case BackingKind::Physical: {
+                // Le support existe : il suffit de reposer la traduction perdue.
+                const std::uint64_t offset = (page - area.range.Start());
+                return Paging::Map(m_root, page, area.backing.physical + offset,
+                                   Page::SIZE, area.attributes, *m_frames);
+            }
+
+            case BackingKind::Anonymous:
+            case BackingKind::Shared:
+            case BackingKind::CopyOnWrite:
+                return AllocateAndMap(area, page);
+
+            case BackingKind::File:
+                return lib::Err(MemoryError::NotSupported);
+            }
+
+            return lib::Err(MemoryError::InvalidState);
+        }
+
+        /**
+         * @brief Alloue une trame neuve, la met a zero et la mappe.
+         *
+         * Les droits poses sont ceux de la zone, **sans restriction**, y compris
+         * pour une zone en Copy-on-Write : une trame qui vient d'etre allouee
+         * n'a qu'un detenteur, et rien ne justifierait de la proteger contre une
+         * duplication qui n'aurait personne a preserver.
+         */
+        MemoryStatus AllocateAndMap(const VirtualMemoryArea& area, VirtualAddress page) {
+            const auto frame = m_frames->AllocatePage();
+            if (frame.IsError()) {
+                return lib::Err(frame.Error());
+            }
+
+            memset(DirectPointer<void>(frame.Value().Address()), 0, Page::SIZE);
+
+            const auto status = Paging::Map(m_root, page, frame.Value().Address(),
+                                            Page::SIZE, area.attributes, *m_frames);
+            if (status.IsError()) {
+                m_frames->ReleaseReference(frame.Value());
+                return status;
+            }
+
+            Tlb::Shootdown(VirtualRange::FromLength(page, Page::SIZE));
+            return {};
+        }
+
+        /**
+         * @brief Resout une ecriture sur une page partagee en Copy-on-Write.
+         *
+         * Deux cas, et le compteur de references decide :
+         *
+         * - **Plusieurs detenteurs** : la page est dupliquee, et seul cet espace
+         *   voit la nouvelle. L'ancienne perd une reference.
+         * - **Un seul detenteur** : il n'y a plus personne a preserver. Copier
+         *   serait du gaspillage ; le droit d'ecrire est simplement rendu.
+         *
+         * Ce second cas n'est pas une optimisation de detail : sans lui, une page
+         * partagee puis abandonnee par tous sauf un serait recopiee a chaque
+         * ecriture, indefiniment.
+         */
+        MemoryStatus ResolveCopyOnWrite(const VirtualMemoryArea& area,
+                                        VirtualAddress page) {
+            const auto physical = Paging::Translate(m_root, page);
+            if (physical.IsNone()) {
+                return lib::Err(MemoryError::NotMapped);
+            }
+
+            const PhysicalPage shared = PhysicalPage::Containing(physical.Unwrap());
+
+            if (m_frames->Metadata().References(shared) == 1) {
+                const auto status =
+                    Paging::Protect(m_root, page, Page::SIZE, area.attributes);
+                if (status.IsError()) {
+                    return status;
+                }
+                Tlb::Shootdown(VirtualRange::FromLength(page, Page::SIZE));
+                return {};
+            }
+
+            const auto fresh = m_frames->AllocatePage();
+            if (fresh.IsError()) {
+                return lib::Err(fresh.Error());
+            }
+
+            // La copie passe par la projection directe et non par `page` : la
+            // traduction de celle-ci est sur le point d'etre remplacee.
+            memcpy(DirectPointer<void>(fresh.Value().Address()),
+                   DirectPointer<const void>(shared.Address()), Page::SIZE);
+
+            (void)Paging::Unmap(m_root, page, Page::SIZE);
+
+            const auto status = Paging::Map(m_root, page, fresh.Value().Address(),
+                                            Page::SIZE, area.attributes, *m_frames);
+            if (status.IsError()) {
+                m_frames->ReleaseReference(fresh.Value());
+                return status;
+            }
+
+            // Un detenteur de moins pour l'ancienne : si c'etait le dernier,
+            // elle retourne a l'allocateur d'elle-meme.
+            m_frames->ReleaseReference(shared);
+            Tlb::Shootdown(VirtualRange::FromLength(page, Page::SIZE));
+            return {};
+        }
+
+        // --- Suivi des pages evincees ---
+
+        [[nodiscard]] std::size_t FindSwapped(VirtualAddress page) const {
+            for (std::size_t index = 0; index < SwapCapacity; ++index) {
+                if (m_swapped[index].used && m_swapped[index].address == page) {
+                    return index;
+                }
+            }
+            return NO_SWAP_ENTRY;
+        }
+
+        [[nodiscard]] std::size_t FreeSwapEntry() const {
+            for (std::size_t index = 0; index < SwapCapacity; ++index) {
+                if (!m_swapped[index].used) {
+                    return index;
+                }
+            }
+            return NO_SWAP_ENTRY;
+        }
+
+        /// Fait revenir une page evincee et rend son jeton au backend.
+        MemoryStatus RestoreSwapped(const VirtualMemoryArea& area, VirtualAddress page,
+                                    std::size_t entry) {
+            const auto frame = m_frames->AllocatePage();
+            if (frame.IsError()) {
+                return lib::Err(frame.Error());
+            }
+
+            const auto loaded =
+                m_swap.Load(m_swapped[entry].slot, DirectPointer<void>(frame.Value().Address()));
+            if (loaded.IsError()) {
+                m_frames->ReleaseReference(frame.Value());
+                return loaded;
+            }
+
+            const auto status = Paging::Map(m_root, page, frame.Value().Address(),
+                                            Page::SIZE, area.attributes, *m_frames);
+            if (status.IsError()) {
+                m_frames->ReleaseReference(frame.Value());
+                return status;
+            }
+
+            m_swap.Discard(m_swapped[entry].slot);
+            m_swapped[entry] = SwappedPage{};
+
+            Tlb::Shootdown(VirtualRange::FromLength(page, Page::SIZE));
+            return {};
+        }
+
+        /// Abandonne les jetons des pages evincees d'une plage detruite.
+        void DiscardSwapped(VirtualRange range) {
+            for (SwappedPage& entry : m_swapped) {
+                if (entry.used && range.Contains(entry.address)) {
+                    m_swap.Discard(entry.slot);
+                    entry = SwappedPage{};
+                }
+            }
+        }
+
         /// Etablit les traductions d'une zone nouvellement declaree.
         MemoryStatus PopulateArea(const VirtualMemoryArea& area) {
             if (area.IsGuard()) {
@@ -351,12 +852,14 @@ namespace kernel::memory {
             case BackingKind::Anonymous:
             case BackingKind::Shared:
             case BackingKind::CopyOnWrite:
-                return PopulateAnonymous(area);
+                // Sans VmaFlag::Populated, la zone reste vide : ses pages
+                // naitront une a une sous le gestionnaire de fautes.
+                return area.IsEager() ? PopulateAnonymous(area) : MemoryStatus{};
 
             case BackingKind::File:
-                // Le contenu viendrait d'un systeme de fichiers, que le VMM n'a
-                // pas a connaitre : ce sera une affaire de MemoryBacking.
-                return lib::Err(MemoryError::InvalidState);
+                // Le contenu viendrait d'un systeme de fichiers, qui n'existe
+                // pas. L'abstraction est declaree, l'implementation refusee.
+                return lib::Err(MemoryError::NotSupported);
             }
 
             return lib::Err(MemoryError::InvalidState);
@@ -398,27 +901,40 @@ namespace kernel::memory {
             return {};
         }
 
-        /// Demappe une zone, en liberant ses trames si elle les possede.
+        /// Demappe une zone, en rendant ses trames si elle les possede.
         void ReleaseArea(const VirtualMemoryArea& area) {
+            // Les pages evincees de cette zone n'ont plus de raison d'occuper le
+            // peripherique d'echange : leurs jetons sont abandonnes ici, faute de
+            // quoi ils fuiraient a chaque destruction d'espace.
+            DiscardSwapped(area.range);
+
             if (area.IsGuard()) {
                 return;
             }
 
-            // Seule une zone anonyme possede ses trames. Liberer celles d'une
-            // zone a support physique rendrait au gestionnaire des adresses qui
-            // ne viennent pas de lui — un framebuffer, par exemple.
-            const bool owns = area.backing.kind == BackingKind::Anonymous;
-            UnmapPages(area.range.Start(), area.range.PageCount(), owns);
+            // Une zone a support physique ne possede pas ses trames : les rendre
+            // remettrait en circulation des adresses qui ne viennent pas du
+            // gestionnaire — un framebuffer, par exemple.
+            UnmapPages(area.range.Start(), area.range.PageCount(),
+                       area.backing.OwnsFrames());
         }
 
-        void UnmapPages(VirtualAddress start, std::uint64_t pages, bool free_frames) {
+        /**
+         * @brief Demappe des pages, et rend leurs trames si elles sont possedees.
+         *
+         * La restitution passe par le compteur de references et non par une
+         * liberation directe : une trame partagee entre deux zones ne doit
+         * retourner a l'allocateur qu'avec son dernier detenteur.
+         */
+        void UnmapPages(VirtualAddress start, std::uint64_t pages, bool release_frames) {
             for (std::uint64_t index = 0; index < pages; ++index) {
                 const VirtualAddress address = start + index * Page::SIZE;
 
-                if (free_frames) {
+                if (release_frames) {
                     const auto physical = Paging::Translate(m_root, address);
                     if (physical.IsSome()) {
-                        m_frames->FreePage(PhysicalPage::Containing(physical.Unwrap()));
+                        m_frames->ReleaseReference(
+                            PhysicalPage::Containing(physical.Unwrap()));
                     }
                 }
                 (void)Paging::Unmap(m_root, address, Page::SIZE);
@@ -429,9 +945,18 @@ namespace kernel::memory {
             }
         }
 
+        /// Une page declaree mais absente, dont le contenu est chez le backend.
+        struct SwappedPage {
+            VirtualAddress address{};
+            SwapSlot       slot{};
+            bool           used = false;
+        };
+
         PageTableRoot          m_root{};
         PhysicalMemoryManager* m_frames = nullptr;
         VmaTable               m_areas;
+        Swap                   m_swap;
+        SwappedPage            m_swapped[SwapCapacity]{};
         bool                   m_ready     = false;
         bool                   m_owns_root = false;
 

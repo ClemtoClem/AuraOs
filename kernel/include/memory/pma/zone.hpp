@@ -33,7 +33,9 @@
 #include "memory/core/range.hpp"
 #include "memory/pma/bootstrap.hpp"
 #include "memory/pma/buddy.hpp"
+#include "memory/pma/numa.hpp"
 #include "memory/pma/page_metadata.hpp"
+#include "memory/sync/atomic.hpp"
 
 namespace kernel::memory {
 
@@ -78,6 +80,16 @@ namespace kernel::memory {
     struct PhysicalAllocationConstraints {
         /// Zone souhaitee. Le repli vers les zones plus basses est automatique.
         PhysicalZone zone = PhysicalZone::Normal;
+
+        /**
+         * @brief Placement souhaite parmi les noeuds de proximite.
+         *
+         * La valeur par defaut — politique Default, noeud invalide — designe le
+         * noeud du coeur courant, puis les autres par distance croissante. C'est
+         * exactement le comportement d'avant l'existence du NUMA sur une machine
+         * a un seul noeud : aucun appel existant ne change de sens.
+         */
+        NumaConstraints numa{};
 
         /// Alignement exige, en octets. Doit etre une puissance de deux.
         std::uint64_t alignment = Page::SIZE;
@@ -165,6 +177,19 @@ namespace kernel::memory {
         [[nodiscard]] std::uint64_t FreePageCount(PhysicalZone zone) const;
         [[nodiscard]] std::uint64_t TotalPageCount(PhysicalZone zone) const;
 
+        // --- Etat par noeud ---
+        //
+        // Sans ces compteurs, rien ne distinguerait une politique de placement
+        // qui fonctionne d'une qui ne fait rien : les deux rendent des adresses
+        // valides, seulement pas au meme endroit.
+
+        [[nodiscard]] std::uint64_t FreePageCount(NodeId node) const;
+        [[nodiscard]] std::uint64_t TotalPageCount(NodeId node) const;
+
+        /// Allocations servies par le noeud demande, et par un autre.
+        [[nodiscard]] std::uint64_t LocalAllocations() const { return m_local.Load(); }
+        [[nodiscard]] std::uint64_t RemoteAllocations() const { return m_remote.Load(); }
+
         [[nodiscard]] bool IsReady() const { return m_ready; }
         [[nodiscard]] PageMetadataTable& Metadata() { return m_metadata; }
 
@@ -180,16 +205,48 @@ namespace kernel::memory {
         /// Verse une plage dans la ou les zones qui la recouvrent.
         MemoryStatus ReleaseToZones(PhysicalRange range);
 
-        [[nodiscard]] BuddyAllocator& AllocatorFor(PhysicalZone zone) {
-            return m_zones[static_cast<std::size_t>(zone)];
+        /// Verse le fragment d'un seul noeud dans ses zones.
+        MemoryStatus ReleaseToNode(PhysicalRange range, NodeId node);
+
+        /// Tente une allocation dans un noeud donne, avec repli entre zones.
+        MemoryResult<PhysicalPage> AllocateInNode(
+            NodeId node, Order order, const PhysicalAllocationConstraints& constraints);
+
+        /// Ordre d'essai des noeuds, selon la politique demandee.
+        std::size_t NodeOrder(const PhysicalAllocationConstraints& constraints,
+                              NodeId (&order)[MAX_NODES]);
+
+        [[nodiscard]] BuddyAllocator& AllocatorFor(NodeId node, PhysicalZone zone) {
+            return m_zones[node.Index()][static_cast<std::size_t>(zone)];
         }
 
-        [[nodiscard]] const BuddyAllocator& AllocatorFor(PhysicalZone zone) const {
-            return m_zones[static_cast<std::size_t>(zone)];
+        [[nodiscard]] const BuddyAllocator& AllocatorFor(NodeId node,
+                                                         PhysicalZone zone) const {
+            return m_zones[node.Index()][static_cast<std::size_t>(zone)];
+        }
+
+        /// Noeud d'une adresse, ramene au premier quand rien ne la couvre.
+        [[nodiscard]] static NodeId NodeOfAddress(PhysicalAddress address) {
+            const auto node = Numa().NodeOf(address);
+            return node.IsSome() ? node.Unwrap() : FIRST_NODE;
         }
 
         PageMetadataTable m_metadata;
-        BuddyAllocator    m_zones[ZONE_COUNT];
+
+        /// Un allocateur binaire par couple (noeud, zone). Sur une machine sans
+        /// NUMA, seule la premiere ligne est peuplee, et le cout est nul.
+        BuddyAllocator    m_zones[MAX_NODES][ZONE_COUNT];
+
+        /// Compteur tournant de la politique Interleave.
+        ///
+        /// Il est global, donc partage entre tous les coeurs. C'est acceptable
+        /// tant qu'un seul s'execute ; il devra devenir per-CPU avec le SMP,
+        /// faute de quoi chaque allocation deviendrait un point de contention.
+        Atomic<std::uint64_t> m_interleave{0};
+
+        Atomic<std::uint64_t> m_local{0};
+        Atomic<std::uint64_t> m_remote{0};
+
         bool              m_ready = false;
     };
 

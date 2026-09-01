@@ -48,11 +48,13 @@ namespace kernel::memory {
         Anonymous,
         /// Plage physique imposee : MMIO, framebuffer, tampon DMA.
         Physical,
-        /// Partagee entre plusieurs espaces d'adressage.
+        /// Trames partagees avec une autre zone, en lecture et en ecriture.
+        /// Une ecriture est vue par tous les partageants : c'est l'objet meme.
         Shared,
-        /// Partagee en lecture, dupliquee a la premiere ecriture (jalon 6).
+        /// Trames partagees en lecture seule, dupliquees a la premiere ecriture.
         CopyOnWrite,
-        /// Contenu d'un fichier (jalon 6).
+        /// Contenu d'un fichier. L'abstraction existe, le systeme de fichiers
+        /// n'existe pas : toute tentative rapporte NotSupported.
         File,
     };
 
@@ -69,6 +71,33 @@ namespace kernel::memory {
         [[nodiscard]] static MemoryBacking Fixed(PhysicalAddress address) {
             return MemoryBacking{BackingKind::Physical, address};
         }
+
+        /// Trames partagees : leur contenu initial vient de la zone d'origine.
+        [[nodiscard]] static MemoryBacking Shared() {
+            return MemoryBacking{BackingKind::Shared, PhysicalAddress{}};
+        }
+
+        [[nodiscard]] static MemoryBacking CopyOnWrite() {
+            return MemoryBacking{BackingKind::CopyOnWrite, PhysicalAddress{}};
+        }
+
+        [[nodiscard]] static MemoryBacking File() {
+            return MemoryBacking{BackingKind::File, PhysicalAddress{}};
+        }
+
+        /**
+         * @brief `true` si les trames de la zone lui appartiennent en propre.
+         *
+         * C'est la question qui decide du sort des trames au demappage, et la
+         * plus facile a se tromper. Une zone anonyme possede les siennes. Une
+         * zone partagee ou en Copy-on-Write ne les possede *qu'en partie* : le
+         * compteur de references tranche, trame par trame. Une zone a support
+         * physique n'en possede aucune.
+         */
+        [[nodiscard]] constexpr bool OwnsFrames() const {
+            return kind == BackingKind::Anonymous || kind == BackingKind::Shared ||
+                   kind == BackingKind::CopyOnWrite;
+        }
     };
 
     /// Proprietes d'une zone, au-dela de ses droits d'acces.
@@ -80,6 +109,11 @@ namespace kernel::memory {
         /// Sert a intercaler des pages de garde autour des piles.
         Guard = 1u << 1,
         /// Les pages sont mappees des la creation, et non a la premiere faute.
+        ///
+        /// Son absence signifie donc *allocation paresseuse* : la zone est
+        /// declaree, aucune trame n'est prise, et chaque page n'existe qu'a
+        /// partir du moment ou quelqu'un la touche. C'est ce qui permet de
+        /// reserver une plage de plusieurs gigaoctets sans consommer un octet.
         Populated = 1u << 2,
     };
 
@@ -112,6 +146,31 @@ namespace kernel::memory {
         }
 
         [[nodiscard]] bool IsGuard() const { return Has(flags, VmaFlag::Guard); }
+
+        /// `true` si la zone doit etre entierement mappee des sa creation.
+        [[nodiscard]] bool IsEager() const {
+            // Un support physique n'a rien a fabriquer : ses trames existent
+            // deja, et rien ne serait gagne a differer leur mappage.
+            return Has(flags, VmaFlag::Populated) ||
+                   backing.kind == BackingKind::Physical;
+        }
+
+        /**
+         * @brief Droits reellement poses dans les tables, qui ne sont pas
+         *        toujours ceux que la zone annonce.
+         *
+         * Une zone en Copy-on-Write est mappee **en lecture seule**, quels que
+         * soient ses droits logiques : c'est le refus d'ecriture qui declenche
+         * la duplication. Retirer ce droit des tables sans le retirer de la zone
+         * est precisement ce qui distingue les deux notions.
+         */
+        [[nodiscard]] MemoryAttributes MappingAttributes() const {
+            MemoryAttributes mapped = attributes;
+            if (backing.kind == BackingKind::CopyOnWrite) {
+                mapped.permissions = WithoutWrite(mapped.permissions);
+            }
+            return mapped;
+        }
     };
 
     /**
@@ -123,6 +182,11 @@ namespace kernel::memory {
      *
      * Garanties SMP : aucune. Le verrouillage appartient a l'espace
      * d'adressage, qui seul sait quelles operations doivent etre atomiques.
+     *
+     * @warning Insert et Remove **decalent les entrees** pour preserver l'ordre :
+     *          toute reference ou pointeur obtenu de Find ou de At est invalide
+     *          des la modification suivante. Retenir la zone par valeur, ou la
+     *          retrouver apres coup.
      */
     template <std::size_t Capacity>
     class StaticVmaTable {

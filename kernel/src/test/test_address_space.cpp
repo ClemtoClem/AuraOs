@@ -193,7 +193,7 @@ REGISTER_TEST(address_space, zone_anonyme, kernel::test::Phase::Vmm, 31) {
     const VirtualRange range = At(0, 4);
     KTEST_ASSERT_TRUE(space
                           .MapAt(range, Attributes::KernelData,
-                                 MemoryBacking::Anonymous(), VmaFlag::None, "test")
+                                 MemoryBacking::Anonymous(), VmaFlag::Populated, "test")
                           .IsOk());
     KTEST_EXPECT_EQ(space.AreaCount(), 1u);
 
@@ -326,7 +326,8 @@ REGISTER_TEST(address_space, protection, kernel::test::Phase::Vmm, 35) {
 
     const VirtualRange range = At(0, 2);
     KTEST_ASSERT_TRUE(
-        space.MapAt(range, Attributes::KernelData, MemoryBacking::Anonymous()).IsOk());
+        space.MapAt(range, Attributes::KernelData, MemoryBacking::Anonymous(),
+                    VmaFlag::Populated).IsOk());
 
     const auto avant_protection = space.Translate(range.Start());
     KTEST_ASSERT_TRUE(avant_protection.IsSome());
@@ -356,7 +357,8 @@ REGISTER_TEST(address_space, demappage, kernel::test::Phase::Vmm, 36) {
 
     const VirtualRange range = At(0, 4);
     KTEST_ASSERT_TRUE(
-        space.MapAt(range, Attributes::KernelData, MemoryBacking::Anonymous()).IsOk());
+        space.MapAt(range, Attributes::KernelData, MemoryBacking::Anonymous(),
+                    VmaFlag::Populated).IsOk());
     // Quatre trames pour les pages, plus les tables intermediaires — dont le
     // nombre depend du nombre de niveaux de l'architecture.
     KTEST_EXPECT_LE(frames.FreePageCount(), avant - 4);

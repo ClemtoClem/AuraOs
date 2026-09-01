@@ -37,22 +37,45 @@ PhysicalRange PhysicalMemoryManager::ZoneRange(PhysicalZone zone) {
     return PhysicalRange{};
 }
 
-MemoryStatus PhysicalMemoryManager::ReleaseToZones(PhysicalRange range) {
+MemoryStatus PhysicalMemoryManager::ReleaseToNode(PhysicalRange range, NodeId node) {
     // Une plage peut chevaucher plusieurs zones : on la decoupe sur leurs
     // frontieres plutot que de la refuser.
     for (std::size_t index = 0; index < ZONE_COUNT; ++index) {
-        const auto zone      = static_cast<PhysicalZone>(index);
-        const auto fragment  = range.Intersection(ZoneRange(zone));
+        const auto zone     = static_cast<PhysicalZone>(index);
+        const auto fragment = range.Intersection(ZoneRange(zone));
 
         if (fragment.IsEmpty()) {
             continue;
         }
 
-        const auto status = AllocatorFor(zone).Release(fragment);
+        const auto status = AllocatorFor(node, zone).Release(fragment);
         if (status.IsError()) {
             return status;
         }
     }
+    return {};
+}
+
+MemoryStatus PhysicalMemoryManager::ReleaseToZones(PhysicalRange range) {
+    // Le decoupage se fait d'abord par noeud, puis par zone. L'ordre importe :
+    // une plage a cheval sur deux noeuds versee en bloc rendrait fausses toutes
+    // les reponses ulterieures de NodeOf, sans le moindre symptome visible.
+    const NumaTopology& numa = Numa();
+
+    for (std::size_t index = 0; index < numa.RangeCount(); ++index) {
+        const auto& described = numa.RangeAt(index);
+        const auto  fragment  = range.Intersection(described.range);
+
+        if (fragment.IsEmpty()) {
+            continue;
+        }
+
+        const auto status = ReleaseToNode(fragment, described.node);
+        if (status.IsError()) {
+            return status;
+        }
+    }
+
     return {};
 }
 
@@ -64,6 +87,12 @@ MemoryStatus PhysicalMemoryManager::Initialise(const HAL::BootInfo& info,
     if (!bootstrap.IsActive()) {
         return lib::Err(MemoryError::InvalidState);
     }
+
+    // --- Topologie de proximite ---
+    // Elle vient en premier : le versement des plages dans les allocateurs a
+    // besoin de savoir a quel noeud chaque adresse appartient, et elle ne
+    // depend que de la carte memoire.
+    Numa().Initialise(info);
 
     // --- Table de metadonnees ---
     // Dimensionnee sur les seules regions utilisables. Voir la note de
@@ -79,10 +108,14 @@ MemoryStatus PhysicalMemoryManager::Initialise(const HAL::BootInfo& info,
         return metadata_status;
     }
 
-    for (std::size_t index = 0; index < ZONE_COUNT; ++index) {
-        const auto status = m_zones[index].Initialise(m_metadata);
-        if (status.IsError()) {
-            return status;
+    // Un allocateur binaire par couple (noeud, zone). Ceux des noeuds que la
+    // machine ne declare pas restent vides et ne coutent que leur en-tete.
+    for (std::size_t node = 0; node < MAX_NODES; ++node) {
+        for (std::size_t zone = 0; zone < ZONE_COUNT; ++zone) {
+            const auto status = m_zones[node][zone].Initialise(m_metadata);
+            if (status.IsError()) {
+                return status;
+            }
         }
     }
 
@@ -150,6 +183,81 @@ MemoryResult<PhysicalPage> PhysicalMemoryManager::AllocateOrder(
         return lib::Err(MemoryError::UnsupportedPageSize);
     }
 
+    // --- Noeuds ---
+    // La politique de placement fixe l'ordre d'essai. Elle ne change jamais le
+    // fait qu'une allocation puisse reussir ailleurs — sauf Bind, qui l'interdit
+    // explicitement, et c'est tout son objet.
+    NodeId candidates[MAX_NODES];
+    const std::size_t nodes = NodeOrder(constraints, candidates);
+
+    for (std::size_t rank = 0; rank < nodes; ++rank) {
+        const auto page = AllocateInNode(candidates[rank], effective, constraints);
+        if (page.IsOk()) {
+            // Le rang zero est le noeud vise : tout le reste est un eloignement,
+            // et c'est la seule mesure qui dise si la politique fonctionne.
+            if (rank == 0) {
+                m_local.FetchAdd(1, MemoryOrder::Relaxed);
+            } else {
+                m_remote.FetchAdd(1, MemoryOrder::Relaxed);
+            }
+            return page;
+        }
+
+        if (constraints.numa.policy == MemoryPolicy::Bind) {
+            // Se replier trahirait la contrainte : l'appelant a demande ce
+            // noeud precisement parce qu'aucun autre ne convient.
+            break;
+        }
+    }
+
+    return lib::Err(MemoryError::OutOfMemory);
+}
+
+std::size_t PhysicalMemoryManager::NodeOrder(
+    const PhysicalAllocationConstraints& constraints, NodeId (&order)[MAX_NODES]) {
+    const NumaTopology& numa = Numa();
+
+    switch (constraints.numa.policy) {
+    case MemoryPolicy::Bind:
+        if (constraints.numa.node.IsValid() &&
+            constraints.numa.node.Index() < numa.Count()) {
+            order[0] = constraints.numa.node;
+            return 1;
+        }
+        // Un noeud invalide en Bind n'a pas de repli raisonnable : le premier
+        // noeud est le seul choix qui ne soit pas arbitraire.
+        order[0] = FIRST_NODE;
+        return 1;
+
+    case MemoryPolicy::Preferred:
+        if (constraints.numa.node.IsValid() &&
+            constraints.numa.node.Index() < numa.Count()) {
+            return numa.FallbackOrder(constraints.numa.node, order);
+        }
+        return numa.FallbackOrder(FIRST_NODE, order);
+
+    case MemoryPolicy::Interleave: {
+        // Chaque allocation part d'un noeud different, puis se replie comme les
+        // autres : repartir la bande passante ne doit pas rendre l'echec plus
+        // probable.
+        const std::uint64_t turn = m_interleave.FetchAdd(1, MemoryOrder::Relaxed);
+        const auto start = static_cast<NodeId::ValueType>(turn % numa.Count());
+        return numa.FallbackOrder(NodeId{start}, order);
+    }
+
+    case MemoryPolicy::Default:
+        break;
+    }
+
+    // Par defaut, le noeud du coeur courant. Tant qu'un seul coeur s'execute,
+    // c'est toujours celui du coeur d'amorcage — le CpuId n'est pas consulte
+    // ici pour ne pas faire dependre le gestionnaire physique de la topologie
+    // des processeurs, dont il n'a pas besoin par ailleurs.
+    return numa.FallbackOrder(numa.NodeOfCpu(0), order);
+}
+
+MemoryResult<PhysicalPage> PhysicalMemoryManager::AllocateInNode(
+    NodeId node, Order order, const PhysicalAllocationConstraints& constraints) {
     // --- Borne d'adresse ---
     // Elle se traduit directement en choix de zone : demander de la memoire
     // sous 4 Gio revient a demander la zone DMA32. Verifier apres coup et
@@ -167,7 +275,7 @@ MemoryResult<PhysicalPage> PhysicalMemoryManager::AllocateOrder(
     for (int index = static_cast<int>(highest); index >= 0; --index) {
         const auto zone = static_cast<PhysicalZone>(index);
 
-        const auto page = AllocatorFor(zone).AllocateOrder(effective);
+        const auto page = AllocatorFor(node, zone).AllocateOrder(order);
         if (page.IsError()) {
             continue;
         }
@@ -175,9 +283,9 @@ MemoryResult<PhysicalPage> PhysicalMemoryManager::AllocateOrder(
         // La zone borne deja l'adresse haute a la granularite de la zone ; ce
         // controle rattrape le cas ou max_address tombe au milieu d'une zone.
         const PhysicalAddress last =
-            page.Value().Address() + (PagesInOrder(effective) << Page::SHIFT) - 1;
+            page.Value().Address() + (PagesInOrder(order) << Page::SHIFT) - 1;
         if (last > constraints.max_address) {
-            AllocatorFor(zone).FreeOrder(page.Value(), effective);
+            AllocatorFor(node, zone).FreeOrder(page.Value(), order);
             continue;
         }
 
@@ -212,7 +320,8 @@ void PhysicalMemoryManager::FreeOrder(PhysicalPage page, Order order) {
     KERNEL_REQUIRE(actual >= order,
                    "PhysicalMemoryManager : liberation d'un bloc plus grand qu'alloue");
 
-    AllocatorFor(ZoneOf(page.Address())).FreeOrder(page, actual);
+    AllocatorFor(NodeOfAddress(page.Address()), ZoneOf(page.Address()))
+        .FreeOrder(page, actual);
 }
 
 void PhysicalMemoryManager::FreePage(PhysicalPage page) {
@@ -233,25 +342,61 @@ void PhysicalMemoryManager::ReleaseReference(PhysicalPage page) {
 }
 
 std::uint64_t PhysicalMemoryManager::FreePageCount(PhysicalZone zone) const {
-    return AllocatorFor(zone).FreePageCount();
+    std::uint64_t total = 0;
+    for (std::size_t node = 0; node < MAX_NODES; ++node) {
+        total += m_zones[node][static_cast<std::size_t>(zone)].FreePageCount();
+    }
+    return total;
 }
 
 std::uint64_t PhysicalMemoryManager::TotalPageCount(PhysicalZone zone) const {
-    return AllocatorFor(zone).TotalPageCount();
+    std::uint64_t total = 0;
+    for (std::size_t node = 0; node < MAX_NODES; ++node) {
+        total += m_zones[node][static_cast<std::size_t>(zone)].TotalPageCount();
+    }
+    return total;
+}
+
+std::uint64_t PhysicalMemoryManager::FreePageCount(NodeId node) const {
+    if (!node.IsValid() || node.Index() >= MAX_NODES) {
+        return 0;
+    }
+
+    std::uint64_t total = 0;
+    for (std::size_t zone = 0; zone < ZONE_COUNT; ++zone) {
+        total += m_zones[node.Index()][zone].FreePageCount();
+    }
+    return total;
+}
+
+std::uint64_t PhysicalMemoryManager::TotalPageCount(NodeId node) const {
+    if (!node.IsValid() || node.Index() >= MAX_NODES) {
+        return 0;
+    }
+
+    std::uint64_t total = 0;
+    for (std::size_t zone = 0; zone < ZONE_COUNT; ++zone) {
+        total += m_zones[node.Index()][zone].TotalPageCount();
+    }
+    return total;
 }
 
 std::uint64_t PhysicalMemoryManager::FreePageCount() const {
     std::uint64_t total = 0;
-    for (const auto& zone : m_zones) {
-        total += zone.FreePageCount();
+    for (const auto& node : m_zones) {
+        for (const auto& zone : node) {
+            total += zone.FreePageCount();
+        }
     }
     return total;
 }
 
 std::uint64_t PhysicalMemoryManager::TotalPageCount() const {
     std::uint64_t total = 0;
-    for (const auto& zone : m_zones) {
-        total += zone.TotalPageCount();
+    for (const auto& node : m_zones) {
+        for (const auto& zone : node) {
+            total += zone.TotalPageCount();
+        }
     }
     return total;
 }

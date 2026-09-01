@@ -63,6 +63,22 @@ namespace kernel::memory {
                permissions == MemoryPermissions::ReadWriteExecute;
     }
 
+    /**
+     * @brief Les memes droits, l'ecriture en moins.
+     *
+     * Employe par le Copy-on-Write : la zone conserve ses droits logiques, mais
+     * ses pages sont mappees sans ecriture pour que la premiere tentative
+     * faute. L'execution, elle, est preservee — une zone de code partagee doit
+     * rester executable.
+     */
+    [[nodiscard]] constexpr MemoryPermissions WithoutWrite(MemoryPermissions permissions) {
+        switch (permissions) {
+        case MemoryPermissions::ReadWrite:        return MemoryPermissions::Read;
+        case MemoryPermissions::ReadWriteExecute: return MemoryPermissions::ReadExecute;
+        default:                                  return permissions;
+        }
+    }
+
     [[nodiscard]] constexpr bool IsExecutable(MemoryPermissions permissions) {
         return permissions == MemoryPermissions::ReadExecute ||
                permissions == MemoryPermissions::ReadWriteExecute;

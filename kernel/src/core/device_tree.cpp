@@ -93,6 +93,82 @@ void FlushCpu(CpuCollector& collector, CpuSink sink) {
     collector.disabled = false;
 }
 
+void FlushNuma(NumaCollector& collector, MemoryNodeSink memory, CpuNodeSink cpu) {
+    if (collector.has_node) {
+        if (collector.is_memory && collector.has_reg && memory != nullptr) {
+            memory(collector.base, collector.length, collector.numa_node);
+        } else if (collector.is_cpu && collector.has_id && cpu != nullptr) {
+            cpu(collector.hardware_id, collector.numa_node);
+        }
+    }
+
+    collector = NumaCollector{};
+}
+
+void CollectNuma(const Node& node, const Property& property, NumaCollector& collector,
+                 MemoryNodeSink memory, CpuNodeSink cpu, DistanceSink distance) {
+    // La matrice des distances vit dans son propre noeud, sans rapport avec les
+    // deux autres cas : elle est traitee a part.
+    if (NodeNameMatches(node.name, "distance-map") &&
+        PropertyNameIs(property, "distance-matrix") && distance != nullptr) {
+        // Des triplets (source, destination, distance), chacun sur un mot.
+        constexpr std::uint32_t TRIPLET = 12;
+        for (std::uint32_t offset = 0; offset + TRIPLET <= property.length;
+             offset += TRIPLET) {
+            distance(ReadBe32(property.value + offset),
+                     ReadBe32(property.value + offset + 4),
+                     ReadBe32(property.value + offset + 8));
+        }
+        return;
+    }
+
+    const bool is_memory = node.depth == CHILD_DEPTH &&
+                           NodeNameMatches(node.name, "memory");
+    const bool is_cpu    = node.depth == GRANDCHILD_DEPTH &&
+                           NodeNameMatches(node.name, "cpu") &&
+                           NodeNameMatches(node.parent, "cpus");
+
+    if (!is_memory && !is_cpu) {
+        if (collector.node != nullptr) {
+            FlushNuma(collector, memory, cpu);
+        }
+        return;
+    }
+
+    if (collector.node != node.name) {
+        FlushNuma(collector, memory, cpu);
+        collector.node      = node.name;
+        collector.is_memory = is_memory;
+        collector.is_cpu    = is_cpu;
+    }
+
+    if (PropertyNameIs(property, "numa-node-id") && property.length >= 4) {
+        collector.numa_node = ReadBe32(property.value);
+        collector.has_node  = true;
+        return;
+    }
+
+    if (!PropertyNameIs(property, "reg") || property.length < 4) {
+        return;
+    }
+
+    if (is_cpu) {
+        collector.hardware_id = ReadCells(property.value, node.address_cells);
+        collector.has_id      = true;
+        return;
+    }
+
+    // Une plage memoire peut en declarer plusieurs ; seule la premiere est
+    // retenue, les autres appartenant de toute facon au meme noeud.
+    const std::uint32_t pair_size = (node.address_cells + node.size_cells) * 4;
+    if (pair_size != 0 && property.length >= pair_size) {
+        collector.base = ReadCells(property.value, node.address_cells);
+        collector.length =
+            ReadCells(property.value + node.address_cells * 4, node.size_cells);
+        collector.has_reg = true;
+    }
+}
+
 void CollectCpu(const Node& node, const Property& property, CpuCollector& collector,
                 CpuSink sink) {
     // Un noeud `cpu@N` n'est un processeur que sous `/cpus` : le meme nom

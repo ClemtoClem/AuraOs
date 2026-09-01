@@ -184,6 +184,24 @@ QEMU := $(ARCH_QEMU)
 CPUS ?= 4
 QEMU_SMP := -smp $(CPUS)
 
+, := ,
+# Nombre de noeuds NUMA emules. Un seul par defaut, ce qui est le cas de la
+# quasi-totalite des machines reelles ; `make NODES=2` decoupe la RAM et les
+# coeurs en deux domaines de proximite, seule facon d'exercer le jalon 2 bis.
+NODES ?= 1
+# Doit correspondre au `-m` des arch.mk : QEMU exige que la somme des banques
+# declarees egale la memoire totale.
+NODE_TOTAL_MIB ?= 128
+
+ifneq ($(NODES),1)
+NODE_IDS  := $(shell seq 0 $$(( $(NODES) - 1 )))
+NODE_MIB  := $(shell expr $(NODE_TOTAL_MIB) / $(NODES))
+QEMU_NUMA := $(foreach n,$(NODE_IDS),-object memory-backend-ram$(,)id=numa$(n)$(,)size=$(NODE_MIB)M) \
+             $(foreach n,$(NODE_IDS),-numa node$(,)nodeid=$(n)$(,)memdev=numa$(n))
+else
+QEMU_NUMA :=
+endif
+
 # QEMU_OPTS reste surchargeable en ligne de commande pour une session ponctuelle.
 QEMU_OPTS ?= $(ARCH_QEMU_MACHINE) $(ARCH_QEMU_DISPLAY) $(ARCH_QEMU_I2C)
 
@@ -209,6 +227,7 @@ FAILURE_MARK  := FAILED
 # En exiger exactement $(CPUS) ferme la boucle ouverte par -smp : une detection
 # muette, ou un coeur perdu en route, ne passe plus pour un succes.
 SMP_MARKER    := \[SMP\] processeurs detectes : $(CPUS) (
+NUMA_MARKER   := \[NUMA\] noeuds detectes : $(NODES) (
 TEST_TIMEOUT  ?= $(or $(ARCH_TEST_TIMEOUT),20)
 TEST_LOG       = $(LOGDIR)/$(ARCH)-serial.log
 
@@ -319,7 +338,7 @@ $(ISO): $(KERNEL_BIN) $(GRUBCFG)
 run: $(BOOT_ARTIFACT)
 	@echo "== Demarrage de $(ARCH) sous $(QEMU) =="
 	env -u GTK_PATH -u GTK_IM_MODULE_FILE \
-	    $(QEMU) $(QEMU_BOOT) $(QEMU_SMP) $(QEMU_CPU_OPTS) $(QEMU_OPTS)
+	    $(QEMU) $(QEMU_BOOT) $(QEMU_SMP) $(QEMU_NUMA) $(QEMU_CPU_OPTS) $(QEMU_OPTS)
 
 # Raccourcis : make run-aarch64, make run-riscv64, ...
 $(addprefix run-,$(ARCHS)):
@@ -331,8 +350,9 @@ $(addprefix run-,$(ARCHS)):
 test: $(BOOT_ARTIFACT)
 	@mkdir -p $(LOGDIR)
 	@rm -f $(TEST_LOG)
-	@printf '[TEST]   %-8s %s coeur(s), %ss max... ' '$(ARCH)' '$(CPUS)' '$(TEST_TIMEOUT)'
+	@printf '[TEST]   %-8s %s coeur(s), %s noeud(s), %ss max... ' '$(ARCH)' '$(CPUS)' '$(NODES)' '$(TEST_TIMEOUT)'
 	@timeout $(TEST_TIMEOUT) $(QEMU) $(QEMU_BOOT) $(ARCH_QEMU_MACHINE) $(QEMU_SMP) \
+	    $(QEMU_NUMA) \
 	    $(ARCH_QEMU_TEST) -display none -serial file:$(TEST_LOG) \
 	    >/dev/null 2>&1 || true
 	@if ! grep -aq '$(TEST_MARKER)' $(TEST_LOG) 2>/dev/null; then \
@@ -350,6 +370,11 @@ test: $(BOOT_ARTIFACT)
 	    echo "ECHEC"; \
 	    echo "  Le noyau n'a pas reconnu les $(CPUS) processeurs emules :"; \
 	    sed -e 's/\x1b\[[0-9;]*m//g' $(TEST_LOG) | grep -a '\[SMP\]' | sed 's/^/  | /'; \
+	    exit 1; \
+	 elif ! grep -aq '$(NUMA_MARKER)' $(TEST_LOG) 2>/dev/null; then \
+	    echo "ECHEC"; \
+	    echo "  Le noyau n'a pas reconnu les $(NODES) noeuds NUMA emules :"; \
+	    sed -e 's/\x1b\[[0-9;]*m//g' $(TEST_LOG) | grep -a '\[NUMA\]' | sed 's/^/  | /'; \
 	    exit 1; \
 	 else \
 	    echo "OK"; \
@@ -403,6 +428,7 @@ help:
 	@echo "  make kernel          Edition de liens partielle du noyau seul"
 	@echo "  make TESTS=0         Construit sans les tests noyau embarques"
 	@echo "  make CPUS=<n>        Nombre de coeurs emules (defaut $(CPUS))"
+	@echo "  make NODES=<n>       Nombre de noeuds NUMA emules (defaut $(NODES))"
 	@echo ""
 	@echo "Execution :"
 	@echo "  make run ARCH=<arch> Demarre QEMU sur l'image choisie"

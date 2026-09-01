@@ -120,4 +120,50 @@ namespace kernel::DeviceTree {
      */
     void FlushCpu(CpuCollector& collector, CpuSink sink);
 
+    // ------------------------------------------------------------------------
+    // Topologie de proximite (NUMA)
+    // ------------------------------------------------------------------------
+
+    /**
+     * @brief Etat de la collecte des affinites de proximite.
+     *
+     * Meme principe que CpuCollector, pour la meme raison : `reg` et
+     * `numa-node-id` sont deux proprietes du meme noeud, visitees separement et
+     * dans un ordre que rien ne garantit.
+     */
+    struct NumaCollector {
+        const char*   node        = nullptr;
+        bool          is_memory   = false;
+        bool          is_cpu      = false;
+
+        std::uint64_t base        = 0;
+        std::uint64_t length      = 0;
+        bool          has_reg     = false;
+
+        std::uint64_t hardware_id = 0;
+        bool          has_id      = false;
+
+        std::uint32_t numa_node   = 0;
+        bool          has_node    = false;
+    };
+
+    /// Recepteurs des trois formes d'information que porte la topologie.
+    using MemoryNodeSink = void (*)(std::uint64_t base, std::uint64_t length,
+                                    std::uint32_t node);
+    using CpuNodeSink    = void (*)(std::uint64_t hardware_id, std::uint32_t node);
+    using DistanceSink   = void (*)(std::uint32_t from, std::uint32_t to,
+                                    std::uint32_t distance);
+
+    /**
+     * @brief Visiteur partiel : reconnait les affinites de proximite.
+     *
+     * Il traite les `numa-node-id` des noeuds `/memory@...` et `/cpus/cpu@...`,
+     * ainsi que la `distance-matrix` d'un noeud `/distance-map`.
+     */
+    void CollectNuma(const Node& node, const Property& property, NumaCollector& collector,
+                     MemoryNodeSink memory, CpuNodeSink cpu, DistanceSink distance);
+
+    /// Publier la derniere affinite accumulee. A appeler apres Parse.
+    void FlushNuma(NumaCollector& collector, MemoryNodeSink memory, CpuNodeSink cpu);
+
 } /* namespace kernel::DeviceTree */

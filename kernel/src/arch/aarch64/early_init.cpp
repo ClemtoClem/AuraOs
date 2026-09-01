@@ -18,6 +18,46 @@ namespace {
         detail::AddProcessor(hardware_id, usable);
     }
 
+    /// Recepteurs de la topologie de proximite, lue par une seconde passe.
+    void AddMemoryNode(std::uint64_t base, std::uint64_t length, std::uint32_t node) {
+        detail::AddMemoryAffinity(base, length, node, true);
+    }
+
+    void AddCpuNode(std::uint64_t hardware_id, std::uint32_t node) {
+        detail::SetProcessorNode(hardware_id, node);
+    }
+
+    /// La matrice arrive cellule par cellule : elle est accumulee ici.
+    std::uint8_t g_distances[HAL::MAX_NUMA_NODES][HAL::MAX_NUMA_NODES];
+    std::size_t  g_distance_nodes = 0;
+
+    void AddDistance(std::uint32_t from, std::uint32_t to, std::uint32_t distance) {
+        if (from >= HAL::MAX_NUMA_NODES || to >= HAL::MAX_NUMA_NODES) {
+            return;
+        }
+        g_distances[from][to] = static_cast<std::uint8_t>(
+            distance > 0xFF ? 0xFF : distance);
+
+        const std::size_t seen = (from > to ? from : to) + 1;
+        if (seen > g_distance_nodes) {
+            g_distance_nodes = seen;
+        }
+    }
+
+    /**
+     * @brief Seconde passe sur l'arbre, dediee a la topologie de proximite.
+     *
+     * Elle est separee de la premiere pour une raison de fond : rattacher un
+     * processeur a un noeud suppose que ce processeur soit deja declare, et rien
+     * ne garantit l'ordre des noeuds dans le blob. Deux passes coutent un
+     * parcours de plus a l'amorcage, et evitent d'avoir a memoriser l'arbre.
+     */
+    void CollectNumaTopology(const Node& node, const Property& property, void* user) {
+        auto& collector = *static_cast<kernel::DeviceTree::NumaCollector*>(user);
+        kernel::DeviceTree::CollectNuma(node, property, collector, &AddMemoryNode,
+                                        &AddCpuNode, &AddDistance);
+    }
+
     /**
      * @brief Extrait de l'arbre les informations dont BootInfo a besoin : la
      *        carte memoire, la liste des processeurs et la ligne de commande.
@@ -100,6 +140,19 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     }
 
     detail::MutableBootInfo().boot_protocol_valid = true;
+
+    // --- Seconde passe : topologie de proximite ---
+    // Elle ne peut avoir lieu qu'une fois les processeurs declares.
+    {
+        kernel::DeviceTree::NumaCollector numa;
+        kernel::DeviceTree::Parse(static_cast<std::uintptr_t>(arg1), CollectNumaTopology,
+                                  &numa);
+        kernel::DeviceTree::FlushNuma(numa, &AddMemoryNode, &AddCpuNode);
+
+        if (g_distance_nodes != 0) {
+            detail::SetNumaDistances(&g_distances[0][0], g_distance_nodes);
+        }
+    }
 
     // L'image du noyau est marquee pour que le futur gestionnaire de memoire
     // physique ne la distribue jamais.

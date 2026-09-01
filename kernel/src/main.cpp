@@ -17,6 +17,7 @@
 #include "kernel/console.hpp"
 #include "kernel/panic.hpp"
 #include "memory/pma/bootstrap.hpp"
+#include "memory/pma/numa.hpp"
 #include "memory/pma/zone.hpp"
 #include "memory/dma/dma_allocator.hpp"
 #include "memory/heap/kernel_heap.hpp"
@@ -114,6 +115,47 @@ namespace {
         kernel::Console::PrintLine("");
     }
 
+    void PrintNuma() {
+        const auto& numa = kernel::memory::Numa();
+
+        // Marqueur destine a l'outillage autant qu'au lecteur, sur le modele de
+        // celui du SMP : `make test` verifie que le nombre annonce ici
+        // correspond au nombre de noeuds demandes a QEMU.
+        kernel::Console::Printf("[NUMA] noeuds detectes : %lu (%lu plage(s))\n",
+                                static_cast<unsigned long>(numa.Count()),
+                                static_cast<unsigned long>(numa.RangeCount()));
+
+        if (!numa.IsDistributed()) {
+            // Un seul noeud : la machine n'est pas NUMA, et le detailler
+            // n'apprendrait rien.
+            kernel::Console::PrintLine("");
+            return;
+        }
+
+        const auto& physical = kernel::memory::PhysicalMemory();
+        for (std::size_t index = 0; index < numa.Count(); ++index) {
+            const kernel::memory::NodeId node{
+                static_cast<kernel::memory::NodeId::ValueType>(index)};
+
+            kernel::Console::Printf("       noeud %lu (firmware %lu)  %4lu Mio libres",
+                                    static_cast<unsigned long>(index),
+                                    static_cast<unsigned long>(numa.FirmwareId(node)),
+                                    static_cast<unsigned long>(
+                                        physical.FreePageCount(node) * 4096 / (1024 * 1024)));
+
+            kernel::Console::Print("  distances :");
+            for (std::size_t other = 0; other < numa.Count(); ++other) {
+                kernel::Console::Printf(
+                    " %lu",
+                    static_cast<unsigned long>(numa.Distance(
+                        node, kernel::memory::NodeId{
+                                  static_cast<kernel::memory::NodeId::ValueType>(other)})));
+            }
+            kernel::Console::PrintLine("");
+        }
+        kernel::Console::PrintLine("");
+    }
+
     /// Callback de tick : sert pour l'instant de preuve de vie du timer.
     void OnTimerTick(std::uint64_t ticks) {
         constexpr std::uint64_t TICKS_PER_SECOND = TIMER_FREQUENCY_HZ;
@@ -198,6 +240,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     if (!physical_ok) {
         kernel::Panic("Le gestionnaire de memoire physique n'a pas pu demarrer.");
     }
+    PrintNuma();
     kernel::test::Runner::RunPhase(kernel::test::Phase::Pma);
 
     // --- 4. Pagination ---
@@ -246,7 +289,13 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::test::Runner::RunPhase(kernel::test::Phase::Sync);
     kernel::test::Runner::RunPhase(kernel::test::Phase::Vmm);
 
-    // --- 6 ter. Tests multi-coeurs ---
+    // --- 6 ter. Tests de memoire virtuelle avancee ---
+    // Allocation paresseuse, Copy-on-Write et eviction : ils exigent que le
+    // gestionnaire de fautes soit installe et les interruptions actives, l'un
+    // des tests laissant le materiel fauter pour de bon.
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Late);
+
+    // --- 6 quater. Tests multi-coeurs ---
     // La phase descendra a mesure que le SMP s'etoffe : elle devra suivre le
     // demarrage des coeurs secondaires, qui n'existe pas encore.
     kernel::test::Runner::RunPhase(kernel::test::Phase::Smp);
