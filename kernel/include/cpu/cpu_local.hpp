@@ -30,14 +30,15 @@
 #include <cstdint>
 
 #include "cpu/cpu_id.hpp"
+#include "lib/contract.hpp"
 #include "memory/core/address.hpp"
 #include "memory/sync/atomic.hpp"
 
 namespace kernel {
 
-    /// Types encore a venir : le champ existe, sa cible viendra avec eux.
-    class Thread;
-    class Scheduler;
+    namespace sched {
+        class Thread;
+    }
 
     /**
      * @brief Avancement d'un cœur dans la sequence de demarrage.
@@ -104,15 +105,46 @@ namespace kernel {
         }
         void SetKernelStackTop(memory::VirtualAddress top) { m_kernel_stack_top = top; }
 
-        // --- Ordonnancement : les cibles arrivent avec le jalon 5 bis ---
+        // --- Ordonnancement ---
+        //
+        // L'ordonnanceur lui-même ne figure pas ici : il vit dans un
+        // `PerCpu<Scheduler>`, indexé par le même identifiant logique. Un
+        // pointeur de plus n'apporterait qu'une occasion de désaccord entre deux
+        // façons d'atteindre le même objet.
 
-        [[nodiscard]] Thread*    CurrentThread() const { return m_current_thread; }
-        [[nodiscard]] Thread*    IdleThread() const { return m_idle_thread; }
-        [[nodiscard]] Scheduler* LocalScheduler() const { return m_scheduler; }
+        [[nodiscard]] sched::Thread* CurrentThread() const { return m_current_thread; }
+        [[nodiscard]] sched::Thread* IdleThread() const { return m_idle_thread; }
 
-        void SetCurrentThread(Thread* thread) { m_current_thread = thread; }
-        void SetIdleThread(Thread* thread) { m_idle_thread = thread; }
-        void SetLocalScheduler(Scheduler* scheduler) { m_scheduler = scheduler; }
+        void SetCurrentThread(sched::Thread* thread) { m_current_thread = thread; }
+        void SetIdleThread(sched::Thread* thread) { m_idle_thread = thread; }
+
+        // --- Préemption ---
+        //
+        // Un compteur, et non un booléen : les sections critiques s'imbriquent,
+        // et un booléen rendrait la main dès la première sortie alors qu'une
+        // section englobante l'interdit encore.
+
+        /// Interdit la préemption sur ce cœur. Réentrant.
+        void DisablePreemption() { ++m_preempt_depth; }
+
+        /// Autorise à nouveau la préemption. @returns `true` si elle redevient permise.
+        bool EnablePreemption() {
+            KERNEL_REQUIRE(m_preempt_depth != 0,
+                           "CpuLocal : sortie d'une section critique jamais entrée");
+            return --m_preempt_depth == 0;
+        }
+
+        [[nodiscard]] bool          IsPreemptible() const { return m_preempt_depth == 0; }
+        [[nodiscard]] std::uint32_t PreemptionDepth() const { return m_preempt_depth; }
+
+        /// Profondeur d'imbrication des interruptions en cours de traitement.
+        [[nodiscard]] std::uint32_t InterruptDepth() const { return m_interrupt_depth; }
+        void EnterInterrupt() { ++m_interrupt_depth; }
+        void LeaveInterrupt() {
+            KERNEL_REQUIRE(m_interrupt_depth != 0,
+                           "CpuLocal : sortie d'une interruption jamais entrée");
+            --m_interrupt_depth;
+        }
 
         // --- Statistiques, tenues par le cœur pour lui-meme ---
 
@@ -139,9 +171,11 @@ namespace kernel {
 
         memory::VirtualAddress m_kernel_stack_top{};
 
-        Thread*    m_current_thread = nullptr;
-        Thread*    m_idle_thread    = nullptr;
-        Scheduler* m_scheduler      = nullptr;
+        sched::Thread* m_current_thread = nullptr;
+        sched::Thread* m_idle_thread    = nullptr;
+
+        std::uint32_t  m_preempt_depth   = 0;
+        std::uint32_t  m_interrupt_depth = 0;
 
         CpuStatistics m_statistics{};
     };

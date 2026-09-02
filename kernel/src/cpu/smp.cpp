@@ -12,6 +12,7 @@
 #include "memory/sync/atomic.hpp"
 #include "memory/vmm/kernel_space.hpp"
 #include "memory/vmm/page_table.hpp"
+#include "sched/runtime.hpp"
 
 namespace kernel {
 
@@ -102,23 +103,35 @@ extern "C" [[noreturn]] void SecondaryEntry(std::uint64_t hardware_id) {
     // vain jusqu'a expiration du delai.
     (void)InitialiseIpi();
 
+    // Les interruptions sont ouvertes ici, une fois les vecteurs et le contrôleur
+    // local en place. Sans elles, le cœur serait **sourd** : il ne répondrait à
+    // aucun IPI, et le premier cœur qui l'attendrait tournerait jusqu'à
+    // expiration du délai — à chaque invalidation de TLB, c'est-à-dire tout le
+    // temps.
+    HAL::CPU::EnableInterrupts();
+
+    (void)hardware_id;
+
+    // L'ordonnanceur de ce cœur, et son fil de repos. Sans eux, le cœur serait
+    // en ligne mais incapable de recevoir un fil.
+    (void)sched::InitialiseLocalScheduler(memory::PhysicalMemory());
+
+    // --- Et seulement maintenant : « en ligne » ---
+    //
+    // Le cœur ne se déclare prêt qu'une fois **entièrement** initialisé, pile de
+    // repos comprise. Le faire plus tôt rendait la main au cœur d'amorçage alors
+    // que celui-ci allait encore prendre des trames pour son propre compte : un
+    // test de mémoire, un instant plus tard, trouvait douze pages manquantes et
+    // les attribuait à une fuite qui n'existait pas.
     if (self != nullptr) {
         self->SetStatus(CpuStatus::Online);
     }
     g_online.FetchAdd(1, memory::MemoryOrder::Release);
 
-    // Les interruptions ne sont ouvertes qu'ici, une fois tout en place. Sans
-    // cela, le coeur serait en ligne mais **sourd** : il ne repondrait a aucun
-    // IPI, et le premier coeur qui l'attendrait tournerait jusqu'a expiration
-    // du delai — a chaque invalidation de TLB, c'est-a-dire tout le temps.
-    HAL::CPU::EnableInterrupts();
-
-    (void)hardware_id;
-
-    // Tant qu'il n'y a pas d'ordonnanceur, un cœur en ligne n'a rien à faire
-    // de lui-meme. Il execute le travail qu'on lui confie, puis attend sans
-    // consommer — c'est exactement ce que fera le fil de repos.
-    SecondaryLoop();
+    // Le cœur entre dans son fil de repos, sur la pile de démarrage qui lui tient
+    // lieu de contexte initial. À partir d'ici, c'est un cœur d'ordonnancement
+    // comme un autre : on peut lui confier un fil.
+    sched::EnterIdle();
 }
 
 namespace {
@@ -130,33 +143,46 @@ namespace {
 
 } /* namespace */
 
+namespace {
+
+    /// Génération de travail déjà traitée, par cœur.
+    memory::Atomic<std::uint64_t> g_seen_work[MAX_CPUS];
+
+} /* namespace */
+
+bool ServiceSecondaryWork() {
+    const std::size_t index = Topology().Current().Id().Index();
+    if (index >= MAX_CPUS) {
+        return false;
+    }
+
+    const std::uint64_t current = g_generation.Load(memory::MemoryOrder::Acquire);
+    if (g_seen_work[index].Load(memory::MemoryOrder::Relaxed) == current) {
+        return false;
+    }
+
+    g_seen_work[index].Store(current, memory::MemoryOrder::Relaxed);
+
+    const SecondaryWork work = g_work.Load(memory::MemoryOrder::Acquire);
+    if (work != nullptr) {
+        work();
+    }
+
+    // Signale l'achèvement *après* le travail : l'ordre Release garantit que le
+    // cœur d'amorçage verra tout ce que celui-ci a écrit.
+    g_completed.FetchAdd(1, memory::MemoryOrder::Release);
+    return true;
+}
+
 void SecondaryLoop() {
-    std::uint64_t seen = g_generation.Load(memory::MemoryOrder::Acquire);
-
     for (;;) {
-        const std::uint64_t current = g_generation.Load(memory::MemoryOrder::Acquire);
-
-        // Les demandes des autres coeurs sont traitees ici aussi, et pas
-        // seulement par interruption : un coeur qui attend doit rester utile.
+        // Les demandes des autres cœurs sont traitées ici aussi, et pas
+        // seulement par interruption : un cœur qui attend doit rester utile.
         ServiceIpi();
 
-        if (current == seen) {
-            // Rien de neuf : on rend la main au processeur plutot que de
-            // marteler la ligne de cache partagee.
+        if (!ServiceSecondaryWork()) {
             HAL::CPU::Relax();
-            continue;
         }
-
-        seen = current;
-
-        const SecondaryWork work = g_work.Load(memory::MemoryOrder::Acquire);
-        if (work != nullptr) {
-            work();
-        }
-
-        // Signale l'l’achèvement *apres* le travail : l'ordre Release garantit que
-        // le cœur d'amorçage verra tout ce que celui-ci a ecrit.
-        g_completed.FetchAdd(1, memory::MemoryOrder::Release);
     }
 }
 
@@ -174,6 +200,11 @@ std::size_t RunOnSecondaries(SecondaryWork work) {
     // voit la nouvelle generation voit forcement le pointeur.
     g_work.Store(work, memory::MemoryOrder::Release);
     g_generation.FetchAdd(1, memory::MemoryOrder::Release);
+
+    // Puis on réveille les dormeurs. Depuis que les cœurs au repos s'endorment
+    // sur `hlt` au lieu de tourner en boucle, publier ne suffit plus : rien ne
+    // les ferait regarder.
+    SendIpiOthers(IpiReason::Wakeup);
 
     std::uint64_t spins = 0;
     while (g_completed.Load(memory::MemoryOrder::Acquire) - before < attendus &&
@@ -228,7 +259,7 @@ std::size_t StartSecondaryCpus() {
         const std::uint64_t before = g_online.Load();
 
         if (!arch::Smp::Start(cpu->HardwareId(), entry, stack)) {
-            Console::Printf("[SMP] CPU %lu : le firmware a refuse le réveil\n",
+            Console::Printf("[SMP] CPU %lu : le firmware a refuse le reveil\n",
                             static_cast<unsigned long>(index));
             cpu->SetStatus(CpuStatus::Offline);
             continue;

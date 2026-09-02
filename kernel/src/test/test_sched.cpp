@@ -1,0 +1,378 @@
+/**
+ * @file test_sched.cpp
+ * @brief Tests de l'ordonnanceur et des fils d'exécution.
+ *
+ * Ils ne se contentent pas de vérifier des états : ils **font tourner des fils**
+ * et comptent ce que chacun a produit. Un compteur qui n'avance pas dénonce un
+ * fil jamais élu ; une somme fausse dénonce une commutation qui perd du travail.
+ */
+
+#include "cpu/topology.hpp"
+#include "hal/timer.hpp"
+#include "memory/sync/atomic.hpp"
+#include "sched/runtime.hpp"
+#include "test/framework.hpp"
+
+namespace {
+
+using kernel::memory::Atomic;
+using kernel::memory::MemoryOrder;
+using kernel::sched::Priority;
+using kernel::sched::PRIORITY_NORMAL;
+using kernel::sched::Thread;
+using kernel::sched::ThreadState;
+
+/// Compteurs alimentés par les fils de test.
+Atomic<std::uint64_t> g_tours[4];
+Atomic<std::uint64_t> g_ordre{0};
+
+/// Ordre dans lequel les fils ont pris la main pour la première fois.
+Atomic<std::uint64_t> g_premier[4];
+
+/// Nombre de tours que chaque fil effectue avant de se terminer.
+constexpr std::uint64_t TOURS = 50;
+
+/**
+ * @brief Corps d'un fil de test : il compte, rend la main, recommence.
+ *
+ * Le `Yield` explicite est ce qui prouve le tourniquet : sans lui, le premier
+ * fil élu monopoliserait le cœur jusqu'à son terme, et l'alternance ne serait
+ * jamais mise à l'épreuve.
+ */
+void Compteur(void* argument) {
+    const auto index = reinterpret_cast<std::uint64_t>(argument);
+
+    g_premier[index].Store(g_ordre.FetchAdd(1, MemoryOrder::Relaxed) + 1,
+                           MemoryOrder::Release);
+
+    for (std::uint64_t tour = 0; tour < TOURS; ++tour) {
+        g_tours[index].FetchAdd(1, MemoryOrder::Relaxed);
+        (void)kernel::sched::Yield();
+    }
+
+    kernel::sched::Exit();
+}
+
+void Remettre() {
+    for (auto& compteur : g_tours) {
+        compteur.Store(0);
+    }
+    for (auto& premier : g_premier) {
+        premier.Store(0);
+    }
+    g_ordre.Store(0);
+}
+
+/// Fait tourner l'ordonnanceur jusqu'à ce que la file se vide.
+void Drainer() {
+    for (int garde = 0; garde < 100'000; ++garde) {
+        if (kernel::sched::CurrentScheduler().ReadyCount() == 0) {
+            return;
+        }
+        (void)kernel::sched::Yield();
+    }
+}
+
+} /* namespace */
+
+REGISTER_TEST(sched, ordonnanceur_en_service, kernel::test::Phase::Smp, 120) {
+    auto& scheduler = kernel::sched::CurrentScheduler();
+
+    KTEST_ASSERT_TRUE(scheduler.IsReady());
+
+    // Le fil courant est le fil de repos tant qu'aucun autre n'a été créé : un
+    // cœur n'est jamais sans fil, sans quoi il n'aurait aucune pile où revenir.
+    Thread* courant = scheduler.Current();
+    KTEST_ASSERT_NE(courant, nullptr);
+    KTEST_EXPECT_EQ(courant, scheduler.Idle());
+    KTEST_EXPECT_EQ(courant->State(), ThreadState::Running);
+    KTEST_EXPECT_TRUE(courant->Name() == kernel::lib::StringView{"repos"});
+}
+
+REGISTER_TEST(sched, transitions_d_etat, kernel::test::Phase::Smp, 121) {
+    using kernel::sched::Thread;
+
+    // Les transitions permises...
+    KTEST_EXPECT_TRUE(Thread::IsTransitionAllowed(ThreadState::Created,
+                                                  ThreadState::Ready));
+    KTEST_EXPECT_TRUE(Thread::IsTransitionAllowed(ThreadState::Ready,
+                                                  ThreadState::Running));
+    KTEST_EXPECT_TRUE(Thread::IsTransitionAllowed(ThreadState::Running,
+                                                  ThreadState::Blocked));
+    KTEST_EXPECT_TRUE(Thread::IsTransitionAllowed(ThreadState::Blocked,
+                                                  ThreadState::Ready));
+
+    // ...et celles qui ne le sont pas. Un fil terminé a rendu sa pile : le
+    // réélire ferait s'exécuter du code sur de la mémoire redistribuée.
+    KTEST_EXPECT_FALSE(Thread::IsTransitionAllowed(ThreadState::Terminated,
+                                                   ThreadState::Ready));
+    KTEST_EXPECT_FALSE(Thread::IsTransitionAllowed(ThreadState::Terminated,
+                                                   ThreadState::Running));
+    KTEST_EXPECT_FALSE(Thread::IsTransitionAllowed(ThreadState::Created,
+                                                   ThreadState::Running));
+    KTEST_EXPECT_FALSE(Thread::IsTransitionAllowed(ThreadState::Blocked,
+                                                   ThreadState::Running));
+}
+
+REGISTER_TEST(sched, un_fil_s_execute_reellement, kernel::test::Phase::Smp, 122) {
+    Remettre();
+
+    const std::uint64_t commutations =
+        kernel::sched::CurrentScheduler().SwitchCount();
+
+    auto fil = kernel::sched::Spawn(&Compteur, reinterpret_cast<void*>(0ull),
+                                    "compteur-0");
+    KTEST_ASSERT_TRUE(fil.IsSome());
+    KTEST_EXPECT_EQ(kernel::sched::CurrentScheduler().ReadyCount(), std::size_t{1});
+
+    Drainer();
+
+    // Le fil a bien tourné, jusqu'au bout, et sa terminaison l'a retiré de la file.
+    KTEST_EXPECT_EQ(g_tours[0].Load(), TOURS);
+    KTEST_EXPECT_EQ(kernel::sched::CurrentScheduler().ReadyCount(), std::size_t{0});
+    KTEST_EXPECT_GT(kernel::sched::CurrentScheduler().SwitchCount(), commutations);
+
+    KTEST_EXPECT_EQ(kernel::sched::Reap(), std::size_t{1});
+}
+
+REGISTER_TEST(sched, le_tourniquet_est_equitable, kernel::test::Phase::Smp, 123) {
+    Remettre();
+
+    // Quatre fils de même priorité. Aucun ne doit être servi deux fois avant
+    // qu'un autre ne l'ait été une : c'est la définition du tourniquet.
+    for (std::uint64_t index = 0; index < 4; ++index) {
+        const auto fil = kernel::sched::Spawn(&Compteur,
+                                              reinterpret_cast<void*>(index),
+                                              "compteur", PRIORITY_NORMAL);
+        KTEST_ASSERT_TRUE(fil.IsSome());
+    }
+
+    KTEST_EXPECT_EQ(kernel::sched::CurrentScheduler().ReadyCount(), std::size_t{4});
+
+    Drainer();
+
+    for (std::uint64_t index = 0; index < 4; ++index) {
+        KTEST_EXPECT_EQ(g_tours[index].Load(), TOURS);
+        // Chacun a pris la main, et dans l'ordre où il a été mis en file.
+        KTEST_EXPECT_EQ(g_premier[index].Load(), index + 1);
+    }
+
+    KTEST_EXPECT_EQ(kernel::sched::Reap(), std::size_t{4});
+}
+
+REGISTER_TEST(sched, la_priorite_est_respectee, kernel::test::Phase::Smp, 124) {
+    Remettre();
+
+    // Créé en second, mais plus urgent : il doit prendre la main en premier.
+    const auto ordinaire = kernel::sched::Spawn(
+        &Compteur, reinterpret_cast<void*>(0ull), "ordinaire", Priority{2});
+    KTEST_ASSERT_TRUE(ordinaire.IsSome());
+
+    const auto urgent = kernel::sched::Spawn(
+        &Compteur, reinterpret_cast<void*>(1ull), "urgent", Priority{0});
+    KTEST_ASSERT_TRUE(urgent.IsSome());
+
+    Drainer();
+
+    KTEST_EXPECT_EQ(g_premier[1].Load(), std::uint64_t{1});
+    KTEST_EXPECT_EQ(g_premier[0].Load(), std::uint64_t{2});
+
+    KTEST_EXPECT_EQ(kernel::sched::Reap(), std::size_t{2});
+}
+
+REGISTER_TEST(sched, le_repos_reprend_la_main, kernel::test::Phase::Smp, 125) {
+    Remettre();
+
+    auto& scheduler = kernel::sched::CurrentScheduler();
+
+    const auto fil = kernel::sched::Spawn(&Compteur, reinterpret_cast<void*>(0ull),
+                                          "bref");
+    KTEST_ASSERT_TRUE(fil.IsSome());
+
+    Drainer();
+
+    // La file vidée, c'est le fil de repos qui a la main. Sans lui, l'élection
+    // ne rendrait rien et le cœur n'aurait plus de contexte valide.
+    KTEST_EXPECT_EQ(scheduler.ReadyCount(), std::size_t{0});
+    KTEST_EXPECT_EQ(scheduler.Current(), scheduler.Idle());
+    KTEST_EXPECT_EQ(scheduler.Idle()->State(), ThreadState::Running);
+
+    KTEST_EXPECT_EQ(kernel::sched::Reap(), std::size_t{1});
+}
+
+REGISTER_TEST(sched, chaque_coeur_a_son_ordonnanceur, kernel::test::Phase::Smp, 126) {
+    auto& topology = kernel::Topology();
+
+    // Deux cœurs partageant un ordonnanceur se disputeraient une file unique, et
+    // chaque commutation deviendrait un point de contention entre tous.
+    for (std::size_t left = 0; left < topology.Count(); ++left) {
+        const kernel::CpuId premier{static_cast<kernel::CpuId::ValueType>(left)};
+        auto& un = kernel::sched::SchedulerOf(premier);
+
+        for (std::size_t right = left + 1; right < topology.Count(); ++right) {
+            const kernel::CpuId second{static_cast<kernel::CpuId::ValueType>(right)};
+            KTEST_EXPECT_NE(&un, &kernel::sched::SchedulerOf(second));
+        }
+    }
+
+    // Et chaque cœur en ligne a son propre fil de repos, avec sa propre pile.
+    for (std::size_t index = 0; index < topology.Count(); ++index) {
+        const kernel::CpuId cpu{static_cast<kernel::CpuId::ValueType>(index)};
+        const auto* local = topology.GetCpu(cpu).UnwrapOr(nullptr);
+        KTEST_ASSERT_NE(local, nullptr);
+
+        if (local->Status() != kernel::CpuStatus::Online) {
+            continue;
+        }
+        KTEST_EXPECT_TRUE(kernel::sched::SchedulerOf(cpu).IsReady());
+        KTEST_EXPECT_NE(kernel::sched::SchedulerOf(cpu).Idle(), nullptr);
+    }
+}
+
+REGISTER_TEST(sched, la_preemption_s_imbrique, kernel::test::Phase::Smp, 127) {
+    auto& local = kernel::Topology().Current();
+
+    KTEST_ASSERT_TRUE(local.IsPreemptible());
+
+    // Un compteur, et non un booléen : deux sections critiques imbriquées ne
+    // doivent pas rendre la main à la première sortie.
+    local.DisablePreemption();
+    KTEST_EXPECT_FALSE(local.IsPreemptible());
+
+    local.DisablePreemption();
+    KTEST_EXPECT_EQ(local.PreemptionDepth(), std::uint32_t{2});
+
+    KTEST_EXPECT_FALSE(local.EnablePreemption());
+    KTEST_EXPECT_FALSE(local.IsPreemptible());
+
+    KTEST_EXPECT_TRUE(local.EnablePreemption());
+    KTEST_EXPECT_TRUE(local.IsPreemptible());
+}
+
+REGISTER_TEST(sched, le_tick_alimente_l_ordonnanceur, kernel::test::Phase::Smp, 128) {
+    auto& scheduler = kernel::sched::CurrentScheduler();
+
+    const std::uint64_t avant = scheduler.TickCount();
+
+    // La minuterie tourne depuis l'étape 5 de kmain : quelques millisecondes
+    // suffisent à le prouver. Sans cette liaison, aucun quantum ne s'épuiserait
+    // et la préemption ne partirait jamais.
+    HAL::Timer::SleepMs(20);
+
+    KTEST_EXPECT_GT(scheduler.TickCount(), avant);
+}
+
+REGISTER_TEST(sched, l_ipi_de_reordonnancement_atteint_sa_cible, kernel::test::Phase::Smp, 129) {
+    auto& topology = kernel::Topology();
+    if (topology.OnlineCount() < 2) {
+        return;
+    }
+
+    // Un cœur au repos ignore qu'on lui a confié du travail tant que rien ne
+    // l'interrompt : c'est tout l'objet de cette raison d'IPI.
+    const kernel::CpuId cible{1};
+    auto& distant = kernel::sched::SchedulerOf(cible);
+
+    KTEST_ASSERT_TRUE(distant.IsReady());
+    KTEST_EXPECT_FALSE(distant.NeedsReschedule());
+
+    kernel::sched::RequestReschedule(cible);
+
+    // Le drapeau est levé par l'émetteur avant l'envoi : il est donc visible
+    // immédiatement, sans attendre que le destinataire soit interrompu.
+    KTEST_EXPECT_TRUE(distant.NeedsReschedule());
+
+    // Sur soi-même, la demande se traite sans interruption.
+    auto& local = kernel::sched::CurrentScheduler();
+    kernel::sched::RequestReschedule(topology.Current().Id());
+    KTEST_EXPECT_TRUE(local.NeedsReschedule());
+
+    // Le drapeau se consomme : sans file, Reschedule ne commute rien mais
+    // reprend la main proprement.
+    (void)local.Reschedule();
+    KTEST_EXPECT_FALSE(local.NeedsReschedule());
+}
+
+// ============================================================================
+// EXÉCUTION SUR LES CŒURS SECONDAIRES
+// ============================================================================
+
+namespace {
+
+/// Cœur sur lequel chaque fil s'est réellement exécuté, plus un.
+Atomic<std::uint64_t> g_execute_sur[8];
+
+/// Corps d'un fil placé : il note son cœur, puis se termine.
+void NoterSonCoeur(void* argument) {
+    const auto index = reinterpret_cast<std::uint64_t>(argument);
+
+    // La valeur est décalée de un pour distinguer « cœur 0 » de « jamais exécuté ».
+    g_execute_sur[index].Store(kernel::Topology().Current().Id().Value() + 1,
+                               MemoryOrder::Release);
+
+    kernel::sched::Exit();
+}
+
+} /* namespace */
+
+REGISTER_TEST(sched, un_fil_s_execute_sur_le_coeur_vise, kernel::test::Phase::Smp, 130) {
+    auto& topology = kernel::Topology();
+    const std::size_t coeurs = topology.OnlineCount();
+
+    if (coeurs < 2) {
+        return;
+    }
+
+    for (auto& marqueur : g_execute_sur) {
+        marqueur.Store(0);
+    }
+
+    // Un fil par cœur secondaire, chacun visant explicitement le sien.
+    std::size_t places = 0;
+    for (std::size_t index = 1; index < coeurs && index < 8; ++index) {
+        const kernel::CpuId cible{static_cast<kernel::CpuId::ValueType>(index)};
+
+        const auto fil = kernel::sched::SpawnOn(
+            cible, &NoterSonCoeur, reinterpret_cast<void*>(index), "place");
+        KTEST_ASSERT_TRUE(fil.IsSome());
+        KTEST_EXPECT_EQ(fil.Unwrap()->Affinity().Value(), cible.Value());
+        ++places;
+    }
+
+    // Les cœurs secondaires sont dans leur fil de repos : ils élisent le fil dès
+    // que l'IPI de réordonnancement les réveille.
+    //
+    // L'attente porte sur les **terminaisons**, et non sur les marqueurs. Un fil
+    // écrit son marqueur *avant* d'appeler `Exit`, et il lui reste alors à
+    // basculer : attendre le marqueur reviendrait à reprendre la main pendant
+    // que le fil s'exécute encore, et `Reap` ne trouverait rien à reprendre.
+    std::size_t repris = 0;
+    for (std::uint64_t attente = 0; attente < 200'000'000 && repris < places;
+         ++attente) {
+        repris += kernel::sched::Reap();
+        HAL::CPU::Relax();
+    }
+
+    KTEST_EXPECT_EQ(repris, places);
+
+    // Chaque fil doit s'être exécuté, et **sur le cœur visé** : c'est ce que le
+    // placement promet, et rien d'autre ne le démontre.
+    for (std::size_t index = 1; index <= places; ++index) {
+        KTEST_EXPECT_EQ(g_execute_sur[index].Load(), static_cast<std::uint64_t>(index + 1));
+    }
+
+    // Le cœur d'amorçage n'a exécuté aucun d'eux.
+    KTEST_EXPECT_EQ(g_execute_sur[0].Load(), std::uint64_t{0});
+}
+
+REGISTER_TEST(sched, un_coeur_eteint_refuse_le_fil, kernel::test::Phase::Smp, 131) {
+    // Confier un fil à un cœur qui n'est pas en ligne le laisserait en file sans
+    // que personne ne l'élise : la mémoire serait perdue et le travail jamais
+    // fait, sans le moindre message.
+    const kernel::CpuId inexistant{
+        static_cast<kernel::CpuId::ValueType>(kernel::MAX_CPUS - 1)};
+
+    const auto refuse = kernel::sched::SpawnOn(inexistant, &NoterSonCoeur, nullptr,
+                                               "perdu");
+    KTEST_EXPECT_TRUE(refuse.IsNone());
+}

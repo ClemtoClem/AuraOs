@@ -179,9 +179,6 @@ bool Smp::Prepare() {
     data[DATA_PML4 / 8]  = kernel::memory::KernelSpace().Root().physical.Value();
     data[DATA_ENTRY / 8] = reinterpret_cast<std::uint64_t>(&SecondaryEntry);
 
-    // --- Local APIC du cœur d'amorçage ---
-    ApicWrite(APIC_SPURIOUS, ApicRead(APIC_SPURIOUS) | APIC_ENABLE | 0xFF);
-
     g_ready = true;
     return true;
 }
@@ -220,6 +217,20 @@ bool Smp::InitialiseIpi() {
     if (g_apic == 0) {
         return false;
     }
+
+    // **Le Local APIC appartient à chaque cœur.** Ses registres sont bancarisés :
+    // tous les cœurs les voient à la même adresse, mais chacun voit les siens.
+    // Celui d'un cœur fraîchement réveillé est au repos et ne délivrera aucune
+    // interruption tant que son bit d'activation n'est pas posé.
+    //
+    // L'oublier ne se voyait pas : tant que les cœurs secondaires interrogeaient
+    // les IPI à la main dans leur boucle d'attente, tout fonctionnait. Le défaut
+    // n'est apparu qu'en les faisant dormir sur `hlt`, où seule une vraie
+    // interruption peut les réveiller.
+    ApicWrite(APIC_SPURIOUS, ApicRead(APIC_SPURIOUS) | APIC_ENABLE | 0xFF);
+
+    // La table des gestionnaires est commune : l'enregistrer plusieurs fois est
+    // sans effet, et cela évite de distinguer le cœur d'amorçage des autres.
     return HAL::Interrupt::Register(IPI_VECTOR, &OnIpi);
 }
 

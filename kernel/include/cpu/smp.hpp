@@ -111,6 +111,16 @@ namespace kernel {
     [[noreturn]] void SecondaryLoop();
 
     /**
+     * @brief Traite le travail confié aux cœurs secondaires, sans attendre.
+     *
+     * Appelée par le fil de repos : un cœur au repos doit rester utile. Rend la
+     * main immédiatement s'il n'y a rien à faire.
+     *
+     * @returns `true` si un travail a été exécuté.
+     */
+    bool ServiceSecondaryWork();
+
+    /**
      * @brief Fait executer `work` par tous les cœurs secondaires en ligne.
      *
      * @returns Nombre de cœurs qui l'ont terminee. Un cœur qui ne répond pas

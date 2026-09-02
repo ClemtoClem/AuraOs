@@ -15,6 +15,7 @@
 #include "cpu/ipi.hpp"
 #include "cpu/shootdown.hpp"
 #include "cpu/smp.hpp"
+#include "sched/runtime.hpp"
 #include "cpu/topology.hpp"
 #include "hal/hal.hpp"
 #include "kernel/console.hpp"
@@ -161,9 +162,20 @@ namespace {
         kernel::Console::PrintLine("");
     }
 
-    /// Callback de tick : sert pour l'instant de preuve de vie du timer.
+    /**
+     * @brief Rappel de tick : il alimente l'ordonnanceur du cœur courant.
+     *
+     * Il ne commute rien. Le gestionnaire de tick s'exécute au milieu d'une
+     * interruption, avec une pile partiellement déroulée ; basculer ici
+     * laisserait un cadre à demi défait. Il lève un drapeau, et la bascule a lieu
+     * plus tard, en un point sûr — c'est tout l'objet de `Reschedule()`.
+     */
     void OnTimerTick(std::uint64_t ticks) {
         constexpr std::uint64_t TICKS_PER_SECOND = TIMER_FREQUENCY_HZ;
+
+        if (kernel::sched::CurrentScheduler().IsReady()) {
+            kernel::sched::CurrentScheduler().OnTick();
+        }
 
         if (ticks % (TICKS_PER_SECOND * 10) == 0) {
             kernel::Console::Printf("[timer] %lu s ecoulees\n",
@@ -295,6 +307,14 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
         "Allocateur DMA");
     kernel::test::Runner::RunPhase(kernel::test::Phase::Dma);
 
+    // --- 4 quinquies. Ordonnanceur du cœur d'amorçage ---
+    // Il doit exister avant la minuterie : le premier tick cherchera un
+    // ordonnanceur à prévenir, et n'en trouvant pas, la préemption ne
+    // démarrerait jamais.
+    kernel::Console::Status(
+        kernel::sched::InitialiseLocalScheduler(kernel::memory::PhysicalMemory()),
+        "Ordonnanceur du cœur d'amorçage");
+
     // --- 5. Source de temps ---
     const bool timer_ok = HAL::Timer::Init(TIMER_FREQUENCY_HZ);
     kernel::Console::Status(timer_ok, "Minuterie systeme");
@@ -370,10 +390,10 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::Console::PrintLine("");
 
     kernel::Console::SetColor(Color::LightGreen, Color::Black);
-    kernel::Console::PrintLine("Kernel initialise. Passage à la couche Userland.");
+    kernel::Console::PrintLine("Kernel initialise. Passage a la couche Userland.");
 
     // Marqueur destine a l'outillage, et non au lecteur : la cible `make test`
-    // le recherche pour conclure que l'amorçage est alle jusqu'au bout. Le
+    // le recherche pour conclure que l'amorçage est allé jusqu'au bout. Le
     // reformuler ferait échouer les tests de toutes les architectures, d'ou sa
     // forme volontairement mécanique.
     kernel::Console::PrintLine("[BOOT] amorcage termine");

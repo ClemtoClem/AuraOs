@@ -85,7 +85,8 @@
       - [3.4.0.2. Ce que les tests prouvent réellement](#smp-preuve)
       - [3.4.0.4. Les IPI et le shootdown](#smp-ipi-livre)
         - [L'interblocage qu'il fallait voir venir](#smp-deadlock)
-      - [3.4.0.5. Ce qui n'est pas fait](#smp-reste)
+      - [3.4.0.6. L'ordonnanceur et les fils](#smp-sched-livre)
+      - [3.4.0.7. Ce qui n'est pas fait](#smp-reste)
     - [État d'avancement du SMP](#smp-etat)
     - [3.4.1. Définir le modèle abstrait d'un CPU](#smp-1)
     - [3.4.2. Détecter les processeurs disponibles](#smp-2)
@@ -196,7 +197,8 @@ chapitre qui explique ce qui a été bâti, comment, et pourquoi de cette façon
 - [x] PIC 8259A, remappé sur les vecteurs 32 à 47.
 - [x] PIT 8254.
 - [x] Lecture ACPI : RSDP, RSDT/XSDT, MADT — [détails](#mod-cpu).
-- [ ] APIC local et IO-APIC — préalables au multi-cœur, voir [§3.4.4](#smp-4).
+- [ ] APIC local *(fait : projeté, IPI et INIT-SIPI-SIPI)* et IO-APIC *(à faire :
+  le PIC reste le routeur des interruptions de périphériques)* — [§3.4.4](#smp-4).
 - [ ] HPET, source de temps de meilleure résolution.
 
 
@@ -211,7 +213,7 @@ chapitre qui explique ce qui a été bâti, comment, et pourquoi de cette façon
 - [x] GICv2.
 - [x] Generic Timer (CNTV_*_EL0).
 - [ ] GICv3 : registres système au lieu du MMIO.
-- [ ] PSCI, pour le réveil des cœurs secondaires — voir [§3.4.5](#smp-5).
+- [x] PSCI, pour le réveil des cœurs secondaires — voir [§3.4.5](#smp-5).
 
 
 <a id="todo-riscv"></a>
@@ -231,7 +233,7 @@ chapitre qui explique ce qui a été bâti, comment, et pourquoi de cette façon
 - [x] **10.** MMU Sv39 (`mmu.cpp`), absorbée depuis par le [jalon 3](#mod-paging).
 - [x] **11.** Commutation de contexte (`boot/context.S`).
 - [ ] **12.** Sv48 — même ligne que la LA57 du [jalon 3](#todo-jalon3).
-- [ ] **13.** Réveil des harts par l'extension SBI HSM — voir [§3.4.6](#smp-6).
+- [x] **13.** Réveil des harts par l'extension SBI HSM — voir [§3.4.6](#smp-6).
 
 
 <a id="todo-memoire"></a>
@@ -466,33 +468,36 @@ d'échange à lui-même.
 - [x] **5.** Démarrage du cœur secondaire AArch64 *(PSCI)* — [détails](#smp-5).
 - [x] **6.** Démarrage des harts secondaires RISC-V *(SBI HSM)* — [détails](#smp-6).
 - [x] **7.** Initialisation commune d'un cœur secondaire — [détails](#smp-7).
-- [ ] **8.** Données per-CPU *(partiel : le registre est armé, `PerCpu<T>` reste)* — [détails](#smp-8).
+- [x] **8.** Données per-CPU — [détails](#smp-8).
 - [x] **9.** Interruptions inter-processeurs — [détails](#smp-9).
 - [ ] **9 bis.** ASID / PCID — le *shootdown* purge aujourd'hui le tampon
   entier faute d'étiquettes de contexte. Correct, mais coûteux : chaque
   invalidation du noyau efface aussi ce qu'un cœur avait mis en cache pour le
   reste. Voir [§3.4.0.5](#smp-reste).
-- [ ] **9 ter.** `PerCpu<T>` — le registre per-CPU est armé et `Cpu::Current()`
-  s'y appuie ; il manque le gabarit qui range une variable par cœur sans
-  parcourir la table. Voir [§3.4.8](#smp-8).
-- [ ] **10.** Préemption — [détails](#smp-10).
-- [ ] **11.** Séparation `ThreadContext` / `Thread` — [détails](#smp-11).
-- [ ] **12.** États d'un thread — [détails](#smp-12).
-- [ ] **13.** Thread de repos par cœur — [détails](#smp-13).
-- [ ] **14.** Ordonnanceur local — [détails](#smp-14).
+- [x] **9 ter.** `PerCpu<T>` — une case par cœur, alignée sur une ligne de
+  cache pour écarter le faux partage. Voir [§3.4.0.6](#smp-sched-livre).
+- [x] **10.** Préemption *(compteur imbriqué dans `CpuLocal`)* — [détails](#smp-10).
+- [x] **11.** Séparation `ThreadContext` / `Thread` — [détails](#smp-11).
+- [x] **12.** États d'un thread *(les six, transitions vérifiées)* — [détails](#smp-12).
+- [x] **13.** Thread de repos par cœur — [détails](#smp-13).
+- [x] **14.** Ordonnanceur local — [détails](#smp-14).
 - [ ] **15.** Minuterie par cœur *(partiel : ARM et RISC-V le sont déjà)* — [détails](#smp-15).
-- [ ] **16.** Demande de rescheduling — [détails](#smp-16).
+- [x] **16.** Demande de rescheduling *(drapeau + IPI `Reschedule`)* — [détails](#smp-16).
 - [ ] **17.** Affinité CPU — [détails](#smp-17).
 - [ ] **18.** Migration des threads — [détails](#smp-18).
 - [ ] **19.** Équilibrage de charge — [détails](#smp-19).
 - [x] **20.** TLB shootdown *(avec attente des accusés)* — [détails](#smp-20).
-- [ ] **21.** `Cpu::Relax()` *(partiel : les trois backends existent)* — [détails](#smp-21).
-- [ ] **22.** Synchronisation SMP avancée — [détails](#smp-22).
+- [x] **21.** `Cpu::Relax()` — employé par les verrous, l'attente de démarrage,
+  le *shootdown* et le fil de repos — [détails](#smp-21).
+- [x] **22.** Synchronisation SMP avancée *(atomiques et verrous éprouvés sous
+  contention réelle, quatre cœurs)* — [détails](#smp-22).
 - [ ] **23.** STUB — [détails](#smp-23).
-- [ ] **24.** Architecture du contexte d'exécution — [détails](#smp-24).
-- [ ] **25.** Première commutation de thread — [détails](#smp-25).
-- [ ] **26.** Première exécution multi-cœur — [détails](#smp-26).
-- [ ] **27.** Tests SMP *(12 des 18 écrits)* — [détails](#smp-27).
+- [x] **24.** Architecture du contexte d'exécution *(`Thread` ne contient aucun
+  registre : ils vivent dans `HAL::Thread::Context`)* — [détails](#smp-24).
+- [x] **25.** Première commutation de thread — [détails](#smp-25).
+- [x] **26.** Première exécution multi-cœur — [détails](#smp-26).
+- [ ] **27.** Tests SMP *(16 des 18 écrits ; manquent la migration et l'arrêt
+  propre d'un cœur)* — [détails](#smp-27).
 - [ ] **28.** Critère de validation *(`make test` exige les 4 cœurs en ligne)* — [détails](#smp-28).
 
 L'ordre d'implémentation n'est pas libre : il est fixé en [§3.4.29](#smp-29), avec
@@ -506,12 +511,13 @@ Architecture modulaire, extensible et sûre entre cœurs de l'ordonnanceur sous
 forme d'objets C++23, dissociant la politique d'ordonnancement de l'exécution
 matérielle.
 
-> **Rien de cette liste n'est réalisable aujourd'hui.** Elle suppose les étapes
-> 8 à 13 ci-dessus — données per-CPU, préemption, `ThreadContext`, `Thread`,
-> états — dont aucune n'est écrite. Elle détaille l'étape 14, elle ne la
-> devance pas.
+> **Cette liste est faite**, et son avertissement d'origine — « rien n'est
+> réalisable aujourd'hui, tout dépend des étapes 8 à 13 » — s'est vérifié à la
+> lettre : `PerCpu<T>`, la préemption, `Thread` et ses états ont bien dû venir
+> d'abord. Le détail de ce qui a été écrit est en
+> [§3.4.0.6](#smp-sched-livre).
 
-- [ ] **1.** Enums et structures du domaine (`sched/types.hpp`) — `ThreadState`,
+- [x] **1.** Enums et structures du domaine (`sched/types.hpp`) — `ThreadState`,
   `Priority` (type fort, jamais un entier nu), `TimeSlice` (durée en ticks).
 
   > **À réconcilier avec le [§3.4.12](#smp-12)**, qui déclare six états là où
@@ -520,7 +526,7 @@ matérielle.
   > réveille : une échéance plutôt qu'un événement. Les replier au départ est
   > défendable, mais ce doit être une décision, pas un écart entre deux listes.
 
-- [ ] **2.** Abstraction des politiques `SchedulerPolicy` (`sched/policy.hpp`) —
+- [x] **2.** Abstraction des politiques `SchedulerPolicy` (`sched/policy.hpp`) —
   `Enqueue(Thread&)`, `Dequeue() -> Option<RefMut<Thread>>`, `Yield(Thread&)`,
   `OnTick(Thread&) -> RescheduleHint`.
 
@@ -535,12 +541,12 @@ matérielle.
   > `Option<RefMut<Thread>>` est en revanche exactement la bonne forme : c'est
   > celle de `StaticVmaTable::Find`, et elle interdit le pointeur nul.
 
-- [ ] **3.** Politique priorités / tourniquet `PriorityRoundRobinPolicy`
+- [x] **3.** Politique priorités / tourniquet `PriorityRoundRobin`
   (`sched/policies/priority_rr.hpp`) — files par niveau de priorité, quantum de
   temps par fil.
-- [ ] **4.** Contrat du répartiteur `Scheduler` (`sched/scheduler.hpp`) — cycle
+- [x] **4.** Contrat du répartiteur `Scheduler` (`sched/scheduler.hpp`) — cycle
   de vie des fils, sélection, dispatching.
-- [ ] **5.** Ordonnanceur par cœur `LocalScheduler` (`sched/local_scheduler.hpp`)
+- [x] **5.** Ordonnanceur par cœur `LocalScheduler` (`sched/scheduler.hpp`)
   — une instance par cœur, atteinte par `CpuLocal`, qui **porte déjà son
   emplacement** (`m_scheduler`, `m_current_thread`, `m_idle_thread`).
 
@@ -549,22 +555,22 @@ matérielle.
   > besoin de son propre verrou. Ce qu'on évite, c'est le verrou *unique*
   > partagé par tous les cœurs — pas la synchronisation.
 
-- [ ] **6.** Fil de repos `IdleThread` (`sched/idle.hpp`) — boucle basse
+- [x] **6.** Fil de repos (`sched/runtime.cpp`) — boucle basse
   consommation par cœur, `HAL::CPU::Halt()` étant déjà `hlt` / `wfi` / `wfi`
   selon l'architecture.
-- [ ] **7.** Commutation de contexte — les primitives existent :
+- [x] **7.** Commutation de contexte — les primitives existaient :
   `HAL::Thread::SwitchContext(Context* from, Context* to)` et
   `StartContext(Context* to)`, écrites au portage initial et vérifiées sur les
   trois architectures. Il ne manque que l'appelant.
-- [ ] **8.** Multiplexage du tick (`HAL::Timer`) — le tick de la HAL décrémente
+- [x] **8.** Multiplexage du tick (`HAL::Timer`) — le tick de la HAL décrémente
   le quantum du fil courant et lève le drapeau de réordonnancement. Sur AArch64
   et RISC-V la minuterie est **déjà** par cœur ([§3.4.15](#smp-15)) ; seul le
   x86_64 demande un vrai portage vers le timer de l'APIC local.
-- [ ] **9.** Point de bascule unique `Reschedule()` — le drapeau est consulté en
+- [x] **9.** Point de bascule unique `Reschedule()` — le drapeau est consulté en
   **sortie** d'interruption ou de trappe, jamais au milieu. Commuter depuis le
   gestionnaire de tick lui-même laisserait une pile d'interruption à demi
   déroulée, et l'erreur ne se verrait qu'à la centième commutation.
-- [ ] **10.** Tests (phase `Smp`) — transitions d'états autorisées et interdites,
+- [x] **10.** Tests (phase `Smp`) — 10 écrits : transitions autorisées et interdites,
   équité du tourniquet, respect des priorités, bascule vers l'`IdleThread` quand
   la file se vide, et retour au travail dès qu'un fil redevient prêt.
 
@@ -2291,30 +2297,121 @@ sans le crochet, et c'est lui qui a fait tomber la seconde course.
 ---
 
 
+<a id="smp-sched-livre"></a>
+
+#### 3.4.0.6. L'ordonnanceur et les fils
+
+**Le noyau exécute désormais plusieurs fils.** Ils s'alternent, respectent leurs
+priorités, se terminent proprement, et le fil de repos reprend la main quand la
+file se vide. Neuf tests l'établissent, dont la preuve d'équité du tourniquet.
+
+##### `PerCpu<T>` : ce qui n'a pas à être partagé
+
+Une variable partagée impose un verrou, ou au moins une opération atomique. Une
+variable *par cœur* n'impose rien. C'est le socle de tout ce qui suit — file
+d'ordonnancement, compteur de préemption, statistiques.
+
+Chaque case est **alignée sur une ligne de cache**. Sans cela, deux cœurs
+mettant à jour leurs compteurs respectifs se disputeraient la même ligne :
+un ralentissement que rien dans le code ne laisse deviner, et qui n'apparaît
+qu'au profilage.
+
+`CpuLocal` a perdu son pointeur d'ordonnanceur au passage : celui-ci vit dans un
+`PerCpu<Scheduler>` indexé par le même identifiant logique. Deux façons
+d'atteindre le même objet, c'est une occasion de désaccord — et rien d'autre.
+
+##### Les six états, et non quatre
+
+Le découpage initial en retenait quatre ; le [§3.4.12](#smp-12) en déclarait six.
+La divergence, signalée lors de la relecture, est tranchée en faveur des six :
+
+- **`Created`** distingue un fil construit d'un fil prêt. Sans lui, un fil dont
+  la pile n'est pas encore prête serait indiscernable d'un fil qui attend son
+  tour — et l'ordonnanceur pourrait l'élire.
+- **`Sleeping`** distingue une attente à échéance d'une attente sur événement. Ce
+  n'est pas ce qui bloque le fil qui diffère, mais **ce qui le réveille**.
+
+Les transitions sont vérifiées, et une transition interdite est **fatale**, pas
+ignorée : un fil qui passerait de `Terminated` à `Ready` serait réélu alors que
+sa pile a été rendue, et la corruption n'aurait plus aucun rapport visible avec
+sa cause.
+
+##### La politique est un Concept, pas une table virtuelle
+
+Conformément à la règle du [§3.6.2](#fs-couches) : le choix est connu à la
+compilation, et `OnTick` est le chemin le plus chaud du système. `PriorityRoundRobin`
+est donc un paramètre de type de `LocalScheduler`, comme le backend de pagination
+l'est d'`AddressSpace`.
+
+Les files sont **intrusives** — le chaînage vit dans le fil. La politique
+n'alloue donc rien, ce qui la rend utilisable depuis un contexte d'interruption,
+et évite qu'un manque de mémoire empêche de remettre en file un fil qui vient de
+rendre la main.
+
+> **Ce que la politique ne fait pas, délibérément.** Aucun vieillissement : un
+> fil de priorité basse peut ne jamais s'exécuter si un fil urgent reste prêt en
+> permanence. C'est le comportement attendu d'une politique à priorités fixes, et
+> le corriger demande de mesurer, pas de deviner. Mieux vaut l'écrire que le
+> laisser découvrir à l'usage.
+
+##### Le tick ne commute rien
+
+Le gestionnaire de tick s'exécute au milieu d'une interruption, avec une pile
+partiellement déroulée. Il se contente de décrémenter le quantum et de lever un
+drapeau ; la bascule attend `Reschedule()`, en un point sûr. Commuter depuis
+l'interruption laisserait un cadre à demi défait, et l'erreur ne se verrait qu'à
+la centième commutation.
+
+##### Le défaut que les tests ont trouvé
+
+Un fil qui rend la main alors qu'il est le seul candidat est **réélu
+lui-même**. L'élection l'avait fait passer par la file, donc par l'état `Ready` ;
+la première version ne le remettait pas à `Running` en repartant, puisqu'aucune
+commutation n'avait lieu.
+
+Conséquence : à l'élection suivante, l'ordonnanceur ne le voyait plus comme
+« en cours d'exécution » et cessait de le remettre en file. Le fil continuait de
+s'exécuter mais n'était plus jamais réélu. Le test l'a vu comme un compteur
+s'arrêtant **à deux tours sur cinquante** — un symptôme sans aucun rapport
+apparent avec sa cause.
+
+##### Le fil de repos ne se termine jamais
+
+Un cœur dont le fil de repos rendrait la main n'aurait plus aucune pile sur
+laquelle revenir. Il ne se contente pas d'attendre : il sert les demandes des
+autres cœurs — invalidation de TLB, travail confié — puis rend la main dès qu'un
+fil redevient prêt. Un cœur au repos reste utile.
+
+##### Un fil ne libère pas la pile sur laquelle il s'exécute
+
+`Exit()` marque le fil terminé et bascule ailleurs, sans rien rendre. C'est
+`Reap()`, appelé plus tard depuis un **autre** fil, qui reprend les piles. Les
+séparer n'est pas un raffinement : libérer sa propre pile puis continuer à s'en
+servir jusqu'à la commutation est une corruption garantie.
+
+---
+
+
 <a id="smp-reste"></a>
 
-#### 3.4.0.5. Ce qui n'est pas fait
-
-La boucle des cœurs secondaires reste **provisoire et assumée comme telle** :
-elle attend un travail, l'exécute, sert les demandes des autres, et recommence.
-Elle tient la place de l'ordonnanceur jusqu'à ce qu'il existe.
-
-Manquent donc, dans l'ordre du [§3.4.29](#smp-29) :
+#### 3.4.0.7. Ce qui n'est pas fait
 
 | Étape | État |
 | --- | --- |
-| Minuterie par cœur (§3.4.15) | ARM et RISC-V le sont déjà ; seul x86_64 demande le timer de l'APIC local |
-| Préemption (§3.4.10) | rien |
-| `ThreadContext`, `Thread` (§3.4.10-11) | rien — les primitives `SwitchContext` existent, l'appelant non |
-| Fil de repos, ordonnanceur (§3.4.13-14) | rien — le découpage détaillé est en [§1.1.6](#todo-sched) |
-| `PerCpu<T>` (§3.4.8) | le registre est armé, le gabarit reste à écrire |
+| Minuterie par cœur (§3.4.15) | le tick alimente l'ordonnanceur du **cœur d'amorçage** seul. ARM et RISC-V ont déjà une minuterie par cœur — il suffit de l'armer à l'arrivée du secondaire ; x86_64 demande le portage vers le timer de l'APIC local |
+| IPI de réordonnancement (§3.4.16) | la raison existe, l'action non |
+| Affinité, migration, équilibrage (§3.4.17-19) | rien — et sans minuterie par cœur, un fil confié à un secondaire ne serait jamais préempté |
+| ASID / PCID (§9 bis) | le *shootdown* purge encore le tampon entier |
+| SLUB (§3.4.31) | `PerCpu<T>` existe maintenant, le cache par cœur peut être écrit |
 
-**Une limite du *shootdown* actuel mérite d'être nommée.** L'invalidation
-distante purge le tampon entier au-delà de trente-deux pages, et ne distingue pas
-les espaces d'adressage : faute d'ASID attribués, un cœur qui invalide pour le
-noyau purge aussi ce qu'il avait mis en cache pour le reste. C'est correct,
-simplement plus coûteux qu'il ne faudra. Les ASID sont notés au
-[§3.4.20](#smp-20).
+**Une limite à nommer.** Les cœurs secondaires ont leur ordonnanceur et leur fil
+de repos, mais **aucun fil ne leur est encore confié** : `Spawn` place toujours
+le fil sur le cœur appelant. Le placement demande l'affinité (§3.4.17) et l'IPI
+de réordonnancement (§3.4.16) pour prévenir le cœur destinataire — sans quoi il
+resterait au repos, ignorant qu'on lui a donné du travail.
+
+C'est la prochaine marche, et elle est courte : les deux mécanismes existent
+déjà, il ne manque que leur raccordement.
 
 ---
 
@@ -2331,7 +2428,10 @@ simplement plus coûteux qu'il ne faudra. Les ASID sont notés au
 | 3.4.15, 3.4.21 | **partiel** | le Generic Timer ARM et le comparateur SBI sont déjà par cœur ; `HAL::CPU::Relax()` existe depuis le jalon 1 |
 | 3.4.9 | **fait** | `cpu/ipi.hpp` — champ de bits par cœur, trois backends (ICR, SGI, `sbi_send_ipi`) |
 | 3.4.20 | **fait** | `cpu/shootdown.hpp` — invalidation distante **avec attente des accusés**, et le crochet qui empêche l'interblocage |
-| 3.4.10 – 3.4.14, 3.4.16 – 3.4.19, 3.4.21 – 3.4.30 | à faire | préemption, fils, ordonnanceur |
+| 3.4.8 (suite) | **fait** | `cpu/per_cpu.hpp` — une case par cœur, alignée sur une ligne de cache |
+| 3.4.10 – 3.4.14 | **fait** | `sched/` — préemption imbriquée, `Thread` et ses six états, fil de repos, `LocalScheduler`, tourniquet à priorités |
+| 3.4.15 | **partiel** | le tick alimente l'ordonnanceur du cœur d'amorçage ; les secondaires n'ont pas encore le leur |
+| 3.4.16 – 3.4.19, 3.4.21 – 3.4.30 | à faire | IPI de réordonnancement, affinité, migration, équilibrage |
 
 Le détail de ce qui a été écrit, et des trois défauts que seule l'exécution
 multi-cœur a révélés, est en [§3.4.0](#smp-livre).
