@@ -8,6 +8,7 @@
 #include "memory/pma/zone.hpp"
 #include "memory/sync/atomic.hpp"
 #include "memory/sync/lock_guard.hpp"
+#include "sched/preempt.hpp"
 
 namespace kernel::sched {
 
@@ -26,7 +27,16 @@ namespace {
     Thread g_threads[MAX_THREADS];
     bool   g_used[MAX_THREADS];
 
-    memory::Spinlock              g_pool_lock;
+    /**
+     * @brief Verrou de la réserve de fils.
+     *
+     * Un `IrqSpinlock` et non un `Spinlock` ordinaire : il est pris par du code
+     * de fil ordinaire (`Spawn`, `Reap`), et la préemption ajoutée avec la
+     * minuterie par cœur pourrait commuter vers un fil qui le reprendrait
+     * aussitôt. Masquer les interruptions le temps de la section critique ferme
+     * cette fenêtre — un tick ne peut plus y déclencher de bascule.
+     */
+    memory::IrqSpinlock           g_pool_lock;
     memory::Atomic<std::uint64_t> g_next_id{1};
 
     /// Fils de repos, un par cœur, pris hors de la réserve commune.
@@ -142,6 +152,30 @@ void RequestReschedule(CpuId cpu) {
 
 void EnterIdle() {
     IdleBody(nullptr);
+}
+
+void OnInterruptReturn() {
+    // Avant que la topologie n'existe, aucun ordonnanceur : rien à faire.
+    if (!Topology().IsInitialised()) {
+        return;
+    }
+
+    // Une section critique en cours interdit la bascule : elle pourrait tenir un
+    // verrou ordinaire qu'un autre fil reprendrait sans que celui-ci puisse le
+    // rendre.
+    if (!Topology().Current().IsPreemptible()) {
+        return;
+    }
+
+    Scheduler& scheduler = CurrentScheduler();
+    if (!scheduler.IsReady() || !scheduler.NeedsReschedule()) {
+        return;
+    }
+
+    // `Reschedule` consomme le drapeau et commute si un autre fil est prêt. On
+    // est ici en un point sûr : la pile d'interruption est prête à être
+    // déroulée, et la commutation se fait les interruptions masquées.
+    (void)scheduler.Reschedule();
 }
 
 Scheduler& CurrentScheduler() {

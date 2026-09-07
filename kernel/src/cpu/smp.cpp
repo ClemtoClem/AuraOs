@@ -6,6 +6,7 @@
 #include "cpu/topology.hpp"
 #include "hal/cpu.hpp"
 #include "hal/interrupt.hpp"
+#include "hal/timer.hpp"
 #include "kernel/console.hpp"
 #include "kernel/memory.hpp"
 #include "memory/pma/zone.hpp"
@@ -115,6 +116,12 @@ extern "C" [[noreturn]] void SecondaryEntry(std::uint64_t hardware_id) {
     // L'ordonnanceur de ce cœur, et son fil de repos. Sans eux, le cœur serait
     // en ligne mais incapable de recevoir un fil.
     (void)sched::InitialiseLocalScheduler(memory::PhysicalMemory());
+
+    // La minuterie de ce cœur. Sans elle, un fil placé ici s'exécuterait sans
+    // jamais être préempté : il ne rendrait la main qu'en la cédant lui-même.
+    // Sur ARM et RISC-V, c'est le comparateur bancarisé qu'on arme ; sur
+    // x86_64, le timer du Local APIC, calibré au premier appel.
+    (void)HAL::Timer::InitLocal();
 
     // --- Et seulement maintenant : « en ligne » ---
     //

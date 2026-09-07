@@ -179,6 +179,19 @@ namespace kernel::sched {
             }
 
             ++m_ticks;
+
+            // Le fil de repos ne consomme pas de quantum : il ne rend la main
+            // que lorsqu'un vrai fil redevient prêt. Le soumettre à la politique
+            // comme un fil ordinaire ferait osciller le drapeau de
+            // réordonnancement sur un cœur pourtant inoccupé — un cœur au repos
+            // se réélirait sans fin lui-même.
+            if (m_current == m_idle) {
+                if (m_policy.ReadyCount() != 0) {
+                    m_need_resched = true;
+                }
+                return;
+            }
+
             if (m_policy.OnTick(*m_current) == RescheduleHint::Yield) {
                 m_need_resched = true;
             }

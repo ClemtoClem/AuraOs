@@ -79,6 +79,8 @@
     - [3.3.14. Le DMA et les registres de périphériques (`memory/dma/`, `memory/mmio/`)](#mod-dma)
     - [3.3.15. Le framework de tests (`test/framework.hpp`)](#mod-test)
     - [3.3.16. Pourquoi des en-têtes standard maison](#mod-std)
+    - [3.3.17. Les contrôleurs d'interruptions et les sources de temps](#mod-controleurs)
+    - [3.3.18. La somme de contrôle CRC-32C (`lib/crc32.hpp`)](#mod-crc32)
   - [3.4. Conception du sous-système SMP](#ch-smp)
     - [3.4.0. Ce qui est écrit, et ce que le démarrage a révélé](#smp-livre)
       - [3.4.0.1. Trois défauts que seule l'exécution multi-cœur pouvait révéler](#smp-defauts)
@@ -86,7 +88,9 @@
       - [3.4.0.4. Les IPI et le shootdown](#smp-ipi-livre)
         - [L'interblocage qu'il fallait voir venir](#smp-deadlock)
       - [3.4.0.6. L'ordonnanceur et les fils](#smp-sched-livre)
-      - [3.4.0.7. Ce qui n'est pas fait](#smp-reste)
+      - [3.4.0.7. Les fils sur les cœurs secondaires](#smp-placement)
+      - [3.4.0.8. Ce qui n'est pas fait](#smp-reste)
+      - [3.4.0.9. La minuterie par cœur, et la préemption réelle](#smp-timer-livre)
     - [État d'avancement du SMP](#smp-etat)
     - [3.4.1. Définir le modèle abstrait d'un CPU](#smp-1)
     - [3.4.2. Détecter les processeurs disponibles](#smp-2)
@@ -176,14 +180,20 @@ chapitre qui explique ce qui a été bâti, comment, et pourquoi de cette façon
 #### 1.1.1. Abstraction de base (HAL commune) — [détails](#mod-hal)
 
 - [x] `CPU` : arrêt, masquage des interruptions, identification.
+- [x] `Interrupt` : vecteurs, contrôleur, et routage définitif une fois la
+  mémoire virtuelle en service (`InitRouting`, `ControllerName`) — [détails](#mod-controleurs).
 - [x] ~~`MMU`~~ — absorbée par le [jalon 3](#mod-paging) : `hal/mmu.hpp` et les
   trois `mmu.cpp` ont été supprimés. La ligne reste barrée plutôt que retirée,
   car elle documente une étape réellement franchie.
 - [x] `Thread` : sauvegarde et restauration du contexte matériel.
-- [x] `Timer` : enregistrement de callbacks pour la préemption à venir.
+- [x] `Timer` : horloge murale (cœur d'amorçage), minuterie par cœur pour la
+  préemption (`Init` / `InitLocal`, `SetHandler` / `SetLocalHandler`), et horloge
+  monotone haute résolution (`Counter`, `Nanoseconds`).
 - [x] `Bus/IO` : ports x86 contre projection mémoire ARM et RISC-V.
 - [x] `Console` : diagnostic disponible dès la première ligne de C++.
 - [x] `BootInfo` : carte mémoire et liste des processeurs normalisées.
+- [x] `Crc32` : CRC-32C accéléré par le jeu d'instructions du processeur, avec
+  repli sur une table — [détails](#mod-crc32).
 
 
 <a id="todo-x86"></a>
@@ -192,14 +202,19 @@ chapitre qui explique ce qui a été bâti, comment, et pourquoi de cette façon
 
 - [x] En-tête Multiboot2 et stub de démarrage 32 bits.
 - [x] Pagination à quatre niveaux (PML4) et passage en Long Mode.
-- [x] GDT 64 bits, TSS et pile IST pour la double faute.
+- [x] GDT 64 bits, TSS et pile IST pour la double faute — **une de chaque par cœur** ([pourquoi](#mod-controleurs)).
 - [x] IDT 64 bits et routines de service.
 - [x] PIC 8259A, remappé sur les vecteurs 32 à 47.
 - [x] PIT 8254.
 - [x] Lecture ACPI : RSDP, RSDT/XSDT, MADT — [détails](#mod-cpu).
-- [ ] APIC local *(fait : projeté, IPI et INIT-SIPI-SIPI)* et IO-APIC *(à faire :
-  le PIC reste le routeur des interruptions de périphériques)* — [§3.4.4](#smp-4).
-- [ ] HPET, source de temps de meilleure résolution.
+- [x] APIC local *(module `lapic.cpp` : projection unique, activation par cœur,
+  IPI, INIT-SIPI-SIPI, timer intégré)* — [§3.4.4](#smp-4).
+- [x] IO-APIC : le PIC est remappé puis **éteint** par `InitRouting`, et les
+  lignes de périphériques passent par les entrées de redirection — [détails](#mod-controleurs).
+- [x] HPET, source de temps de meilleure résolution *(10 ns ; il alimente
+  l'horloge monotone `HAL::Timer::Nanoseconds`)* — [détails](#mod-controleurs).
+- [x] SSE 4.2 : instruction `crc32` pour le CRC-32C, détectée par `CPUID.1:ECX[20]`
+  — [détails](#mod-crc32).
 
 
 <a id="todo-arm"></a>
@@ -212,8 +227,12 @@ chapitre qui explique ce qui a été bâti, comment, et pourquoi de cette façon
 - [x] Table des vecteurs d'exceptions (VBAR_EL1), seize entrées.
 - [x] GICv2.
 - [x] Generic Timer (CNTV_*_EL0).
-- [ ] GICv3 : registres système au lieu du MMIO.
+- [x] GICv3 : registres système au lieu du MMIO, redistributeur par cœur,
+  routage par affinité. Version reconnue à l'exécution sur `GICD_PIDR2` ;
+  `make ARCH=aarch64 GIC=3` l'exerce — [détails](#mod-controleurs).
 - [x] PSCI, pour le réveil des cœurs secondaires — voir [§3.4.5](#smp-5).
+- [x] Jeu d'instructions CRC d'ARMv8 (`<arm_acle.h>`), détecté par
+  `ID_AA64ISAR0_EL1` — [détails](#mod-crc32).
 
 
 <a id="todo-riscv"></a>
@@ -232,8 +251,13 @@ chapitre qui explique ce qui a été bâti, comment, et pourquoi de cette façon
 - [x] **9.** Minuterie (`timer.cpp`) : échéance calculée sans dérive.
 - [x] **10.** MMU Sv39 (`mmu.cpp`), absorbée depuis par le [jalon 3](#mod-paging).
 - [x] **11.** Commutation de contexte (`boot/context.S`).
-- [ ] **12.** Sv48 — même ligne que la LA57 du [jalon 3](#todo-jalon3).
+- [x] **12.** Sv48 *(quatre niveaux, 48 bits de virtuel ; choisi à la compilation
+  par `make ARCH=riscv64 SV=48`, et `satp` relu pour refuser un processeur qui
+  l'ignore)* — [détails](#mod-controleurs). La LA57 du [jalon 3](#todo-jalon3)
+  reste à faire, sur le même principe.
 - [x] **13.** Réveil des harts par l'extension SBI HSM — voir [§3.4.6](#smp-6).
+- [x] **14.** Extension Zbc (`clmul`) pour le CRC-32C, par réduction de Barrett.
+  Détectée dans la chaîne `riscv,isa` du Device Tree — [détails](#mod-crc32).
 
 
 <a id="todo-memoire"></a>
@@ -342,7 +366,10 @@ trois architectures et embarque ses tests, exécutés au démarrage.
 - [x] **14.** Suppression de `HAL::MMU` sur les trois architectures.
 - [ ] **15.** Durcissement : code en lecture-exécution, données sans exécution.
   Exige un mappage en pages de 4 Kio par section du script d'édition de liens.
-- [ ] **16.** Sv48 sur RISC-V, LA57 sur x86_64.
+- [ ] **16.** Sv48 sur RISC-V *(**fait** : `make ARCH=riscv64 SV=48` —
+  [détails](#mod-controleurs))*, LA57 sur x86_64 *(à faire, sur le même
+  principe : le nombre de niveaux est un paramètre de type du parcoureur de
+  tables, choisi à la compilation)*.
 
 
 <a id="todo-jalon4"></a>
@@ -473,7 +500,7 @@ d'échange à lui-même.
 - [ ] **9 bis.** ASID / PCID — le *shootdown* purge aujourd'hui le tampon
   entier faute d'étiquettes de contexte. Correct, mais coûteux : chaque
   invalidation du noyau efface aussi ce qu'un cœur avait mis en cache pour le
-  reste. Voir [§3.4.0.5](#smp-reste).
+  reste. Voir [§3.4.0.8](#smp-reste).
 - [x] **9 ter.** `PerCpu<T>` — une case par cœur, alignée sur une ligne de
   cache pour écarter le faux partage. Voir [§3.4.0.6](#smp-sched-livre).
 - [x] **10.** Préemption *(compteur imbriqué dans `CpuLocal`)* — [détails](#smp-10).
@@ -481,9 +508,9 @@ d'échange à lui-même.
 - [x] **12.** États d'un thread *(les six, transitions vérifiées)* — [détails](#smp-12).
 - [x] **13.** Thread de repos par cœur — [détails](#smp-13).
 - [x] **14.** Ordonnanceur local — [détails](#smp-14).
-- [ ] **15.** Minuterie par cœur *(partiel : ARM et RISC-V le sont déjà)* — [détails](#smp-15).
-- [x] **16.** Demande de rescheduling *(drapeau + IPI `Reschedule`)* — [détails](#smp-16).
-- [ ] **17.** Affinité CPU — [détails](#smp-17).
+- [x] **15.** Minuterie par cœur *(`HAL::Timer::InitLocal` : comparateur bancarisé sur ARM et RISC-V, timer du Local APIC calibré sur x86_64)* — [détails](#smp-timer-livre).
+- [x] **16.** Demande de rescheduling *(drapeau + IPI `Reschedule` + bascule en sortie d'interruption)* — [détails](#smp-16).
+- [x] **17.** Affinité CPU *(stricte : un cœur, pas un masque)* — [détails](#smp-17).
 - [ ] **18.** Migration des threads — [détails](#smp-18).
 - [ ] **19.** Équilibrage de charge — [détails](#smp-19).
 - [x] **20.** TLB shootdown *(avec attente des accusés)* — [détails](#smp-20).
@@ -496,7 +523,7 @@ d'échange à lui-même.
   registre : ils vivent dans `HAL::Thread::Context`)* — [détails](#smp-24).
 - [x] **25.** Première commutation de thread — [détails](#smp-25).
 - [x] **26.** Première exécution multi-cœur — [détails](#smp-26).
-- [ ] **27.** Tests SMP *(16 des 18 écrits ; manquent la migration et l'arrêt
+- [ ] **27.** Tests SMP *(17 des 18 écrits ; manquent la migration et l'arrêt
   propre d'un cœur)* — [détails](#smp-27).
 - [ ] **28.** Critère de validation *(`make test` exige les 4 cœurs en ligne)* — [détails](#smp-28).
 
@@ -563,16 +590,22 @@ matérielle.
   `StartContext(Context* to)`, écrites au portage initial et vérifiées sur les
   trois architectures. Il ne manque que l'appelant.
 - [x] **8.** Multiplexage du tick (`HAL::Timer`) — le tick de la HAL décrémente
-  le quantum du fil courant et lève le drapeau de réordonnancement. Sur AArch64
-  et RISC-V la minuterie est **déjà** par cœur ([§3.4.15](#smp-15)) ; seul le
-  x86_64 demande un vrai portage vers le timer de l'APIC local.
-- [x] **9.** Point de bascule unique `Reschedule()` — le drapeau est consulté en
-  **sortie** d'interruption ou de trappe, jamais au milieu. Commuter depuis le
-  gestionnaire de tick lui-même laisserait une pile d'interruption à demi
-  déroulée, et l'erreur ne se verrait qu'à la centième commutation.
-- [x] **10.** Tests (phase `Smp`) — 10 écrits : transitions autorisées et interdites,
+  le quantum du fil courant et lève le drapeau de réordonnancement. La minuterie
+  est **par cœur** sur les trois architectures : comparateur bancarisé sur
+  AArch64 et RISC-V, timer du Local APIC — calibré sur l'horloge murale — sur
+  x86_64. `HAL::Timer::SetLocalHandler` porte le rappel commun à tous les cœurs.
+  Voir [§3.4.0.9](#smp-timer-livre).
+- [x] **9.** Point de bascule unique — `kernel::sched::OnInterruptReturn()`,
+  appelé en **sortie** d'interruption matérielle par les trois répartiteurs,
+  consulte le drapeau et commute si la préemption est permise. Jamais au milieu :
+  commuter depuis le gestionnaire de tick lui-même laisserait une pile
+  d'interruption à demi déroulée. Un fil neuf démarre les interruptions ouvertes
+  quelle que soit l'origine du basculement — sans quoi un fil élu depuis le
+  répartiteur s'exécuterait masqué et ne pourrait plus être préempté.
+- [x] **10.** Tests (phase `Smp`) — 12 écrits : transitions autorisées et interdites,
   équité du tourniquet, respect des priorités, bascule vers l'`IdleThread` quand
-  la file se vide, et retour au travail dès qu'un fil redevient prêt.
+  la file se vide, retour au travail dès qu'un fil redevient prêt, minuterie des
+  cœurs secondaires, et préemption d'un fil qui ne cède jamais la main.
 
 
 
@@ -1161,9 +1194,9 @@ seulement conçu se trouve aux chapitres [6](#smp-etat) et [3.5.1](#numa-role).
 | Module | Rôle | x86_64 | AArch64 | RISC-V 64 |
 | --- | --- | --- | --- | --- |
 | `cpu` | Arrêt, masquage des interruptions, identification | GDT + TSS, CPUID, `cli`/`sti` | EL1 + SCTLR_EL1, MIDR_EL1, `daifset`/`daifclr` | mode S, `sstatus.SIE`, identité via SBI |
-| `interrupt` | Table des vecteurs et contrôleur | IDT 64 bits + PIC 8259A | VBAR_EL1 + GICv2 | `stvec` + PLIC |
-| `mmu` | Pagination, `Map`/`Unmap`/`SetFlags` | PML4 → PDPT → PD → PT (CR3) | L0 → L3 (TTBR0/TTBR1, MAIR, TCR) | Sv39, 3 niveaux (`satp`) |
-| `timer` | Tick périodique et callbacks | PIT 8254 sur l'IRQ 0 | Generic Timer sur le PPI 27 | CSR `time` + `sbi_set_timer` |
+| `interrupt` | Table des vecteurs, contrôleur, routage définitif (`InitRouting`) | IDT 64 bits, PIC 8259A à l'amorçage puis **IO-APIC + Local APIC** | VBAR_EL1 + **GICv2 ou GICv3**, reconnu à l'exécution | `stvec` + PLIC |
+| `mmu` | Pagination, `Map`/`Unmap`/`SetFlags` | PML4 → PDPT → PD → PT (CR3) | L0 → L3 (TTBR0/TTBR1, MAIR, TCR) | **Sv39 (3 niveaux) ou Sv48 (4)**, au choix de la compilation (`satp`) |
+| `timer` | Horloge murale, minuterie par cœur (`InitLocal`), horloge monotone (`Nanoseconds`) | PIT 8254 sur l'IRQ 0 + timer du Local APIC par cœur + **HPET** pour la haute résolution | Generic Timer `CNTV_*_EL0` sur le PPI 27, un par cœur ; `CNTVCT_EL0` pour la haute résolution | CSR `time` + `sbi_set_timer`, un comparateur par hart |
 | `io` | Accès aux périphériques | `in`/`out` + MMIO | MMIO seul (`HasPortIo()` renvoie `false`) | MMIO seul |
 | `thread` | Contexte matériel d'un fil | pile + rbx/rbp/r12-r15 | pile + x19-x30 | pile + ra/s0-s11 |
 | `console` | Diagnostic précoce | VGA texte 80x25 + UART 16550 | UART PL011 | UART NS16550A projeté en mémoire |
@@ -2043,6 +2076,395 @@ Ce répertoire est le seul, avec `kernel/include/`, à figurer dans les chemins
 d'inclusion : tout en-tête du noyau s'inclut par son chemin complet (`memory/pma/buddy.hpp`), ce qui évite qu'un fichier homonyme d'une autre architecture — trois `arch/<arch>/paging.hpp`, par exemple — ne soit résolu au hasard de l'ordre des `-I`.
 
 
+<a id="mod-controleurs"></a>
+
+#### 3.3.17. Les contrôleurs d'interruptions et les sources de temps
+
+Les trois architectures portent chacune deux générations de contrôleur
+d'interruptions et deux sources de temps de finesse très différente. Le noyau ne
+se contentait jusqu'ici que des plus anciennes. Ce chapitre décrit le passage
+aux secondes, et les deux défauts que ce passage a fait sortir de l'ombre.
+
+
+##### Une seconde phase d'initialisation, et pourquoi elle est nécessaire
+
+`HAL::Interrupt::Init` s'exécute très tôt : avant la pagination, puisque sans
+gestionnaire de vecteurs aucune faute ne serait traitée. Or les contrôleurs
+modernes du x86_64 — Local APIC à `0xFEE0'0000`, IO-APIC à `0xFEC0'0000` — vivent
+bien au-delà du mégaoctet que l'espace du noyau projette à l'identique. Les
+atteindre exige une projection explicite, donc un gestionnaire de mémoire
+virtuelle, donc *après* la pagination.
+
+D'où `HAL::Interrupt::InitRouting`, appelée par `kmain` une fois le tas en
+service et **avant** que la minuterie ne démasque sa ligne :
+
+```text
+Init            → IDT, PIC remappé et masqué        (avant la pagination)
+   ↓
+pagination, tas
+   ↓
+InitRouting     → Local APIC + IO-APIC, PIC éteint  (routage définitif)
+   ↓
+Timer::Init     → démasque l'IRQ 0, désormais auprès de l'IO-APIC
+```
+
+Sur AArch64 et RISC-V, le GIC et le PLIC tombent sous la limite de la fenêtre
+identité : `InitRouting` n'y a rien à faire et se contente de réussir. La
+fonction existe quand même sur les trois architectures — un contrat que deux
+d'entre elles satisfont trivialement reste un contrat, et vaut mieux qu'un
+`#ifdef` dans `kmain`.
+
+
+##### x86_64 : de deux PIC à l'IO-APIC
+
+Le couple de 8259A avait deux limites qu'aucun réglage ne lève : **seize lignes**
+chaînage compris, et **un seul destinataire** — le cœur d'amorçage. Sur une
+machine à quatre cœurs, trois ne recevaient jamais la moindre interruption de
+périphérique.
+
+L'IO-APIC lève les deux. Chaque ligne porte une entrée de redirection de
+soixante-quatre bits qui dit vers quel vecteur et vers quel cœur elle part. Le
+noyau y écrit par un couple *sélecteur / fenêtre* — deux registres seulement sont
+projetés — dont l'indivisibilité est garantie par un `IrqSpinlock` : deux cœurs
+qui s'y prendraient en même temps liraient chacun le registre que l'autre vient
+de sélectionner.
+
+Le Local APIC, jusque-là propriété du réveil multi-cœur, est devenu un module à
+part (`arch/x86_64/lapic.cpp`). Trois sous-systèmes s'en servent et aucun ne
+possède les autres :
+
+| Qui | Pour quoi |
+| --- | --- |
+| Réveil des cœurs (§3.4.4) | INIT-SIPI-SIPI, envoi des IPI |
+| Minuterie par cœur (§3.4.15) | le timer intégré, sa calibration et son acquittement |
+| Routage des périphériques | l'acquittement de toute ligne venue de l'IO-APIC |
+
+Une projection unique, `Map()` idempotente, et une activation `EnableLocal()`
+que **chaque cœur** doit exécuter : le bit d'activation est bancarisé, et celui
+d'un cœur fraîchement réveillé est à zéro.
+
+**GSI, et non IRQ.** Une ligne s'identifie par son *Global System Interrupt* et
+non par le numéro hérité du PC/AT. Les deux coïncident souvent — mais pas pour
+l'horloge : la MADT déclare une redirection de l'IRQ 0 vers la ligne globale 2,
+et c'est le cas sur la quasi-totalité des machines. `Acpi::TranslateIrq` applique
+ces redirections, en retenant aussi la polarité et le mode de déclenchement.
+
+> **Le piège de la pré-configuration.** La première rédaction routait les seize
+> lignes héritées d'avance, dans une boucle, pour garder `Unmask` trivial. C'était
+> faux : l'IRQ 0 est redirigée vers la ligne globale 2, et l'IRQ 2 — la cascade du
+> PIC, qui n'a plus aucun sens sous l'IO-APIC — y tombe aussi par identité. La
+> seconde écriture écrasait la première. L'horloge délivrait alors le vecteur 34
+> au lieu de 32 : un vecteur sans gestionnaire, donc **ignoré en silence**. Le
+> noyau n'avait plus de tick et rien ne le disait.
+>
+> La redirection est désormais posée par `Unmask`, au moment où un pilote réclame
+> sa ligne — et pour cette ligne seulement.
+
+
+##### AArch64 : GICv2 et GICv3 dans le même pilote
+
+| | GICv2 | GICv3 |
+| --- | --- | --- |
+| Interface CPU | bloc MMIO commun (GICC), bancarisé par cœur | **registres système** `ICC_*_EL1` |
+| SGI et PPI | banques du distributeur | un *redistributeur* MMIO par cœur (GICR) |
+| Destinataire d'une SPI | masque de huit bits (`GICD_ITARGETSR`) | affinité sur 64 bits (`GICD_IROUTER`) |
+| Nombre de cœurs | huit au plus | non borné en pratique |
+| Envoi d'une SGI | écriture MMIO (`GICD_SGIR`) | écriture système (`ICC_SGI1R_EL1`) |
+
+Le passage aux registres système n'est pas cosmétique : une écriture MMIO
+traverse le bus et coûte des dizaines de cycles là où un `msr` en coûte
+quelques-uns. Sur le chemin d'acquittement, emprunté à chaque interruption, la
+différence se voit.
+
+**Le choix se fait à l'exécution.** Le noyau n'a aucune raison de figer la
+version à la compilation, et le distributeur se décrit lui-même : les bits 7 à 4
+de `GICD_PIDR2` donnent la révision de l'architecture. Une seule lecture décide
+du backend, et l'interface publique de `aarch64::GIC` ne change pas d'un iota.
+
+> **Le registre d'identification n'est pas au même endroit.** `GICD_PIDR2` se
+> trouve au décalage `0xFE8` en v2 et `0xFFE8` en v3. Ce n'est pas un détail de
+> spécification : le distributeur d'un GICv2 n'occupe que quatre kilo-octets, et
+> lire `0xFFE8` en sort — QEMU répond par un *abort* externe, que rien n'attrape
+> si tôt dans le démarrage. On interroge donc l'adresse de la v2 d'abord, qui est
+> sûre sur les deux ; celle de la v3 n'est lue que si la première n'a rien
+> reconnu.
+
+Deux points appellent une attention particulière en v3. Le **redistributeur** de
+chaque cœur doit être réveillé — `GICR_WAKER.ProcessorSleep` effacé, puis
+l'attente que le contrôleur confirme — faute de quoi aucune interruption ne lui
+parvient, et rien ne le signale. Et le **routage par affinité** (`GICD_CTLR.ARE`)
+doit être armé *avant* l'activation du groupe, sinon `GICD_IROUTER` reste lettre
+morte.
+
+`make ARCH=aarch64 GIC=3` bâtit et teste la machine avec un GICv3 ; `GIC=2`, la
+valeur par défaut, garde le v2. Les deux passent la totalité des tests, et la
+ligne `controleur :` du journal d'amorçage dit laquelle sert réellement.
+
+
+##### RISC-V : Sv48 à côté de Sv39
+
+RISC-V définit plusieurs formats emboîtés — Sv39 (trois niveaux, 39 bits de
+virtuel), Sv48 (quatre niveaux, 48 bits), Sv57 (cinq). Passer de l'un à l'autre
+ne change **que** le nombre de niveaux et le champ MODE de `satp` : l'encodage
+d'une entrée, les permissions et les tailles de page sont identiques.
+
+Le choix se fait ici **à la compilation**, et non à l'exécution comme pour le
+GIC. Ce n'est pas une inconséquence : le nombre de niveaux est un paramètre de
+type du parcoureur de tables, comme le backend de pagination lui-même est un
+paramètre de type d'`AddressSpace`. Le rendre variable exigerait une indirection
+sur le chemin le plus chaud du sous-système mémoire, ce que la règle du projet
+écarte ([§3.6.2](#fs-couches)). `make ARCH=riscv64 SV=48` bâtit la variante à
+quatre niveaux.
+
+Le champ MODE de `satp` est **WARL** : une valeur que le processeur ne reconnaît
+pas n'est pas refusée, elle est écartée en silence. Un noyau bâti pour Sv48 sur
+un cœur qui l'ignore continuerait donc à tourner *sans traduction* — et, l'image
+étant projetée à l'identique, sans le moindre symptôme jusqu'à la première page
+qui ne serait pas à son adresse physique. `Activate` relit donc `satp` et panique
+plutôt que de laisser courir.
+
+> **Une numérotation de niveaux qui ne survivait pas au format.** Le backend
+> déclarait `SupportsLeafAt(level) { return level == 0 || level == 1; }`, ce qui
+> était juste en Sv39 seulement : les niveaux y sont comptés depuis la racine, et
+> en ajouter un décale tout d'un cran. En Sv48 les pages de 2 Mio tombaient au
+> niveau 2 et se retrouvaient refusées — un format de traduction plus large qui
+> savait faire *moins* de choses que l'étroit. La spécification est pourtant
+> explicite : « any level of PTE may be a leaf PTE ». La fonction renvoie
+> désormais `true`, sans regarder le niveau.
+
+
+##### Une horloge monotone, sur les trois architectures
+
+Le compteur de battements répond à « combien de ticks » ; il ne sait pas dater un
+événement plus finement qu'à la milliseconde. Mesurer la durée d'une commutation,
+horodater une trace, calculer un délai : rien de tout cela n'y tient.
+
+Les trois architectures possèdent pourtant un compteur libre bien plus fin. La
+HAL l'expose tel quel — sa valeur brute et sa cadence — et fait la conversion une
+seule fois, dans un `inline` de l'en-tête :
+
+| Architecture | Compteur | Résolution sur QEMU |
+| --- | --- | --- |
+| x86_64 | **HPET**, à défaut le compteur de battements | 10 ns |
+| AArch64 | `CNTVCT_EL0` | 16 ns (62,5 MHz) |
+| RISC-V 64 | CSR `time` | 100 ns (10 MHz) |
+
+Le HPET est le seul qui demande un pilote : un bloc de registres à projeter, dont
+l'adresse vient de la table ACPI du même nom, et une période exprimée en
+**femtosecondes** dont on déduit la cadence. Le pilote met en service le compteur
+principal et rien d'autre — ses comparateurs, qui seraient le socle d'échéances
+par fil, ne sont pas utilisés. Il prend soin d'effacer explicitement le bit de
+*legacy replacement routing*, qui détournerait l'IRQ 0 vers ses propres
+comparateurs et emporterait l'horloge murale avec lui.
+
+La conversion en nanosecondes se fait en deux temps — quotient puis reste — et ce
+n'est pas un raffinement : `compteur × 1 000 000 000` déborde soixante-quatre bits
+en quelques minutes à peine sur un compteur de quelques dizaines de mégahertz.
+
+
+##### Deux défauts que seules ces deux sources ont pu révéler
+
+**1. Le PIT délivrait deux interruptions par période.** Le canal 0 était
+programmé en mode 3 — onde carrée : la sortie monte au début de la période et
+redescend à la moitié, soit *deux transitions*. Le 8259A n'en retenait qu'une ;
+l'entrée de l'IO-APIC les voit toutes les deux. L'horloge murale avançait donc
+exactement deux fois trop vite, et `SleepMs(50)` ne durait que vingt-cinq
+millisecondes.
+
+Rien ne le disait. Le tick restait parfaitement régulier, l'ordonnanceur
+tournait, les cent quatre-vingt-cinq tests passaient. C'est le test de
+concordance entre les deux sources de temps — le compteur de battements contre le
+HPET, lus en parallèle — qui l'a fait apparaître, et lui seul aurait pu. Le canal
+est désormais en mode 2, générateur de fréquence : une impulsion, une
+transition, une interruption, quel que soit le contrôleur.
+
+> C'est l'argument entier pour deux horloges indépendantes : **une horloge qui
+> dérive ne se dénonce jamais toute seule.** Il faut une seconde, bâtie sur un
+> autre principe, pour la contredire.
+
+**2. Tous les cœurs partageaient une seule GDT et une seule TSS.** Défaut
+antérieur à ce chapitre, mais que le travail sur les contrôleurs a mis en
+évidence : un démarrage sur trois s'arrêtait au réveil des cœurs secondaires,
+tantôt par panique, tantôt par redémarrage silencieux.
+
+`HAL::CPU::Init` est appelée par **chaque** cœur, et commençait par remettre la
+table commune à zéro avant de la remplir. Pendant les quelques centaines de
+cycles de cette fenêtre, la GDT que le cœur d'amorçage désignait par son GDTR ne
+contenait que des descripteurs nuls : la moindre interruption y rechargeait un
+sélecteur invalide, levait une faute de protection, échouait à la traiter, et la
+machine redémarrait sans un mot. À quoi s'ajoutait une seconde impossibilité —
+`ltr` marque le descripteur de TSS *occupé*, et un second `ltr` sur un
+descripteur déjà occupé lève une faute de protection générale.
+
+Une GDT, une TSS et une pile de double faute **par cœur** referment les deux. Le
+tout vit en `.bss` : rien dans l'image, seulement à l'exécution.
+
+> Le motif est celui du [§3.4.0.7](#smp-placement), sous un autre visage. Là il
+> s'agissait de registres bancarisés qu'il fallait armer localement ; ici, de
+> structures en mémoire que rien n'obligeait à partager — et que le code
+> partageait par simple absence de décision.
+
+**3. Le rechargement des sélecteurs effaçait la base per-CPU.** Corollaire du
+précédent, trouvé en le corrigeant. La base que `Cpu::Current()` interroge vit
+dans le MSR `IA32_GS_BASE`, et *tout* chargement de GS — y compris celui d'un
+descripteur plat, quelques instructions après le `lgdt` — la remet à zéro. Un
+cœur secondaire qui venait de la poser la perdait aussitôt, et `Cpu::Current()`
+retombait pour toujours sur son repli : un parcours de table à chaque appel, là
+où une lecture de registre était promise. Le défaut était **silencieux** — le
+repli donne la bonne réponse. `GDT::Init` sauve donc la base et la repose.
+
+
+<a id="mod-crc32"></a>
+
+#### 3.3.18. La somme de contrôle CRC-32C (`lib/crc32.hpp`)
+
+Un noyau a besoin d'une somme de contrôle bon marché : vérifier une table du
+firmware, détecter la corruption d'un bloc, indexer une chaîne. Les trois
+architectures savent en calculer une **dans le silicium**, et la différence avec
+une boucle logicielle se compte en ordre de grandeur.
+
+
+##### Le choix du polynôme, qui n'en est pas un
+
+Ce module calcule le **CRC-32C**, dit de Castagnoli — et non le CRC-32 de
+l'IEEE 802.3 que produisent gzip, PNG ou Ethernet. Les deux portent le même nom
+d'usage et ne donnent pas les mêmes valeurs.
+
+Ce n'est pas une préférence, c'est une contrainte :
+
+| Architecture | Polynômes que le matériel sait faire |
+| --- | --- |
+| x86_64 (SSE 4.2) | **Castagnoli seulement** |
+| AArch64 (ARMv8 CRC) | IEEE 802.3 *et* Castagnoli |
+| RISC-V (Zbc) | n'importe lequel — `clmul` est générique |
+
+L'instruction `crc32` du SSE 4.2 ne connaît qu'un polynôme, câblé. Retenir
+l'IEEE 802.3 reviendrait donc à renoncer à l'accélération sur x86_64,
+c'est-à-dire à renoncer à l'objet même du module. Le CRC-32C n'y perd rien : ses
+propriétés de détection sont meilleures sur les messages courts, et c'est lui
+qu'emploient iSCSI, SCTP, ext4 et btrfs.
+
+
+##### Deux niveaux de choix, et pourquoi ils ne sont pas au même endroit
+
+Le module superpose deux décisions qu'il serait tentant de confondre :
+
+```text
+compilation   →  quelle famille de processeurs ?   arch/current_crc32.hpp
+exécution     →  quelle génération de celle-ci ?   Crc32::IsAvailable()
+```
+
+La première est un `#if`, comme pour la pagination ou le contrôleur
+d'interruptions : une image ne tourne de toute façon que sur une architecture.
+La seconde ne peut pas l'être — le SSE 4.2 date de 2008, le jeu CRC d'ARMv8
+n'est obligatoire qu'à partir d'ARMv8.1, et un noyau bâti pour une famille doit
+tourner sur toutes ses générations. C'est le cinquième point de sélection
+d'architecture du noyau, après `current.hpp`, `current_paging.hpp`,
+`current_cache.hpp` et `current_smp.hpp`.
+
+Le contrat qu'un backend doit remplir tient en trois fonctions — `IsAvailable`,
+`Name`, `Update` — et il est délibérément minuscule : un backend ne décide de
+rien, il répond « je sais faire » et consomme un tampon. L'ensemencement,
+l'inversion finale et le choix restent au code générique. **C'est ce qui garantit
+que les quatre chemins s'accordent.**
+
+> Le découpage suit celui qu'emploie la [HAL Intel pour
+> Zephyr](https://github.com/intel/hal-intel) : un backend matériel mince,
+> ignorant de l'OS, sous une couche d'intégration qui en fait quelque chose
+> d'utilisable. Aucun code n'en a été repris — la structure seule est commune,
+> et c'est déjà celle des quatre autres points de sélection d'AuraOS.
+
+
+##### Ce que chaque architecture apporte
+
+**x86_64 — l'instruction `crc32`.** Elle prend un accumulateur dans un registre
+général et un opérande d'un à huit octets. Malgré son nom, elle n'appartient au
+SSE que par son bit de présence : elle ne touche aucun registre XMM. C'est ce
+qui la rend utilisable ici, alors que le noyau compile avec `-mno-sse` et ne
+sauve jamais l'état vectoriel à la commutation.
+
+Elle est appelée en assembleur en ligne plutôt que par les intrinsèques
+`_mm_crc32_u*` : celles-ci exigent `-msse4.2` sur l'unité de compilation
+entière, ce qui autoriserait le compilateur à émettre de vraies instructions SSE
+ailleurs dans le même fichier — et le noyau n'y survivrait pas. Détection par
+`CPUID.1:ECX[20]`.
+
+**AArch64 — les intrinsèques de l'ACLE.** `<arm_acle.h>` est un en-tête fourni
+par le *compilateur*, non par une bibliothèque C : il reste disponible en
+freestanding, où `-nostdinc++` a écarté tout le reste. `__crc32cd` consomme huit
+octets, `__crc32cb` un seul. L'extension n'est activée que sur la fonction qui
+en a besoin, par `[[gnu::target("crc")]]` : le reste du noyau continue de ne
+produire que des instructions du socle ARMv8.0. Détection par
+`ID_AA64ISAR0_EL1.CRC32`.
+
+**RISC-V — la construction, faute d'instruction.** C'est le cas intéressant :
+RISC-V **n'a pas d'instruction CRC**. L'extension Zbc offre `clmul`, la
+multiplication sans retenue — le produit de deux polynômes sur GF(2). C'est la
+brique, pas l'ouvrage.
+
+Un CRC est un reste de division polynomiale, et la division se ramène à deux
+multiplications quand on connaît d'avance le quotient de `x^64` par le
+polynôme : c'est la **réduction de Barrett**. Le calcul se fait entièrement en
+représentation réfléchie — celle où le CRC-32C vit déjà — sans jamais inverser
+un mot, grâce à l'identité `clmul(rev(u), rev(v)) = rev(clmul(u, v))` : le
+produit sans retenue commute avec l'inversion de bits.
+
+Pour quatre octets, en notant `s` l'état mêlé aux données :
+
+```text
+q   = clmul(s, MU)   tronqué à 32 bits      MU   = 0xDEA713F1
+crc = clmul(q, POLY) décalé de 32 bits      POLY = 0x105EC76F1
+```
+
+Deux multiplications par mot, là où la table demandait quatre lectures et quatre
+décalages. Détection par la chaîne `riscv,isa` du Device Tree — RISC-V n'expose
+aucun registre d'identification des extensions au mode superviseur, ce qui est
+une différence de fond avec les deux autres, où une instruction suffit à
+interroger le matériel lui-même.
+
+À défaut de tout cela, une table de 256 entrées bâtie **à la compilation** : le
+noyau n'exécute aucun constructeur statique, et une table calculée au démarrage
+serait une dépendance d'initialisation de plus à ordonner.
+
+
+##### Les constantes ne se relisent pas à l'œil
+
+Une erreur d'un seul bit dans `MU` ou `POLY` donnerait un CRC faux — mais
+parfaitement **stable et reproductible**, donc invisible tant qu'aucune seconde
+implémentation ne vient le contredire. C'est la forme de bogue la plus coûteuse :
+elle ne se manifeste que le jour où deux machines doivent s'entendre.
+
+Les constantes ont donc été dérivées puis vérifiées contre une implémentation de
+référence *avant* d'être écrites, et le test
+`crc32.somme_materielle_egale_la_table` refait cette vérification à chaque
+démarrage — **toutes les longueurs de 0 à 1024 octets**, mille vingt-cinq
+comparaisons, pour que chaque reliquat possible de la boucle large tombe juste.
+
+Un second test ferme la porte qui restait entrouverte : si le module retombait
+en silence sur sa table, la comparaison précédente deviendrait creuse — elle
+opposerait le chemin logiciel à lui-même et passerait avec éclat.
+`crc32.la_detection_est_suivie_d_effet` vérifie donc l'articulation et non le
+calcul : quand le backend dit savoir faire, le module doit l'employer.
+
+
+##### Deux réglages d'émulation qu'il a fallu corriger
+
+**Le modèle de processeur x86 par défaut de QEMU est trop ancien.** `qemu64`
+n'annonce pas le SSE 4.2, que tout x86_64 réel possède depuis 2008 : le noyau
+détectait correctement son absence et retombait — correctement — sur sa table.
+Le chemin matériel n'était donc jamais exercé par les tests, et un bogue s'y
+serait caché indéfiniment. La machine émulée demande désormais
+`-cpu qemu64,+sse4.2`.
+
+**Le filtre de profondeur du Device Tree écartait les nœuds de cœur.** La
+lecture de `riscv,isa` avait été placée après une garde qui n'accepte que les
+enfants directs de la racine — or les cœurs vivent à `/cpus/cpu@0`, un niveau
+plus bas. La propriété n'était jamais vue, `HasZbc()` répondait toujours
+`false`, et le RISC-V restait lui aussi sur sa table. Le symptôme était
+exactement celui d'une machine sans Zbc : rien, dans le comportement du noyau,
+ne distinguait les deux.
+
+
 <a id="ch-smp"></a>
 
 ### 3.4. Conception du sous-système SMP
@@ -2392,26 +2814,220 @@ servir jusqu'à la commutation est une corruption garantie.
 ---
 
 
+<a id="smp-placement"></a>
+
+#### 3.4.0.7. Les fils s'exécutent sur les cœurs secondaires
+
+C'est l'aboutissement du chapitre : `SpawnOn(cpu, ...)` crée un fil, le range
+dans la file du cœur visé, et le prévient. Le test place un fil sur chaque cœur
+secondaire et vérifie que **chacun s'est exécuté sur le cœur demandé** — pas
+ailleurs, et pas sur le cœur d'amorçage.
+
+##### Les cœurs secondaires entrent dans leur ordonnanceur
+
+Ils tournaient jusqu'ici dans une boucle d'attente ; ils entrent maintenant dans
+leur fil de repos. Le cœur s'exécute sur la pile où il se trouve, qui devient de
+fait le contexte de ce fil : la première fois qu'un autre fil lui rendra la main,
+c'est là qu'il reviendra.
+
+Le fil de repos garde ses trois devoirs : servir les IPI, traiter le travail
+qu'on lui confie, et rendre la main dès qu'un fil devient prêt. Il ne s'endort
+qu'une fois ces trois choses faites.
+
+##### Trois défauts, tous du même genre
+
+Ce passage a coûté trois corrections, et les trois relèvent du même oubli : **un
+état propre au cœur, initialisé une seule fois.**
+
+**1. Le Local APIC de chaque cœur restait éteint.** Ses registres sont
+bancarisés : tous les cœurs les voient à la même adresse, mais chacun voit les
+siens. `Prepare()` n'activait que celui du cœur d'amorçage.
+
+Le défaut était **invisible** tant que les cœurs secondaires interrogeaient les
+IPI à la main dans leur boucle d'attente : le travail se faisait par
+interrogation, jamais par interruption. Il n'est apparu qu'en les faisant dormir
+sur `hlt`, où seule une vraie interruption peut réveiller un cœur. L'activation
+est donc passée dans `InitialiseIpi()`, que chaque cœur appelle.
+
+> C'est le troisième état par cœur oublié après `MAIR_EL1`/`TCR_EL1` et la table
+> des gestionnaires d'interruption. Le motif est assez net pour servir de règle :
+> **tout ce qui est bancarisé doit être armé dans le chemin d'initialisation
+> locale, jamais dans celui du cœur d'amorçage.**
+
+**2. Publier du travail ne réveille personne.** Tant que les cœurs tournaient en
+boucle, poser une valeur en mémoire suffisait à ce qu'ils la voient. Un cœur
+endormi, lui, ne regarde rien. `RunOnSecondaries` et `SpawnOn` envoient donc un
+IPI après avoir publié — c'est précisément ce à quoi ces interruptions servent.
+
+**3. « En ligne » arrivait trop tôt.** Le cœur se déclarait prêt avant d'avoir
+créé son fil de repos — donc avant d'avoir pris les quatre pages de sa pile. Le
+cœur d'amorçage reprenait la main et poursuivait ; un test de mémoire, un instant
+plus tard, trouvait douze pages manquantes et les attribuait à une fuite qui
+n'existait pas.
+
+Un cœur ne se déclare désormais en ligne qu'**entièrement** initialisé. C'est
+aussi plus honnête : « en ligne » doit vouloir dire « utilisable ».
+
+##### Un test qui attendait la mauvaise chose
+
+Le test de placement guettait les marqueurs écrits par les fils. Or un fil écrit
+son marqueur *avant* d'appeler `Exit` — il lui reste à basculer. Sur x86_64 et
+RISC-V, la commutation était assez rapide pour que la suite passe ; sur AArch64,
+non, et `Reap` ne trouvait rien à reprendre.
+
+Le test attend maintenant les **terminaisons** et non les marqueurs. La leçon
+vaut d'être retenue : dans un test de concurrence, attendre un effet visible de
+loin n'équivaut pas à attendre que l'opération soit finie.
+
+##### Ce qui reste
+
+`Spawn` sans cœur désigné place toujours sur le cœur appelant : il n'y a pas
+encore d'équilibrage (§3.4.19), et donc aucun choix à faire. L'affinité est
+stricte — un cœur, pas un masque — parce que c'est tout ce dont le placement a
+besoin ; l'élargir demandera la migration (§3.4.18).
+
+La préemption d'un fil placé sur un cœur secondaire, elle, est venue juste
+après, et fait l'objet du [§3.4.0.9](#smp-timer-livre) : chaque cœur arme
+désormais sa propre minuterie, et la bascule a lieu en sortie d'interruption.
+Un fil qui ne rend jamais la main n'y monopolise plus son cœur.
+
+---
+
+
 <a id="smp-reste"></a>
 
-#### 3.4.0.7. Ce qui n'est pas fait
+#### 3.4.0.8. Ce qui n'est pas fait
 
 | Étape | État |
 | --- | --- |
-| Minuterie par cœur (§3.4.15) | le tick alimente l'ordonnanceur du **cœur d'amorçage** seul. ARM et RISC-V ont déjà une minuterie par cœur — il suffit de l'armer à l'arrivée du secondaire ; x86_64 demande le portage vers le timer de l'APIC local |
-| IPI de réordonnancement (§3.4.16) | la raison existe, l'action non |
-| Affinité, migration, équilibrage (§3.4.17-19) | rien — et sans minuterie par cœur, un fil confié à un secondaire ne serait jamais préempté |
+| Migration (§3.4.18) | rien — l'affinité est fixée à la création |
+| Équilibrage de charge (§3.4.19) | rien — `Spawn` sans cœur désigné reste sur place |
 | ASID / PCID (§9 bis) | le *shootdown* purge encore le tampon entier |
-| SLUB (§3.4.31) | `PerCpu<T>` existe maintenant, le cache par cœur peut être écrit |
+| SLUB (§3.4.31) | `PerCpu<T>` existe, le cache par cœur peut être écrit |
 
-**Une limite à nommer.** Les cœurs secondaires ont leur ordonnanceur et leur fil
-de repos, mais **aucun fil ne leur est encore confié** : `Spawn` place toujours
-le fil sur le cœur appelant. Le placement demande l'affinité (§3.4.17) et l'IPI
-de réordonnancement (§3.4.16) pour prévenir le cœur destinataire — sans quoi il
-resterait au repos, ignorant qu'on lui a donné du travail.
+La **minuterie par cœur** (§3.4.15) et la **préemption réelle** (§3.4.16) ne
+figurent plus ici : elles ont été faites, et sont décrites au
+[§3.4.0.9](#smp-timer-livre).
 
-C'est la prochaine marche, et elle est courte : les deux mécanismes existent
-déjà, il ne manque que leur raccordement.
+**La prochaine marche est la migration.** L'affinité est aujourd'hui fixée à la
+création d'un fil ; la desserrer — déplacer un fil d'un cœur surchargé vers un
+cœur au repos — suppose d'arrêter le fil, de le retirer d'une file, de l'insérer
+dans une autre et de prévenir le cœur d'arrivée. Tout est en place pour le faire
+sauf le geste lui-même.
+
+---
+
+
+<a id="smp-timer-livre"></a>
+
+#### 3.4.0.9. La minuterie par cœur, et la préemption réelle
+
+Un fil placé sur un cœur secondaire y tournait, mais rien ne l'en délogeait :
+le tick n'existait que sur le cœur d'amorçage, et la bascule n'était déclenchée
+que par un `Yield()` explicite. Deux manques, comblés ensemble.
+
+##### Une minuterie par cœur
+
+`HAL::Timer` distingue désormais deux rôles :
+
+| Rôle | Surface | Qui l'entretient |
+| --- | --- | --- |
+| Horloge murale | `Ticks`, `UptimeMs`, `SleepMs`, `SetHandler` | le seul cœur d'amorçage |
+| Préemption | `SetLocalHandler` — un rappel appelé sur **chaque** cœur, à chaque battement de *sa* minuterie | tous |
+
+`Init` établit la base de temps commune et arme la minuterie du cœur
+d'amorçage. `InitLocal`, appelé par chaque cœur secondaire à son arrivée, arme
+la sienne sur cette même base. Le rappel de préemption est posé une fois, avant
+tout démarrage de cœur secondaire ; chacun le lit tel quel, la barrière du
+réveil suffisant à le rendre visible.
+
+Le détail dépend de l'architecture :
+
+| Architecture | Ce qu'`InitLocal` arme | Support de l'échéance |
+| --- | --- | --- |
+| AArch64 | `CNTV_CVAL_EL0` + `CNTV_CTL_EL0`, PPI 27 démasqué au GIC | `CNTV_CVAL_EL0` lui-même : bancarisé, il retient la dernière échéance, aucun état partagé |
+| RISC-V 64 | `SBI SetTimer` pour le hart, `sie.STIE` déjà posé | un tableau d'échéances indexé par l'identifiant **logique** du hart — `mtimecmp` n'est pas relisible en mode superviseur |
+| x86_64 | timer du Local APIC : LVT Timer périodique, diviseur, décompte initial | le rechargement automatique du mode périodique |
+
+Sur AArch64 et RISC-V, une seule minuterie, déjà bancarisée : il ne restait qu'à
+l'armer sur chaque cœur au lieu du seul cœur d'amorçage. Sur x86_64, le PIT
+8254 est un périphérique unique câblé sur l'IRQ 0 du PIC — seul le cœur
+d'amorçage le reçoit. Il fallait le **timer du Local APIC**, qui lui est
+intégré à chaque cœur. Sa fréquence d'entrée n'est écrite nulle part : le
+premier cœur secondaire qui en a besoin la **mesure**, en laissant le timer
+décompter pendant un nombre connu de battements de l'horloge murale — celle du
+cœur d'amorçage, déjà en marche et visible de tous. Le décompte obtenu est
+réutilisé par les autres cœurs : la cadence est celle du bus, commune à toute
+la puce. Le cœur d'amorçage, lui, garde le PIT pour l'horloge murale.
+
+> Une première version calibrait contre le canal 2 du PIT et son bit de porte
+> du haut-parleur. L'émulation de ce bit est capricieuse : la boucle
+> d'attente ne se terminait pas, et trois cœurs bloqués dedans dépassaient le
+> délai des tests. Mesurer contre un compteur qui tourne déjà — `Ticks()` — est
+> plus simple et ne dépend d'aucun registre exotique.
+
+##### La bascule en sortie d'interruption
+
+Armer la minuterie ne suffit pas : le gestionnaire de tick ne commute rien, il
+lève un drapeau. Tant que ce drapeau n'était consulté que par `Yield()`, un fil
+qui ne cédait jamais la main n'était jamais délogé.
+
+`kernel::sched::OnInterruptReturn()` est le point de bascule. Chaque répartiteur
+d'interruption l'appelle en **fin** de traitement d'une interruption matérielle,
+la pile prête à être déroulée. Il ne fait quelque chose que si un tick a
+réellement demandé un réordonnancement, et seulement si la préemption est permise
+sur ce cœur. La commutation elle-même a lieu les interruptions masquées, sur la
+pile du fil interrompu ; au prochain retour vers ce fil, l'exécution reprend au
+même point et la séquence de retour d'interruption se déroule normalement.
+
+##### Trois défauts, encore du même genre
+
+**1. Un fil neuf démarrait les interruptions masquées.** Sur x86_64, `popfq`
+restaure un `RFLAGS` initial qui porte `IF` : un fil neuf a toujours les
+interruptions ouvertes. Sur AArch64 et RISC-V, la commutation de contexte ne
+touche ni `DAIF` ni `sstatus.SIE`. Un fil élu **depuis le répartiteur
+d'interruption** — donc masqué — héritait de cet état : il s'exécutait
+interruptions coupées et ne pouvait plus jamais être préempté. Une boucle sans
+point de cession y figeait le cœur. Le trampoline de démarrage des deux
+architectures ouvre maintenant les interruptions avant d'appeler le corps du
+fil, alignant leur comportement sur celui du x86_64.
+
+> C'est exactement le motif des trois défauts du [§3.4.0.7](#smp-placement) : un
+> état, ici l'état d'interruption, correct sur un chemin (la cession volontaire,
+> depuis un contexte où les interruptions sont ouvertes) et faux sur l'autre (la
+> préemption, depuis un contexte où elles sont coupées).
+
+**2. Le cœur au repos faisait osciller le drapeau de réordonnancement.** Le fil
+de repos passait par la politique d'ordonnancement comme un fil ordinaire : son
+quantum s'épuisait, le drapeau se levait, `OnInterruptReturn` le consommait en
+le réélisant lui-même — sans effet utile, mais en rendant le drapeau d'un cœur
+inoccupé impossible à observer de l'extérieur. Le fil de repos ne consomme
+désormais pas de quantum : il ne rend la main que lorsqu'un vrai fil devient
+prêt.
+
+**3. Le verrou de la réserve de fils devenait préemptible.** `g_pool_lock`
+était un `Spinlock` ordinaire. Pris par du code de fil — `Spawn`, `Reap` — il
+pouvait maintenant être interrompu par un tick qui commuterait vers un fil qui
+le reprendrait aussitôt. Il est devenu un `IrqSpinlock` : masquer les
+interruptions le temps de la section critique ferme cette fenêtre.
+
+##### Ce que les tests prouvent
+
+Deux tests s'ajoutent à la phase `Smp` :
+
+- **`la_minuterie_des_secondaires_bat`** — le compteur de ticks de
+  l'ordonnanceur d'un cœur secondaire au repos avance : sa minuterie bat.
+- **`un_fil_non_cooperatif_est_preempte`** — deux fils sur un même cœur
+  secondaire, dont aucun n'appelle jamais `Yield`. La victime progresse quand
+  même jusqu'au bout, le vorace tourne en parallèle, et le compteur de
+  commutations du cœur augmente : la minuterie partage réellement le cœur entre
+  eux.
+
+Les tests d'ordonnancement qui inspectaient la file juste après y avoir rangé
+un lot de fils ont dû être placés sous un garde suspendant la préemption : sans
+lui, un tick pouvait élire l'un des fils avant que le test n'ait fini son
+installation. C'est la même leçon qu'au [§3.4.0.7](#smp-placement) — un test de
+concurrence ne doit rien supposer de stable qui ne le soit pas.
 
 ---
 
@@ -2425,13 +3041,14 @@ déjà, il ne manque que leur raccordement.
 | 3.4.1 – 3.4.2 | **fait** | `cpu/cpu_id.hpp`, `cpu/cpu_local.hpp`, `cpu/topology.hpp`, lecture MADT et Device Tree |
 | 3.4.3 – 3.4.7 | **fait** | `cpu/smp.hpp`, `arch/*/smp.hpp`, `arch/current_smp.hpp`, trampoline x86_64, PSCI, SBI HSM — **quatre cœurs en ligne sur les trois architectures** |
 | 3.4.8 | **partiel** | le registre per-CPU est armé et `Cpu::Current()` s'y appuie ; `PerCpu<T>` reste à écrire |
-| 3.4.15, 3.4.21 | **partiel** | le Generic Timer ARM et le comparateur SBI sont déjà par cœur ; `HAL::CPU::Relax()` existe depuis le jalon 1 |
+| 3.4.21 | **fait** | `HAL::CPU::Relax()` existe depuis le jalon 1 |
 | 3.4.9 | **fait** | `cpu/ipi.hpp` — champ de bits par cœur, trois backends (ICR, SGI, `sbi_send_ipi`) |
 | 3.4.20 | **fait** | `cpu/shootdown.hpp` — invalidation distante **avec attente des accusés**, et le crochet qui empêche l'interblocage |
 | 3.4.8 (suite) | **fait** | `cpu/per_cpu.hpp` — une case par cœur, alignée sur une ligne de cache |
 | 3.4.10 – 3.4.14 | **fait** | `sched/` — préemption imbriquée, `Thread` et ses six états, fil de repos, `LocalScheduler`, tourniquet à priorités |
-| 3.4.15 | **partiel** | le tick alimente l'ordonnanceur du cœur d'amorçage ; les secondaires n'ont pas encore le leur |
-| 3.4.16 – 3.4.19, 3.4.21 – 3.4.30 | à faire | IPI de réordonnancement, affinité, migration, équilibrage |
+| 3.4.15 | **fait** | `HAL::Timer::InitLocal` — minuterie par cœur : comparateur bancarisé sur ARM et RISC-V, timer du Local APIC calibré sur x86_64. Voir [§3.4.0.9](#smp-timer-livre) |
+| 3.4.16 – 3.4.17 | **fait** | IPI de réordonnancement, bascule en sortie d'interruption (`OnInterruptReturn`), affinité stricte, `SpawnOn` — un fil non coopératif est réellement préempté sur le cœur visé |
+| 3.4.18 – 3.4.19, 3.4.23, 3.4.27 – 3.4.30 | à faire | migration, équilibrage, STUB, deux tests |
 
 Le détail de ce qui a été écrit, et des trois défauts que seule l'exécution
 multi-cœur a révélés, est en [§3.4.0](#smp-livre).
@@ -3172,6 +3789,14 @@ Avant de créer un scheduler global, implémenter un scheduler local par CPU.
 <a id="smp-15"></a>
 
 #### 3.4.15. Timer par CPU
+
+> **Fait.** `HAL::Timer` sépare l'horloge murale — tenue par le seul cœur
+> d'amorçage — de la minuterie de préemption, armée sur chaque cœur par
+> `HAL::Timer::InitLocal`. Comparateur bancarisé sur AArch64 (`CNTV_*_EL0`) et
+> RISC-V (`SBI SetTimer` par hart) ; timer du Local APIC sur x86_64, sa cadence
+> mesurée une fois contre l'horloge murale puis réutilisée par tous les cœurs.
+> Le récit est au [§3.4.0.9](#smp-timer-livre) ; ce qui suit est le cahier des
+> charges d'origine.
 
 - **Transformer le timer en véritable timer local SMP.**
 

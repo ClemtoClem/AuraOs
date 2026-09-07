@@ -1,16 +1,44 @@
 #include "hal/interrupt.hpp"
 
+#include "acpi.hpp"
 #include "arch/x86_64/arch_registers.hpp"
 #include "hal/cpu.hpp"
 #include "idt.hpp"
+#include "ioapic.hpp"
 #include "kernel/panic.hpp"
+#include "lapic.hpp"
 #include "pic.hpp"
+#include "sched/preempt.hpp"
 
 namespace HAL::Interrupt {
 
 namespace {
 
     Handler g_handlers[VECTOR_COUNT] = {};
+
+    /**
+     * @brief Qui route les interruptions de périphériques.
+     *
+     * Faux tant que `InitRouting` n'a pas réussi : le PIC 8259A tient alors le
+     * rôle, comme au tout premier instant du démarrage. Vrai ensuite, et le PIC
+     * est définitivement masqué.
+     *
+     * Le drapeau conditionne trois choses qui doivent changer **ensemble** : le
+     * masquage d'une ligne, son acquittement, et la détection des interruptions
+     * fantômes. Acquitter le PIC alors que l'IO-APIC route laisserait le Local
+     * APIC croire l'interruption toujours en service, et plus rien de priorité
+     * égale ou moindre ne serait délivré.
+     */
+    bool g_ioapic_routing = false;
+
+    /**
+     * @brief Cœur destinataire des interruptions de périphériques.
+     *
+     * Le cœur d'amorçage, et lui seul, pour l'instant : l'IO-APIC sait viser
+     * n'importe lequel, mais répartir les lignes suppose de savoir laquelle
+     * charge quel cœur — c'est l'affaire de l'équilibrage, pas du routage.
+     */
+    std::uint32_t g_irq_destination = 0;
 
     /// Libellés des 32 exceptions architecturales, pour les messages de panique.
     const char* const EXCEPTION_NAMES[32] = {
@@ -80,7 +108,50 @@ bool InitLocal(void) {
     // L'IDT est batie une fois, mais chaque cœur doit charger son registre
     // IDTR : celui d'un cœur fraichement reveille est nul.
     x86_64::IDT::Load();
+
+    // Le bit d'activation du Local APIC est bancarise : celui d'un cœur
+    // fraichement reveille est a zero, et il ne recevrait alors ni IPI, ni
+    // minuterie locale, ni ligne routee par l'IO-APIC. Sans effet tant que la
+    // projection n'existe pas — le cœur d'amorçage repassera par la seconde
+    // phase.
+    (void)x86_64::LocalApic::EnableLocal();
     return true;
+}
+
+bool InitRouting(void) {
+    // 1. Les registres du Local APIC : c'est lui qui acquittera desormais.
+    if (!x86_64::LocalApic::Map() || !x86_64::LocalApic::EnableLocal()) {
+        return false;
+    }
+
+    // 2. Le routeur. Sans lui, rien a basculer : le PIC reste en poste.
+    if (!x86_64::IoApic::Init()) {
+        return false;
+    }
+
+    // 3. Le destinataire : le cœur qui execute cet appel, soit celui d'amorçage.
+    g_irq_destination = x86_64::LocalApic::CurrentId();
+
+    // 4. Le PIC est mis hors circuit. Le laisser actif ferait delivrer chaque
+    //    ligne deux fois — une par contrôleur — et l'un des deux acquittements
+    //    manquerait toujours.
+    x86_64::PIC::Disable();
+
+    // Rien n'est route ici : chaque ligne l'est au moment ou un pilote la
+    // demasque, et **seulement** celles-la.
+    //
+    // Router les seize lignes heritees d'avance paraissait plus simple, et
+    // c'etait faux : l'IRQ 0 de l'horloge est redirigee vers la ligne globale 2,
+    // mais l'IRQ 2 — la cascade du PIC, qui n'a plus aucun sens ici — y tombe
+    // aussi par identite. La seconde ecriture ecrasait la premiere, et l'horloge
+    // delivrait le vecteur 34 au lieu de 32 : un vecteur sans gestionnaire, donc
+    // ignore en silence. Le noyau n'avait plus de tick, et rien ne le disait.
+    g_ioapic_routing = true;
+    return true;
+}
+
+const char* ControllerName(void) {
+    return g_ioapic_routing ? "IO-APIC + Local APIC" : "PIC 8259A";
 }
 
 bool Register(std::uint32_t vector, Handler handler) {
@@ -104,14 +175,40 @@ std::uint32_t ToVector(std::uint32_t irq) {
 }
 
 void Mask(std::uint32_t irq) {
+    if (g_ioapic_routing) {
+        x86_64::IoApic::Mask(x86_64::Acpi::TranslateIrq(irq).gsi);
+        return;
+    }
     x86_64::PIC::Mask(static_cast<std::uint8_t>(irq));
 }
 
 void Unmask(std::uint32_t irq) {
+    if (g_ioapic_routing) {
+        // La redirection est posee ici, et pas avant : c'est la demande d'un
+        // pilote qui designe la ligne, et elle seule. Router d'avance toutes les
+        // lignes heritees ferait s'ecraser entre elles celles que le firmware a
+        // redirigees — voir la note d'`InitRouting`.
+        const auto routing = x86_64::Acpi::TranslateIrq(irq);
+
+        if (!x86_64::IoApic::Route(routing.gsi,
+                                   static_cast<std::uint8_t>(ToVector(irq)),
+                                   g_irq_destination, routing.level,
+                                   routing.active_low)) {
+            return;
+        }
+        x86_64::IoApic::Unmask(routing.gsi);
+        return;
+    }
     x86_64::PIC::Unmask(static_cast<std::uint8_t>(irq));
 }
 
 void EndOfInterrupt(std::uint32_t irq) {
+    if (g_ioapic_routing) {
+        // L'IO-APIC ne s'acquitte pas : c'est le Local APIC du cœur qui a recu
+        // l'interruption qui tient le registre en service.
+        x86_64::LocalApic::EndOfInterrupt();
+        return;
+    }
     x86_64::PIC::EndOfInterrupt(static_cast<std::uint8_t>(irq));
 }
 
@@ -130,8 +227,11 @@ extern "C" void x86_64_InterruptDispatch(x86_64::Registers* registers) {
         const auto irq = static_cast<std::uint8_t>(vector - x86_64::PIC::VECTOR_BASE);
 
         // Une interruption fantôme ne correspond à aucun périphérique : la
-        // traiter enverrait un EOI de trop et désynchroniserait le PIC.
-        if (x86_64::PIC::IsSpurious(irq)) {
+        // traiter enverrait un EOI de trop et désynchroniserait le PIC. Sous
+        // l'IO-APIC la question ne se pose plus : le Local APIC délivre ses
+        // fantômes sur son propre vecteur (0xFF), qui n'exige aucun
+        // acquittement et n'a donc pas de gestionnaire.
+        if (!g_ioapic_routing && x86_64::PIC::IsSpurious(irq)) {
             return;
         }
 
@@ -140,7 +240,11 @@ extern "C" void x86_64_InterruptDispatch(x86_64::Registers* registers) {
             handler(frame);
         }
 
-        x86_64::PIC::EndOfInterrupt(irq);
+        EndOfInterrupt(irq);
+
+        // Point de bascule : si un tick a demandé un réordonnancement, il a lieu
+        // ici, la pile d'interruption prête à être déroulée.
+        kernel::sched::OnInterruptReturn();
         return;
     }
 
@@ -148,6 +252,12 @@ extern "C" void x86_64_InterruptDispatch(x86_64::Registers* registers) {
     if (Handler handler = g_handlers[vector]; handler != nullptr) {
         const Frame frame = BuildFrame(registers);
         handler(frame);
+
+        // Les vecteurs au-dessus des exceptions architecturales (IPI, timer de
+        // l'APIC) sont eux aussi un point de bascule sûr.
+        if (vector >= 32) {
+            kernel::sched::OnInterruptReturn();
+        }
         return;
     }
 

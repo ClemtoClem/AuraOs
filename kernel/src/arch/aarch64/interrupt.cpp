@@ -5,6 +5,7 @@
 #include "gic.hpp"
 #include "hal/cpu.hpp"
 #include "kernel/panic.hpp"
+#include "sched/preempt.hpp"
 
 namespace HAL::Interrupt {
 
@@ -61,6 +62,19 @@ bool InitLocal(void) {
     // bancarisee par cœur, et celle d'un cœur reveille est au repos.
     aarch64::GIC::InitLocal();
     return true;
+}
+
+bool InitRouting(void) {
+    // Rien a faire. Le GIC de la machine `virt` vit a 0x0800'0000, sous la
+    // limite de la fenetre de peripheriques que l'espace du noyau projette a
+    // l'identique : il est atteignable des `Init`, et le routage etabli alors
+    // est deja le definitif. C'est le x86_64, dont le Local APIC et l'IO-APIC
+    // sont bien au-dela de cette fenetre, qui impose cette seconde phase.
+    return true;
+}
+
+const char* ControllerName(void) {
+    return aarch64::GIC::VersionName();
 }
 
 bool Register(std::uint32_t vector, Handler handler) {
@@ -128,6 +142,9 @@ extern "C" void aarch64_ExceptionDispatch(aarch64::Registers* registers) {
             // signalera plus aucune.
             aarch64::GIC::EndOfInterrupt(intid);
         }
+
+        // File du GIC vidée : point de bascule sûr si un tick l'a demandé.
+        kernel::sched::OnInterruptReturn();
         return;
     }
 

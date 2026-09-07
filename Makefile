@@ -221,7 +221,11 @@ endif
 # minuterie.
 # Marqueur imprime par kmain en fin de sequence. Volontairement mecanique :
 # c'est un contrat avec le noyau, pas une phrase destinee au lecteur.
-TEST_MARKER   := \[BOOT\] amorçage termine
+# Volontairement en ASCII pur, et il doit le rester : ce marqueur est compare
+# caractere par caractere a ce que le noyau imprime, et une cedille perdue au
+# passage d'un editeur ferait echouer les tests des trois architectures sans que
+# rien n'ait change dans le noyau. C'est arrive deux fois.
+TEST_MARKER   := \[BOOT\] amorcage termine
 FAILURE_MARK  := FAILED
 # Le noyau annonce les processeurs qu'il a reconnus dans les tables du firmware.
 # En exiger exactement $(CPUS) ferme la boucle ouverte par -smp : une detection
@@ -438,6 +442,8 @@ help:
 	@echo "  make TESTS=0         Construit sans les tests noyau embarques"
 	@echo "  make CPUS=<n>        Nombre de cœurs emules (defaut $(CPUS))"
 	@echo "  make NODES=<n>       Nombre de noeuds NUMA emules (defaut $(NODES))"
+	@echo "  make ARCH=aarch64 GIC=3   Emule un GICv3 (registres systeme) au lieu du v2"
+	@echo "  make ARCH=riscv64 SV=48   Batit la pagination Sv48 (4 niveaux) au lieu de Sv39"
 	@echo ""
 	@echo "Execution :"
 	@echo "  make run ARCH=<arch> Demarre QEMU sur l'image choisie"

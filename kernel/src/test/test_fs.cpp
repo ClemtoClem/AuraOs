@@ -43,11 +43,11 @@ REGISTER_TEST(path, decoupage, kernel::test::Phase::Core, 80) {
     KTEST_EXPECT_FALSE(PathView{"a/b"}.IsAbsolute());
     KTEST_EXPECT_TRUE(PathView{""}.IsEmpty());
 
-    // Les separateurs repetes et les composants vides ne comptent pas.
+    // Les séparateurs répètes et les composants vides ne comptent pas.
     KTEST_EXPECT_EQ(PathView{"/a//b///c/"}.ComponentCount(), std::size_t{3});
     KTEST_EXPECT_EQ(PathView{"/"}.ComponentCount(), std::size_t{0});
 
-    // « . » designe le repertoire courant : le traverser ne mene nulle part.
+    // « . » désigne le repertoire courant : le traverser ne mene nulle part.
     KTEST_EXPECT_EQ(PathView{"/a/./b/."}.ComponentCount(), std::size_t{2});
 
     KTEST_EXPECT_TRUE(PathView{"/etc/config"}.Name() == StringView{"config"});
@@ -72,8 +72,8 @@ REGISTER_TEST(path, normalisation, kernel::test::Phase::Core, 81) {
 }
 
 REGISTER_TEST(path, on_ne_sort_pas_de_la_racine, kernel::test::Phase::Core, 82) {
-    // C'est la regle qui ferme l'evasion par chemin fabrique : sans elle,
-    // « /../../etc » designerait quelque chose hors du montage.
+    // C'est la règle qui ferme l'evasion par chemin fabrique : sans elle,
+    // « /../../etc » désignerait quelque chose hors du montage.
     const NormalisedPath evasion = Normaliser("/../../../etc");
     KTEST_ASSERT_EQ(evasion.Count(), std::size_t{1});
     KTEST_EXPECT_TRUE(evasion[0] == StringView{"etc"});
@@ -86,7 +86,7 @@ REGISTER_TEST(path, bornes_respectees, kernel::test::Phase::Core, 83) {
     NormalisedPath resultat;
 
     // Un chemin plus profond que MAX_DEPTH est refuse, jamais tronque : une
-    // troncature silencieuse designerait un autre fichier que celui demande.
+    // troncature silencieuse désignerait un autre fichier que celui demande.
     const auto trop_profond = kernel::fs::Normalise(
         PathView{"/1/2/3/4/5/6/7/8/9/10/11/12/13/14/15/16/17"}, resultat);
     KTEST_ASSERT_TRUE(trop_profond.IsError());
@@ -112,7 +112,7 @@ REGISTER_TEST(vfs, racine_montee, kernel::test::Phase::Late, 60) {
     KTEST_ASSERT_TRUE(racine.IsOk());
     KTEST_EXPECT_EQ(racine.Value().kind, NodeKind::Directory);
 
-    // Un chemin inexistant doit etre refuse, non fabrique à la volee.
+    // Un chemin inexistant doit être refuse, non fabrique à la volée.
     KTEST_EXPECT_TRUE(Vfs().Stat("/inexistant").IsError());
     KTEST_EXPECT_EQ(Vfs().Stat("/inexistant").Error(), FsError::NotFound);
 }
@@ -126,14 +126,14 @@ REGISTER_TEST(vfs, creation_et_lecture, kernel::test::Phase::Late, 61) {
     KTEST_ASSERT_TRUE(ecrit.IsOk());
     KTEST_EXPECT_EQ(ecrit.Value(), std::uint64_t{sizeof(message)});
 
-    // La taille suit l'ecriture, et le fichier est visible par le chemin.
+    // La taille suit l’écriture, et le fichier est visible par le chemin.
     const auto stat = Vfs().Stat("/essai.txt");
     KTEST_ASSERT_TRUE(stat.IsOk());
     KTEST_EXPECT_EQ(stat.Value().size, std::uint64_t{sizeof(message)});
     KTEST_EXPECT_EQ(stat.Value().kind, NodeKind::File);
 
     // Relu par une seconde ouverture : c'est bien le contenu qui persiste, et
-    // non l'etat du descripteur.
+    // non l’état du descripteur.
     auto relecture = Vfs().Open("/essai.txt", OpenMode::Read);
     KTEST_ASSERT_TRUE(relecture.IsOk());
 
@@ -143,7 +143,7 @@ REGISTER_TEST(vfs, creation_et_lecture, kernel::test::Phase::Late, 61) {
     KTEST_EXPECT_EQ(lu.Value(), std::uint64_t{sizeof(message)});
     KTEST_EXPECT_TRUE(StringView{tampon} == StringView{message});
 
-    // Lire au-dela de la fin rend zero, et non une erreur : l'appelant apprend
+    // Lire au-delà de la fin rend zero, et non une erreur : l'appelant apprend
     // ainsi qu'il a atteint le bout.
     const auto apres = relecture.Value().Read(tampon, sizeof(tampon));
     KTEST_ASSERT_TRUE(apres.IsOk());
@@ -157,7 +157,7 @@ REGISTER_TEST(vfs, repertoires, kernel::test::Phase::Late, 62) {
     KTEST_ASSERT_TRUE(Vfs().MakeDirectory("/dossier").IsOk());
     KTEST_ASSERT_TRUE(Vfs().MakeDirectory("/dossier/sous").IsOk());
 
-    // Un second appel au meme endroit doit echouer, non ecraser.
+    // Un second appel au meme endroit doit échouer, non écraser.
     const auto encore = Vfs().MakeDirectory("/dossier");
     KTEST_ASSERT_TRUE(encore.IsError());
     KTEST_EXPECT_EQ(encore.Error(), FsError::AlreadyExists);
@@ -167,7 +167,7 @@ REGISTER_TEST(vfs, repertoires, kernel::test::Phase::Late, 62) {
     KTEST_ASSERT_TRUE(fichier.Value().Write("x", 1).IsOk());
     fichier.Value().Close();
 
-    // Le parcours doit rendre les deux entrees, puis s'arreter.
+    // Le parcours doit rendre les deux entrees, puis s’arrêter.
     std::size_t vues = 0;
     for (std::size_t index = 0; index < 8; ++index) {
         const auto entree = Vfs().ReadDirectory("/dossier", index);
@@ -179,7 +179,7 @@ REGISTER_TEST(vfs, repertoires, kernel::test::Phase::Late, 62) {
     }
     KTEST_EXPECT_EQ(vues, std::size_t{2});
 
-    // Un repertoire non vide ne s'efface pas : la regle protege les fichiers
+    // Un repertoire non vide ne s'efface pas : la règle protege les fichiers
     // qu'il contient d'une disparition silencieuse.
     const auto refus = Vfs().Remove("/dossier");
     KTEST_ASSERT_TRUE(refus.IsError());
@@ -217,7 +217,7 @@ REGISTER_TEST(tmpfs, le_quota_est_respecte, kernel::test::Phase::Late, 64) {
     auto& frames = kernel::memory::PhysicalMemory();
 
     // Un tmpfs a soi, avec un quota minuscule : le tmpfs racine est bien trop
-    // grand pour qu'on puisse l'epuiser sans mettre la machine en peril.
+    // grand pour qu'on puisse l’épuiser sans mettre la machine en peril.
     kernel::fs::Tmpfs petit(frames, 4);
     KTEST_ASSERT_TRUE(petit.IsReady());
     KTEST_EXPECT_EQ(petit.PageQuota(), std::uint64_t{4});
@@ -235,8 +235,8 @@ REGISTER_TEST(tmpfs, le_quota_est_respecte, kernel::test::Phase::Late, 64) {
     }
     KTEST_EXPECT_EQ(petit.UsedPages(), std::uint64_t{4});
 
-    // ...la cinquieme est refusee. Sans ce plafond, une seule copie epuiserait
-    // la RAM, et la machine mourrait sur une allocation sans rapport.
+    // ...la cinquième est refusée. Sans ce plafond, une seule copie épuiserait
+    // la RAM, et la machine dysfonctionnerait sur une allocation sans rapport.
     const auto trop = cree.Value()->Write(4 * sizeof(page), page, sizeof(page));
     KTEST_ASSERT_TRUE(trop.IsError());
     KTEST_EXPECT_EQ(trop.Error(), FsError::NoSpace);
@@ -281,8 +281,8 @@ REGISTER_TEST(symlink, resolution_transparente, kernel::test::Phase::Late, 67) {
 
     KTEST_ASSERT_TRUE(Vfs().MakeSymlink("/joli_nom", "/vrai_nom").IsOk());
 
-    // Ouvrir par le lien doit ouvrir la cible : c'est toute la raison d'etre
-    // d'un lien, et c'est ce qui permettra a /dev/disk0 de designer un noeud
+    // Ouvrir par le lien doit ouvrir la cible : c'est toute la raison d'être
+    // d'un lien, et c'est ce qui permettra a /dev/disk0 de designer un nœud
     // dont le nom brut est illisible.
     auto par_lien = Vfs().Open("/joli_nom", OpenMode::Read);
     KTEST_ASSERT_TRUE(par_lien.IsOk());
@@ -294,7 +294,7 @@ REGISTER_TEST(symlink, resolution_transparente, kernel::test::Phase::Late, 67) {
     par_lien.Value().Close();
 
     // Stat suit le lien ; lstat rend le lien lui-meme. La distinction n'est pas
-    // cosmetique : c'est elle qui dit à un outil qu'il regarde un alias.
+    // cosmétique : c'est elle qui dit à un outil qu'il regarde un alias.
     const auto suivi = Vfs().Stat("/joli_nom");
     KTEST_ASSERT_TRUE(suivi.IsOk());
     KTEST_EXPECT_EQ(suivi.Value().kind, NodeKind::File);
@@ -334,7 +334,7 @@ REGISTER_TEST(symlink, traversee_de_repertoire, kernel::test::Phase::Late, 69) {
     KTEST_ASSERT_TRUE(fichier.Value().Write("ok", 2).IsOk());
     fichier.Value().Close();
 
-    // Un lien au milieu d'un chemin doit etre traverse, pas seulement à la fin.
+    // Un lien au milieu d'un chemin doit être traverse, pas seulement à la fin.
     KTEST_ASSERT_TRUE(Vfs().MakeSymlink("/raccourci", "/reel").IsOk());
     const auto a_travers = Vfs().Stat("/raccourci/donnee");
     KTEST_ASSERT_TRUE(a_travers.IsOk());
@@ -353,9 +353,9 @@ REGISTER_TEST(symlink, traversee_de_repertoire, kernel::test::Phase::Late, 69) {
 }
 
 REGISTER_TEST(symlink, la_boucle_est_bornee, kernel::test::Phase::Late, 70) {
-    // Deux liens qui se designent l'un l'autre : sans plafond, la resolution
+    // Deux liens qui se désignent l'un l'autre : sans plafond, la resolution
     // tournerait indéfiniment dans le noyau, verrou tenu. C'est la premiere
-    // chose qu'un lien symbolique rend possible, et elle doit etre fermee.
+    // chose qu'un lien symbolique rend possible, et elle doit être fermée.
     KTEST_ASSERT_TRUE(Vfs().MakeSymlink("/boucle_a", "/boucle_b").IsOk());
     KTEST_ASSERT_TRUE(Vfs().MakeSymlink("/boucle_b", "/boucle_a").IsOk());
 
@@ -368,12 +368,12 @@ REGISTER_TEST(symlink, la_boucle_est_bornee, kernel::test::Phase::Late, 70) {
     KTEST_EXPECT_TRUE(Vfs().Stat("/moi_meme").IsError());
 
     // Un lien vers rien du tout n'est pas une erreur à la creation : la cible
-    // n'a pas a exister. C'est à la traversee qu'il echoue.
+    // n'a pas a exister. C'est à la traversée qu'il échoue.
     KTEST_ASSERT_TRUE(Vfs().MakeSymlink("/casse", "/nulle_part").IsOk());
     const auto casse = Vfs().Stat("/casse");
     KTEST_ASSERT_TRUE(casse.IsError());
     KTEST_EXPECT_EQ(casse.Error(), FsError::NotFound);
-    // Mais le lien lui-meme reste visible et effacable.
+    // Mais le lien lui-meme reste visible et effaçable.
     KTEST_EXPECT_TRUE(Vfs().Stat("/casse", false).IsOk());
 
     KTEST_ASSERT_TRUE(Vfs().Remove("/casse").IsOk());
@@ -383,7 +383,7 @@ REGISTER_TEST(symlink, la_boucle_est_bornee, kernel::test::Phase::Late, 70) {
 }
 
 // ============================================================================
-// PROJECTION D'UN FICHIER EN MEMOIRE
+// PROJECTION D'UN FICHIER EN MÉMOIRE
 // ============================================================================
 
 REGISTER_TEST(fs, projection_sans_copie, kernel::test::Phase::Late, 66) {
@@ -409,28 +409,28 @@ REGISTER_TEST(fs, projection_sans_copie, kernel::test::Phase::Late, 66) {
                                  Page::SIZE, "fichier projete");
     KTEST_ASSERT_TRUE(plage.IsOk());
 
-    // La faute est reelle : l'espace du noyau est actif.
+    // La faute est réelle : l'espace du noyau est actif.
     const auto* octets =
         reinterpret_cast<const volatile char*>(plage.Value().Start().Value());
     for (std::size_t index = 0; index < sizeof(marque); ++index) {
         KTEST_ASSERT_EQ(static_cast<char>(octets[index]), marque[index]);
     }
 
-    // Rien n'a ete copie : aucune trame de contenu n'a ete allouee. Seules les
-    // tables intermediaires peuvent s'ajouter.
+    // Rien n'a ete copie : aucune trame de contenu n'a ete allouée. Seules les
+    // tables intermédiaires peuvent s'ajouter.
     KTEST_EXPECT_GE(frames.FreePageCount() + 3, avant);
 
-    // La projection et le fichier designent la meme trame.
+    // La projection et le fichier désignent la meme trame.
     const auto physique = space.Translate(plage.Value().Start());
     KTEST_ASSERT_TRUE(physique.IsSome());
     KTEST_EXPECT_EQ(physique.Unwrap().Value(), trame.Unwrap().Address().Value());
 
-    // Deux detenteurs : le fichier et l'espace d'adressage.
+    // Deux détenteurs : le fichier et l'espace d'adressage.
     KTEST_EXPECT_GE(frames.Metadata().References(trame.Unwrap()), std::uint32_t{2});
 
     KTEST_ASSERT_TRUE(space.Munmap(plage.Value().Start()).IsOk());
 
-    // Le demappage ne doit pas avoir efface le fichier : ses trames ne
+    // Le démappage ne doit pas avoir efface le fichier : ses trames ne
     // appartiennent pas a l'espace d'adressage.
     fichier.Value().Seek(0);
     char relu[32] = {};

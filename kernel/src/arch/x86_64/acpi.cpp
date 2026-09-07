@@ -119,8 +119,66 @@ namespace {
     constexpr std::uint32_t SRAT_ENABLED = 1u << 0;
 
     constexpr std::uint8_t MADT_LOCAL_APIC          = 0;
+    constexpr std::uint8_t MADT_IO_APIC             = 1;
+    constexpr std::uint8_t MADT_SOURCE_OVERRIDE     = 2;
     constexpr std::uint8_t MADT_LOCAL_APIC_OVERRIDE = 5;
     constexpr std::uint8_t MADT_LOCAL_X2APIC        = 9;
+
+    /// Routeur d'interruptions de peripheriques : adresse et tranche couverte.
+    struct [[gnu::packed]] IoApicEntry {
+        MadtEntry     entry;
+        std::uint8_t  id;
+        std::uint8_t  reserved;
+        std::uint32_t address;
+        std::uint32_t gsi_base;
+    };
+
+    /**
+     * @brief Redirection d'une ligne heritee du PC/AT.
+     *
+     * Le firmware s'en sert pour dire qu'une IRQ ISA n'arrive pas la ou son
+     * numero le laisserait croire, et sous quelle electricite. Le cas le plus
+     * frequent est l'IRQ 0 de l'horloge, deplacee sur la ligne globale 2.
+     */
+    struct [[gnu::packed]] SourceOverrideEntry {
+        MadtEntry     entry;
+        std::uint8_t  bus;      ///< Toujours 0 : le bus ISA
+        std::uint8_t  source;   ///< Numero de l'IRQ heritee
+        std::uint32_t gsi;      ///< Numero global effectif
+        std::uint16_t flags;    ///< Polarite (bits 0..1) et declenchement (bits 2..3)
+    };
+
+    /// Bits 0..1 des drapeaux : polarite. 0 = conforme au bus, 3 = actif bas.
+    constexpr std::uint16_t FLAG_POLARITY_MASK = 0x3;
+    constexpr std::uint16_t FLAG_ACTIVE_LOW    = 0x3;
+    /// Bits 2..3 : declenchement. 0 = conforme au bus, 3 = par niveau.
+    constexpr std::uint16_t FLAG_TRIGGER_MASK  = 0xC;
+    constexpr std::uint16_t FLAG_LEVEL         = 0xC;
+
+    /// Table HPET : son unique interet ici est l'adresse du bloc de registres.
+    struct [[gnu::packed]] Hpet {
+        TableHeader   header;
+        std::uint32_t event_timer_block_id;
+        std::uint8_t  address_space_id;   ///< 0 = memoire projetee, 1 = espace d'E/S
+        std::uint8_t  register_bit_width;
+        std::uint8_t  register_bit_offset;
+        std::uint8_t  reserved;
+        std::uint64_t address;
+        std::uint8_t  hpet_number;
+        std::uint16_t minimum_tick;
+        std::uint8_t  page_protection;
+    };
+
+    /// Nombre maximal de redirections retenues : il y a seize IRQ heritees.
+    constexpr std::size_t MAX_OVERRIDES = 16;
+
+    IoApicDescription   g_io_apics[MAX_IO_APICS];
+    std::size_t         g_io_apic_count = 0;
+
+    SourceOverrideEntry g_overrides[MAX_OVERRIDES];
+    std::size_t         g_override_count = 0;
+
+    std::uint64_t g_hpet_address = 0;
 
     struct [[gnu::packed]] LocalApicEntry {
         MadtEntry     entry;
@@ -233,8 +291,33 @@ namespace {
                 break;
             }
 
+            case MADT_IO_APIC: {
+                if (g_io_apic_count >= MAX_IO_APICS) {
+                    break;
+                }
+                const auto* io = reinterpret_cast<const IoApicEntry*>(cursor);
+
+                g_io_apics[g_io_apic_count] = IoApicDescription{
+                    .address  = io->address,
+                    .gsi_base = io->gsi_base,
+                    .id       = io->id,
+                };
+                ++g_io_apic_count;
+                break;
+            }
+
+            case MADT_SOURCE_OVERRIDE: {
+                if (g_override_count >= MAX_OVERRIDES) {
+                    break;
+                }
+                g_overrides[g_override_count] =
+                    *reinterpret_cast<const SourceOverrideEntry*>(cursor);
+                ++g_override_count;
+                break;
+            }
+
             default:
-                // Sources d'interruption, NMI, IO-APIC : sans objet ici.
+                // NMI locales, sources NMI : sans objet ici.
                 break;
             }
 
@@ -369,6 +452,29 @@ namespace {
         }
     }
 
+    /**
+     * @brief Retenir l'adresse du HPET, si le firmware en declare un.
+     *
+     * Son absence n'est pas une erreur : le HPET est facultatif, et une machine
+     * qui n'en a pas se contente d'une source de temps moins fine.
+     */
+    void ParseHpet(std::uint64_t root_address, bool extended) {
+        const TableHeader* header = FindTable(root_address, extended, "HPET");
+        if (header == nullptr || header->length < sizeof(Hpet)) {
+            return;
+        }
+
+        const auto* hpet = reinterpret_cast<const Hpet*>(header);
+
+        // Le bloc peut en theorie etre decrit dans l'espace d'E/S ; aucune
+        // machine reelle ne le fait, et le pilote ne sait lire que du MMIO.
+        if (hpet->address_space_id != 0) {
+            return;
+        }
+
+        g_hpet_address = hpet->address;
+    }
+
     /// Chercher la MADT parmi les tables listees par le RSDT ou le XSDT.
     bool FindAndParseMadt(std::uint64_t root_address, bool extended) {
         if (root_address == 0) {
@@ -440,6 +546,7 @@ bool Parse(std::uintptr_t rsdp_address) {
             // La SRAT vient apres, et non avant : elle rattache a des nœuds des
             // processeurs que seule la MADT a pu declarer.
             ParseAffinity(rsdp->xsdt_address, true);
+            ParseHpet(rsdp->xsdt_address, true);
             return true;
         }
     }
@@ -449,7 +556,49 @@ bool Parse(std::uintptr_t rsdp_address) {
     }
 
     ParseAffinity(rsdp->rsdt_address, false);
+    ParseHpet(rsdp->rsdt_address, false);
     return true;
+}
+
+std::size_t IoApicCount(void) {
+    return g_io_apic_count;
+}
+
+IoApicDescription IoApicAt(std::size_t index) {
+    return (index < g_io_apic_count) ? g_io_apics[index] : IoApicDescription{};
+}
+
+IrqRouting TranslateIrq(std::uint32_t irq) {
+    // Regle par defaut de l'ACPI : identite du numero, front montant, actif a
+    // l'etat haut. C'est le cablage historique de l'ISA, et il vaut pour toute
+    // ligne que le firmware ne redirige pas explicitement.
+    IrqRouting routing{.gsi = irq, .level = false, .active_low = false};
+
+    for (std::size_t index = 0; index < g_override_count; ++index) {
+        const SourceOverrideEntry& entry = g_overrides[index];
+        if (entry.source != irq) {
+            continue;
+        }
+
+        routing.gsi = entry.gsi;
+
+        // « Conforme au bus » veut dire ISA, donc front montant et actif haut :
+        // la valeur par defaut deja posee. Seules les valeurs explicites
+        // contraires demandent un changement.
+        if ((entry.flags & FLAG_POLARITY_MASK) == FLAG_ACTIVE_LOW) {
+            routing.active_low = true;
+        }
+        if ((entry.flags & FLAG_TRIGGER_MASK) == FLAG_LEVEL) {
+            routing.level = true;
+        }
+        break;
+    }
+
+    return routing;
+}
+
+std::uint64_t HpetAddress(void) {
+    return g_hpet_address;
 }
 
 } /* namespace x86_64::Acpi */

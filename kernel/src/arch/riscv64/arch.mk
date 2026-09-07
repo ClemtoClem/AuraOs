@@ -58,6 +58,13 @@ ARCH_LINKER  := $(KERNEL_ARCH_DIR)/linker.ld
 # Contrairement a AArch64, l'ELF convient : c'est le firmware, et non QEMU, qui
 # transmet le Device Tree, ce qu'il fait dans tous les cas.
 ARCH_BOOT_MEDIA := elf
+# Format de traduction : Sv39 (defaut, obligatoire sur tout RV64) ou Sv48.
+# `make ARCH=riscv64 SV=48` batit la variante a quatre niveaux.
+SV ?= 39
+ifeq ($(SV),48)
+  ARCH_CXXFLAGS += -DRISCV_SV48
+endif
+
 ARCH_QEMU       := qemu-system-riscv64
 
 # Options communes a `make run` et `make test`. -bios default charge OpenSBI,

@@ -7,6 +7,7 @@
  * fil jamais élu ; une somme fausse dénonce une commutation qui perd du travail.
  */
 
+#include "cpu/ipi.hpp"
 #include "cpu/topology.hpp"
 #include "hal/timer.hpp"
 #include "memory/sync/atomic.hpp"
@@ -61,6 +62,33 @@ void Remettre() {
         premier.Store(0);
     }
     g_ordre.Store(0);
+}
+
+/**
+ * @brief Suspend la préemption sur le cœur courant le temps d'une portée.
+ *
+ * Depuis que la minuterie par cœur préempte, un fil de test qui crée un lot de
+ * fils puis inspecte la file peut être commuté entre les deux : la minuterie
+ * élit alors l'un des nouveaux fils avant même que le test n'ait fini son
+ * installation. Le garde rend cette section atomique vis-à-vis de
+ * l'ordonnanceur — le tick lève toujours son drapeau, mais la bascule attend
+ * la sortie de la portée.
+ */
+class GardeSansPreemption {
+public:
+    GardeSansPreemption() { kernel::Topology().Current().DisablePreemption(); }
+    ~GardeSansPreemption() { (void)kernel::Topology().Current().EnablePreemption(); }
+
+    GardeSansPreemption(const GardeSansPreemption&)            = delete;
+    GardeSansPreemption& operator=(const GardeSansPreemption&) = delete;
+};
+
+/// Compteur d'IPI reçus, alimenté par une action détournée le temps d'un test.
+Atomic<std::uint64_t> g_ipi_recus{0};
+
+/// Action d'IPI de test : compte les livraisons sur le cœur qui la traite.
+void NoterUnIpi() {
+    g_ipi_recus.FetchAdd(1, MemoryOrder::Release);
 }
 
 /// Fait tourner l'ordonnanceur jusqu'à ce que la file se vide.
@@ -120,10 +148,14 @@ REGISTER_TEST(sched, un_fil_s_execute_reellement, kernel::test::Phase::Smp, 122)
     const std::uint64_t commutations =
         kernel::sched::CurrentScheduler().SwitchCount();
 
-    auto fil = kernel::sched::Spawn(&Compteur, reinterpret_cast<void*>(0ull),
-                                    "compteur-0");
-    KTEST_ASSERT_TRUE(fil.IsSome());
-    KTEST_EXPECT_EQ(kernel::sched::CurrentScheduler().ReadyCount(), std::size_t{1});
+    {
+        const GardeSansPreemption garde;
+
+        auto fil = kernel::sched::Spawn(&Compteur, reinterpret_cast<void*>(0ull),
+                                        "compteur-0");
+        KTEST_ASSERT_TRUE(fil.IsSome());
+        KTEST_EXPECT_EQ(kernel::sched::CurrentScheduler().ReadyCount(), std::size_t{1});
+    }
 
     Drainer();
 
@@ -140,14 +172,18 @@ REGISTER_TEST(sched, le_tourniquet_est_equitable, kernel::test::Phase::Smp, 123)
 
     // Quatre fils de même priorité. Aucun ne doit être servi deux fois avant
     // qu'un autre ne l'ait été une : c'est la définition du tourniquet.
-    for (std::uint64_t index = 0; index < 4; ++index) {
-        const auto fil = kernel::sched::Spawn(&Compteur,
-                                              reinterpret_cast<void*>(index),
-                                              "compteur", PRIORITY_NORMAL);
-        KTEST_ASSERT_TRUE(fil.IsSome());
-    }
+    {
+        const GardeSansPreemption garde;
 
-    KTEST_EXPECT_EQ(kernel::sched::CurrentScheduler().ReadyCount(), std::size_t{4});
+        for (std::uint64_t index = 0; index < 4; ++index) {
+            const auto fil = kernel::sched::Spawn(&Compteur,
+                                                  reinterpret_cast<void*>(index),
+                                                  "compteur", PRIORITY_NORMAL);
+            KTEST_ASSERT_TRUE(fil.IsSome());
+        }
+
+        KTEST_EXPECT_EQ(kernel::sched::CurrentScheduler().ReadyCount(), std::size_t{4});
+    }
 
     Drainer();
 
@@ -164,13 +200,19 @@ REGISTER_TEST(sched, la_priorite_est_respectee, kernel::test::Phase::Smp, 124) {
     Remettre();
 
     // Créé en second, mais plus urgent : il doit prendre la main en premier.
-    const auto ordinaire = kernel::sched::Spawn(
-        &Compteur, reinterpret_cast<void*>(0ull), "ordinaire", Priority{2});
-    KTEST_ASSERT_TRUE(ordinaire.IsSome());
+    // Les deux créations sous garde : un tick glissé entre elles élirait
+    // l'ordinaire, seul en file à cet instant, et fausserait l'ordre observé.
+    {
+        const GardeSansPreemption garde;
 
-    const auto urgent = kernel::sched::Spawn(
-        &Compteur, reinterpret_cast<void*>(1ull), "urgent", Priority{0});
-    KTEST_ASSERT_TRUE(urgent.IsSome());
+        const auto ordinaire = kernel::sched::Spawn(
+            &Compteur, reinterpret_cast<void*>(0ull), "ordinaire", Priority{2});
+        KTEST_ASSERT_TRUE(ordinaire.IsSome());
+
+        const auto urgent = kernel::sched::Spawn(
+            &Compteur, reinterpret_cast<void*>(1ull), "urgent", Priority{0});
+        KTEST_ASSERT_TRUE(urgent.IsSome());
+    }
 
     Drainer();
 
@@ -274,23 +316,43 @@ REGISTER_TEST(sched, l_ipi_de_reordonnancement_atteint_sa_cible, kernel::test::P
     auto& distant = kernel::sched::SchedulerOf(cible);
 
     KTEST_ASSERT_TRUE(distant.IsReady());
-    KTEST_EXPECT_FALSE(distant.NeedsReschedule());
 
-    kernel::sched::RequestReschedule(cible);
+    // Le drapeau du destinataire, levé par l'émetteur avant l'envoi, ne peut
+    // plus être observé directement : depuis que la minuterie par cœur préempte,
+    // le cœur visé le consomme à sa première interruption en réélisant son fil
+    // de repos. On prouve donc la livraison autrement — en détournant le temps
+    // d'un test une raison d'IPI inutilisée vers un compteur, et en l'envoyant
+    // au seul cœur visé.
+    kernel::SetIpiAction(kernel::IpiReason::Stop, &NoterUnIpi);
+    const std::uint64_t recus_avant = g_ipi_recus.Load(MemoryOrder::Acquire);
 
-    // Le drapeau est levé par l'émetteur avant l'envoi : il est donc visible
-    // immédiatement, sans attendre que le destinataire soit interrompu.
-    KTEST_EXPECT_TRUE(distant.NeedsReschedule());
+    kernel::SendIpi(cible, kernel::IpiReason::Stop);
 
-    // Sur soi-même, la demande se traite sans interruption.
-    auto& local = kernel::sched::CurrentScheduler();
-    kernel::sched::RequestReschedule(topology.Current().Id());
-    KTEST_EXPECT_TRUE(local.NeedsReschedule());
+    bool ipi_servi = false;
+    for (std::uint64_t attente = 0; attente < 200'000'000 && !ipi_servi; ++attente) {
+        if (g_ipi_recus.Load(MemoryOrder::Acquire) > recus_avant) {
+            ipi_servi = true;
+        }
+        HAL::CPU::Relax();
+    }
+    kernel::SetIpiAction(kernel::IpiReason::Stop, nullptr);
+    KTEST_EXPECT_TRUE(ipi_servi);
 
-    // Le drapeau se consomme : sans file, Reschedule ne commute rien mais
-    // reprend la main proprement.
-    (void)local.Reschedule();
-    KTEST_EXPECT_FALSE(local.NeedsReschedule());
+    // Sur soi-même, la demande se traite sans interruption et sans IPI. Sous
+    // garde : sinon un tick, entre la pose du drapeau et sa lecture, le
+    // consommerait par le même chemin de sortie d'interruption.
+    {
+        const GardeSansPreemption garde;
+
+        auto& local = kernel::sched::CurrentScheduler();
+        kernel::sched::RequestReschedule(topology.Current().Id());
+        KTEST_EXPECT_TRUE(local.NeedsReschedule());
+
+        // Le drapeau se consomme : sans file, Reschedule ne commute rien mais
+        // reprend la main proprement.
+        (void)local.Reschedule();
+        KTEST_EXPECT_FALSE(local.NeedsReschedule());
+    }
 }
 
 // ============================================================================
@@ -363,6 +425,125 @@ REGISTER_TEST(sched, un_fil_s_execute_sur_le_coeur_vise, kernel::test::Phase::Sm
 
     // Le cœur d'amorçage n'a exécuté aucun d'eux.
     KTEST_EXPECT_EQ(g_execute_sur[0].Load(), std::uint64_t{0});
+}
+
+namespace {
+
+/// Compteurs du duel « fil vorace » / « victime » sur un cœur secondaire.
+Atomic<std::uint64_t> g_vorace{0};
+Atomic<std::uint64_t> g_victime{0};
+Atomic<bool>          g_arret_vorace{false};
+
+/// Nombre de tours que la victime doit accomplir pour prouver la préemption.
+constexpr std::uint64_t TOURS_VICTIME = 5;
+
+/**
+ * @brief Fil qui ne rend **jamais** la main de lui-même.
+ *
+ * Il ne peut quitter le cœur que si la minuterie l'en chasse. Sans préemption,
+ * il le monopoliserait jusqu'à l'arrêt du noyau.
+ */
+void FilVorace(void*) {
+    while (!g_arret_vorace.Load(MemoryOrder::Acquire)) {
+        g_vorace.FetchAdd(1, MemoryOrder::Relaxed);
+    }
+    kernel::sched::Exit();
+}
+
+/**
+ * @brief Fil placé sur le même cœur que le vorace, sans jamais appeler `Yield`.
+ *
+ * S'il progresse, c'est que la minuterie du cœur a préempté le vorace pour lui
+ * rendre la main : c'est exactement ce que le test veut prouver.
+ */
+void FilVictime(void*) {
+    for (std::uint64_t tour = 0; tour < TOURS_VICTIME; ++tour) {
+        g_victime.FetchAdd(1, MemoryOrder::Relaxed);
+
+        // Un peu de travail, pour que la progression demande plusieurs quanta et
+        // ne tienne pas dans un seul passage.
+        for (int spin = 0; spin < 100'000; ++spin) {
+            HAL::CPU::Relax();
+        }
+    }
+    kernel::sched::Exit();
+}
+
+} /* namespace */
+
+REGISTER_TEST(sched, la_minuterie_des_secondaires_bat, kernel::test::Phase::Smp, 132) {
+    auto& topology = kernel::Topology();
+    if (topology.OnlineCount() < 2) {
+        return;
+    }
+
+    const kernel::CpuId cible{1};
+    const std::uint64_t avant = kernel::sched::SchedulerOf(cible).TickCount();
+
+    HAL::Timer::SleepMs(50);
+
+    // Le cœur secondaire est au repos, mais sa minuterie doit battre : c'est
+    // elle qui alimentera son ordonnanceur quand un fil y tournera.
+    KTEST_EXPECT_GT(kernel::sched::SchedulerOf(cible).TickCount(), avant);
+}
+
+REGISTER_TEST(sched, un_fil_non_cooperatif_est_preempte, kernel::test::Phase::Smp, 133) {
+    auto& topology = kernel::Topology();
+    if (topology.OnlineCount() < 2) {
+        return; // Sans cœur secondaire, rien à préempter ailleurs.
+    }
+
+    g_vorace.Store(0);
+    g_victime.Store(0);
+    g_arret_vorace.Store(false);
+
+    const kernel::CpuId cible{1};
+
+    // Le vorace d'abord : le cœur secondaire l'élit et s'y enferme.
+    const auto vorace = kernel::sched::SpawnOn(cible, &FilVorace, nullptr, "vorace");
+    KTEST_ASSERT_TRUE(vorace.IsSome());
+
+    // Puis la victime, sur le même cœur. Elle ne tournera que si le vorace est
+    // chassé par la minuterie.
+    const auto victime = kernel::sched::SpawnOn(cible, &FilVictime, nullptr, "victime");
+    KTEST_ASSERT_TRUE(victime.IsSome());
+
+    const std::uint64_t commut_avant =
+        kernel::sched::SchedulerOf(cible).SwitchCount();
+
+    bool preemptee = false;
+    bool vorace_a_tourne = false;
+    for (std::uint64_t attente = 0;
+         attente < 400'000'000 && !(preemptee && vorace_a_tourne); ++attente) {
+        if (g_victime.Load(MemoryOrder::Relaxed) >= TOURS_VICTIME) {
+            preemptee = true;
+        }
+        if (g_vorace.Load(MemoryOrder::Relaxed) != 0) {
+            vorace_a_tourne = true;
+        }
+        HAL::CPU::Relax();
+    }
+
+    // La victime a progressé jusqu'au bout : le vorace a bien été chassé du cœur
+    // par la minuterie, alors qu'il ne rendait jamais la main de lui-même.
+    KTEST_EXPECT_TRUE(preemptee);
+
+    // Le vorace a lui aussi tourné : le tourniquet lui rend la main entre deux
+    // passages de la victime, donc la préemption partage réellement le cœur.
+    KTEST_EXPECT_TRUE(vorace_a_tourne);
+
+    // Et cela s'est traduit par de vraies commutations sur ce cœur.
+    KTEST_EXPECT_GT(kernel::sched::SchedulerOf(cible).SwitchCount(), commut_avant);
+
+    // Arrêt du vorace, puis récupération des deux fils.
+    g_arret_vorace.Store(true, MemoryOrder::Release);
+
+    std::size_t repris = 0;
+    for (std::uint64_t attente = 0; attente < 200'000'000 && repris < 2; ++attente) {
+        repris += kernel::sched::Reap();
+        HAL::CPU::Relax();
+    }
+    KTEST_EXPECT_EQ(repris, std::size_t{2});
 }
 
 REGISTER_TEST(sched, un_coeur_eteint_refuse_le_fil, kernel::test::Phase::Smp, 131) {

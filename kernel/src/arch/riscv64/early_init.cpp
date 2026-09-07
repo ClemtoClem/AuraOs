@@ -73,6 +73,18 @@ namespace {
         // Les harts sont declares un niveau plus bas, sous `/cpus`.
         kernel::DeviceTree::CollectCpu(node, property, collected.cpus, &AddProcessor);
 
+        // Les extensions ISA ne sont lisibles nulle part ailleurs : aucun CSR du
+        // mode superviseur ne les décrit. Elles vivent sur les nœuds `cpu@N`,
+        // **sous** `/cpus` — donc un niveau plus bas que le filtre ci-dessous,
+        // qui les écarterait. Tous les cœurs d'une machine portent le même jeu
+        // en pratique, et retenir le dernier lu suffit.
+        if (kernel::DeviceTree::NodeNameMatches(node.name, "cpu") &&
+            kernel::DeviceTree::PropertyNameIs(property, "riscv,isa") &&
+            property.length > 0) {
+            riscv64::SetIsaString(reinterpret_cast<const char*>(property.value));
+            return;
+        }
+
         if (node.depth != kernel::DeviceTree::CHILD_DEPTH) {
             return;
         }

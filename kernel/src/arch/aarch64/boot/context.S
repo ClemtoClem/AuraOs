@@ -60,6 +60,12 @@ StartContext:
     .global ThreadTrampoline
     .type   ThreadTrampoline, %function
 ThreadTrampoline:
+    // Un fil neuf démarre les interruptions ouvertes, quelle que soit l'origine
+    // du basculement. Sans cela, un fil élu depuis le répartiteur d'interruption
+    // — donc DAIF.I armé — s'exécuterait masqué et ne pourrait jamais être
+    // préempté : une boucle sans point de cession y figerait le cœur.
+    msr     daifclr, #3             // Démasque IRQ (bit 1) et FIQ (bit 0)
+
     mov     x0, x20                 // Argument 1 : argument du fil
     blr     x19                     // entry(argument)
     bl      HalThreadExit           // Ne revient jamais

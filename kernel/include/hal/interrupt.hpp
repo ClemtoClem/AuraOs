@@ -58,6 +58,41 @@ namespace HAL::Interrupt {
     bool InitLocal(void);
 
     /**
+     * @brief Mise en service du routage **définitif** des interruptions de
+     *        périphériques, une fois la mémoire virtuelle disponible.
+     *
+     * Certains contrôleurs ne sont pas atteignables au moment où `Init` doit
+     * s'exécuter : leurs registres vivent au-delà de la fenêtre de périphériques
+     * que l'espace du noyau projette à l'identique, et il faut une projection
+     * explicite — donc un gestionnaire de mémoire virtuelle en service. Or `Init`
+     * précède la pagination : sans elle, aucune exception ne serait traitée.
+     *
+     * D'où cette seconde phase. Sur x86_64 elle projette le Local APIC et
+     * l'IO-APIC, bascule le routage des lignes de périphériques du PIC 8259A
+     * vers l'IO-APIC, puis masque définitivement le PIC. Sur AArch64 et RISC-V,
+     * le GIC et le PLIC tombent dans la fenêtre identité : il n'y a rien à faire,
+     * et la fonction se contente de réussir.
+     *
+     * @returns `false` si la bascule a échoué. Ce n'est pas fatal : l'appelant
+     *          garde le routage établi par `Init`.
+     *
+     * @pre L'espace d'adressage du noyau est en service.
+     * @pre Les interruptions sont encore masquées au niveau du processeur.
+     */
+    bool InitRouting(void);
+
+    /**
+     * @brief Nom du contrôleur qui route effectivement les interruptions de
+     *        périphériques, tel qu'il a été reconnu à l'exécution.
+     *
+     * Destiné au journal d'amorçage et aux tests. Une machine peut porter
+     * plusieurs générations de contrôleur — PIC ou IO-APIC sur x86_64, GICv2 ou
+     * GICv3 sur AArch64 — et savoir laquelle sert vaut mieux que de le déduire
+     * d'un silence.
+     */
+    [[nodiscard]] const char* ControllerName(void);
+
+    /**
      * @brief Associer un gestionnaire à un vecteur.
      * @param vector  Numero de vecteur absolu (voir ToVector pour les IRQ materielles).
      * @param handler Gestionnaire, ou nullptr pour detacher.

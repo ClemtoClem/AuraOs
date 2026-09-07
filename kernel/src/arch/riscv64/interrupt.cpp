@@ -4,6 +4,7 @@
 #include "hal/cpu.hpp"
 #include "kernel/panic.hpp"
 #include "plic.hpp"
+#include "sched/preempt.hpp"
 #include "trap.hpp"
 
 namespace HAL::Interrupt {
@@ -70,6 +71,21 @@ bool InitLocal(void) {
     RISCV_SET_CSR("sie", riscv64::SIE_SSIE | riscv64::SIE_STIE | riscv64::SIE_SEIE);
 
     return true;
+}
+
+bool InitRouting(void) {
+    // Rien à faire. Le PLIC de la machine `virt` vit à 0x0C00'0000, sous la
+    // limite de la fenêtre de périphériques que l'espace du noyau projette à
+    // l'identique : il est atteignable dès `Init`, et le routage établi alors
+    // est déjà le définitif. C'est le x86_64, dont le Local APIC et l'IO-APIC
+    // sont bien au-delà de cette fenêtre, qui impose cette seconde phase.
+    return true;
+}
+
+const char* ControllerName(void) {
+    // Le PLIC pour les peripheriques ; la minuterie et les IPI, eux, arrivent
+    // directement au hart sous forme de causes locales.
+    return "PLIC + causes locales";
 }
 
 bool Register(std::uint32_t vector, Handler handler) {
@@ -167,6 +183,9 @@ extern "C" void riscv64_TrapDispatch(riscv64::Registers* registers) {
                 // signalera plus aucune.
                 riscv64::PLIC::Complete(source);
             }
+
+            // File du PLIC vidée : point de bascule sûr si un tick l'a demandé.
+            kernel::sched::OnInterruptReturn();
             return;
         }
 
@@ -177,6 +196,9 @@ extern "C" void riscv64_TrapDispatch(riscv64::Registers* registers) {
         if (vector < VECTOR_COUNT) {
             if (Handler handler = g_handlers[vector]; handler != nullptr) {
                 handler(BuildFrame(registers, vector));
+
+                // Retour de cause locale (dont la minuterie) : point de bascule.
+                kernel::sched::OnInterruptReturn();
                 return;
             }
         }

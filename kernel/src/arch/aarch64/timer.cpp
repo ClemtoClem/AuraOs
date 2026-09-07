@@ -1,6 +1,7 @@
 #include "hal/timer.hpp"
 
 #include "arch/aarch64/arch_registers.hpp"
+#include "cpu/topology.hpp"
 #include "gic.hpp"
 #include "hal/cpu.hpp"
 #include "hal/interrupt.hpp"
@@ -13,31 +14,81 @@ namespace {
     std::uint32_t          g_frequency = 0;
     TickHandler            g_handler   = nullptr;
 
-    /// Nombre de battements du compteur système entre deux ticks.
-    std::uint64_t g_interval = 0;
-    /// Valeur du compteur visée par le prochain tick.
-    std::uint64_t g_deadline = 0;
+    /**
+     * @brief Rappel de préemption, commun à tous les cœurs.
+     *
+     * Posé une seule fois par le cœur d'amorçage, avant que le moindre cœur
+     * secondaire ne démarre : les autres le lisent tel quel, la barrière du
+     * réveil garantissant qu'ils voient sa valeur définitive.
+     */
+    LocalTickHandler g_local_handler = nullptr;
 
     /**
-     * @brief Réarmer le comparateur pour le tick suivant.
+     * @brief Nombre de battements du compteur système entre deux ticks.
      *
-     * Le Generic Timer est un compteur libre associé à un comparateur : il ne se
-     * recharge pas seul, chaque interruption doit repositionner l'échéance.
-     * L'échéance est calculée à partir de la précédente et non de l'instant
-     * courant, sans quoi le temps passé dans le gestionnaire ferait dériver la
-     * cadence à chaque tick.
+     * Identique sur tous les cœurs — `CNTFRQ_EL0` est câblé par le firmware à la
+     * même valeur partout — donc partagé sans risque.
+     */
+    std::uint64_t g_interval = 0;
+
+    /// @returns `true` si le cœur courant est celui qui a exécuté `Init`.
+    [[nodiscard]] bool IsBootCpu() {
+        return kernel::Topology().Current().IsBootCpu();
+    }
+
+    /**
+     * @brief Réarmer le comparateur de **ce** cœur pour le battement suivant.
+     *
+     * `CNTV_CVAL_EL0` est bancarisé : chaque cœur voit le sien. Il retient la
+     * dernière échéance écrite, ce qui en fait le support naturel du calcul —
+     * aucun état partagé n'est nécessaire, et la nouvelle échéance se déduit de
+     * la précédente et non de l'instant courant : le temps passé dans le
+     * gestionnaire ne fait donc pas dériver la cadence.
      */
     void ScheduleNextTick() {
-        g_deadline += g_interval;
-        AARCH64_WRITE_SYSREG("cntv_cval_el0", g_deadline);
+        const std::uint64_t next = AARCH64_READ_SYSREG("cntv_cval_el0") + g_interval;
+        AARCH64_WRITE_SYSREG("cntv_cval_el0", next);
+    }
+
+    /**
+     * @brief Armer la minuterie virtuelle du cœur courant.
+     *
+     * Les trois registres touchés — `CNTV_CVAL_EL0`, `CNTV_CTL_EL0` et, via le
+     * GIC, l'autorisation du PPI 27 — sont propres au cœur. Un cœur fraîchement
+     * réveillé les trouve au repos, quoi qu'ait fait le cœur d'amorçage.
+     */
+    void ArmLocalTimer() {
+        const std::uint32_t vector = Interrupt::ToVector(Interrupt::IRQ_TIMER);
+
+        // Première échéance : maintenant plus un intervalle.
+        AARCH64_WRITE_SYSREG("cntv_cval_el0",
+                             AARCH64_READ_SYSREG("cntvct_el0") + g_interval);
+
+        // CNTV_CTL_EL0.ENABLE = 1, IMASK = 0 : comparateur actif, non masqué.
+        AARCH64_WRITE_SYSREG("cntv_ctl_el0", 1);
+
+        // Priorité haute : l'ordonnancement préemptif dépend de ce tick. La
+        // priorité d'un PPI est, elle aussi, bancarisée.
+        aarch64::GIC::SetPriority(vector, 0x00);
+        Interrupt::Unmask(Interrupt::IRQ_TIMER);
     }
 
     void OnTick(const Interrupt::Frame&) {
-        g_ticks = g_ticks + 1;
         ScheduleNextTick();
 
-        if (TickHandler handler = g_handler; handler != nullptr) {
-            handler(g_ticks);
+        // L'horloge murale n'est tenue que par le cœur d'amorçage : la faire
+        // avancer depuis chaque cœur la ferait courir N fois trop vite.
+        if (IsBootCpu()) {
+            g_ticks = g_ticks + 1;
+            if (TickHandler handler = g_handler; handler != nullptr) {
+                handler(g_ticks);
+            }
+        }
+
+        // La préemption, elle, concerne chaque cœur : c'est le tick de sa propre
+        // minuterie qui alimente son ordonnanceur.
+        if (LocalTickHandler local = g_local_handler; local != nullptr) {
+            local();
         }
     }
 
@@ -64,15 +115,17 @@ bool Init(std::uint32_t frequency_hz) {
         return false;
     }
 
-    // Priorité haute : l'ordonnancement préemptif dépend de ce tick.
-    aarch64::GIC::SetPriority(vector, 0x00);
+    ArmLocalTimer();
+    return true;
+}
 
-    g_deadline = AARCH64_READ_SYSREG("cntvct_el0");
-    ScheduleNextTick();
-    // CNTV_CTL_EL0.ENABLE = 1, IMASK = 0 : comparateur actif, interruption non masquée.
-    AARCH64_WRITE_SYSREG("cntv_ctl_el0", 1);
+bool InitLocal(void) {
+    if (g_interval == 0) {
+        // `Init` n'a pas encore établi la base de temps.
+        return false;
+    }
 
-    Interrupt::Unmask(Interrupt::IRQ_TIMER);
+    ArmLocalTimer();
     return true;
 }
 
@@ -81,12 +134,28 @@ void SetHandler(TickHandler handler) {
     g_handler = handler;
 }
 
+void SetLocalHandler(LocalTickHandler handler) {
+    const CPU::InterruptGuard guard;
+    g_local_handler = handler;
+}
+
 std::uint64_t Ticks(void) {
     return g_ticks;
 }
 
 std::uint32_t Frequency(void) {
     return g_frequency;
+}
+
+std::uint64_t Counter(void) {
+    // Le compteur système lui-même, celui-là même que le comparateur du tick
+    // surveille. Libre, monotone, et bien plus fin que le battement.
+    return AARCH64_READ_SYSREG("cntvct_el0");
+}
+
+std::uint64_t CounterFrequency(void) {
+    // Programmée par le firmware, identique sur tous les cœurs.
+    return AARCH64_READ_SYSREG("cntfrq_el0");
 }
 
 std::uint64_t UptimeMs(void) {

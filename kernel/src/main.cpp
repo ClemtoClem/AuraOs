@@ -19,6 +19,7 @@
 #include "cpu/topology.hpp"
 #include "hal/hal.hpp"
 #include "kernel/console.hpp"
+#include "lib/crc32.hpp"
 #include "kernel/panic.hpp"
 #include "memory/pma/bootstrap.hpp"
 #include "fs/init.hpp"
@@ -27,6 +28,7 @@
 #include "memory/pma/zone.hpp"
 #include "memory/dma/dma_allocator.hpp"
 #include "memory/heap/kernel_heap.hpp"
+#include "arch/current_paging.hpp"
 #include "memory/vmm/kernel_space.hpp"
 #include "test/framework.hpp"
 
@@ -163,19 +165,28 @@ namespace {
     }
 
     /**
-     * @brief Rappel de tick : il alimente l'ordonnanceur du cœur courant.
+     * @brief Rappel de préemption, exécuté sur **chaque** cœur à chaque tick de
+     *        sa propre minuterie.
      *
      * Il ne commute rien. Le gestionnaire de tick s'exécute au milieu d'une
      * interruption, avec une pile partiellement déroulée ; basculer ici
      * laisserait un cadre à demi défait. Il lève un drapeau, et la bascule a lieu
-     * plus tard, en un point sûr — c'est tout l'objet de `Reschedule()`.
+     * en sortie d'interruption, en un point sûr — voir `kernel::sched::OnInterruptReturn`.
      */
-    void OnTimerTick(std::uint64_t ticks) {
-        constexpr std::uint64_t TICKS_PER_SECOND = TIMER_FREQUENCY_HZ;
-
+    void OnPreemptTick() {
         if (kernel::sched::CurrentScheduler().IsReady()) {
             kernel::sched::CurrentScheduler().OnTick();
         }
+    }
+
+    /**
+     * @brief Rappel de l'horloge murale, sur le seul cœur d'amorçage.
+     *
+     * Il ne sert plus qu'à l'affichage périodique : l'alimentation de
+     * l'ordonnanceur est passée à `OnPreemptTick`, commun à tous les cœurs.
+     */
+    void OnTimerTick(std::uint64_t ticks) {
+        constexpr std::uint64_t TICKS_PER_SECOND = TIMER_FREQUENCY_HZ;
 
         if (ticks % (TICKS_PER_SECOND * 10) == 0) {
             kernel::Console::Printf("[timer] %lu s ecoulees\n",
@@ -228,6 +239,14 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
         kernel::Panic("Aucun processeur declare par le firmware.");
     }
     PrintTopology();
+
+    // --- 2 ter. Jeux d'instructions accessoires du processeur ---
+    // Le CRC-32C est exact sans cette detection ; il serait seulement plusieurs
+    // fois plus lent. Elle vient donc apres la topologie, dont la lecture du
+    // Device Tree sur RISC-V renseigne les extensions ISA.
+    kernel::Console::Printf("Somme de controle CRC-32C  : %s\n\n",
+                            (kernel::lib::InitialiseCrc32(),
+                             kernel::lib::Crc32Backend()));
 
     // --- 3 bis. Tests ne dependant d'aucun sous-système ---
     // Types, arithmétique et manipulation de bits : rien de tout cela n'a besoin
@@ -313,13 +332,31 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     // démarrerait jamais.
     kernel::Console::Status(
         kernel::sched::InitialiseLocalScheduler(kernel::memory::PhysicalMemory()),
-        "Ordonnanceur du cœur d'amorçage");
+        "Ordonnanceur du cœur d'amorcage");
+
+    // --- 4 sexies. Routage définitif des interruptions de périphériques ---
+    // Il vient ici, et pas plus tôt : sur x86_64 il projette le Local APIC et
+    // l'IO-APIC, qui vivent bien au-delà de la fenêtre de périphériques que
+    // l'espace du noyau couvre à l'identique — il lui faut donc le gestionnaire
+    // de mémoire virtuelle. Et pas plus tard : la minuterie démasque sa ligne
+    // juste après, et elle doit le faire auprès du contrôleur définitif.
+    //
+    // Un échec n'est pas fatal : le routage établi par `InitInterrupts` reste
+    // en place, et sur x86_64 c'est le PIC 8259A qui continue de servir.
+    kernel::Console::Status(HAL::Interrupt::InitRouting(),
+                            "Routage des interruptions de peripheriques");
+    kernel::Console::Printf("       controleur : %s\n",
+                            HAL::Interrupt::ControllerName());
 
     // --- 5. Source de temps ---
     const bool timer_ok = HAL::Timer::Init(TIMER_FREQUENCY_HZ);
     kernel::Console::Status(timer_ok, "Minuterie systeme");
     if (timer_ok) {
         HAL::Timer::SetHandler(OnTimerTick);
+
+        // Le rappel de préemption est posé une fois ici, avant tout démarrage de
+        // cœur secondaire : chacun le lira tel quel à l'armement de sa minuterie.
+        HAL::Timer::SetLocalHandler(OnPreemptTick);
     }
 
     // --- 6. Les interruptions peuvent enfin être acceptées ---
@@ -330,7 +367,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::test::Runner::RunPhase(kernel::test::Phase::Sync);
     kernel::test::Runner::RunPhase(kernel::test::Phase::Vmm);
 
-    // --- 6 bis (suite). Demarrage des cœurs secondaires ---
+    // --- 6 bis (suite). Démarrage des cœurs secondaires ---
     // Apres les interruptions et le tas : un cœur reveille active les tables du
     // noyau et a besoin d'une pile, que seul le gestionnaire physique peut lui
     // donner.
@@ -340,42 +377,45 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
                                 static_cast<unsigned long>(online),
                                 static_cast<unsigned long>(kernel::Topology().Count()));
 
-        // La reception des IPI vient apres le demarrage, et non avant : sur
-        // x86_64 elle exige le Local APIC, que seule la preparation du reveil
-        // met en service. Les coeurs secondaires, eux, l'arment chacun a leur
-        // arrivee.
+        // La reception des IPI vient apres le démarrage, et non avant : sur
+        // x86_64 elle exige le Local APIC, que seule la preparation du réveil
+        // met en service. Les cœurs secondaires, eux, l'arment chacun a leur
+        // arrivée.
         kernel::Console::Status(kernel::InitialiseIpi(),
                                 "Interruptions inter-processeurs");
 
-        // L'invalidation entre coeurs n'à de sens qu'une fois les autres en
+        // L'invalidation entre cœurs n'à de sens qu'une fois les autres en
         // ligne, et elle devient obligatoire au meme instant : des lors que
-        // plusieurs coeurs partagent les tables du noyau, une modification non
-        // propagee laisse l'un d'eux traduire par une entree perimee.
+        // plusieurs cœurs partagent les tables du noyau, une modification non
+        // propagée laisse l'un d'eux traduire par une entree périmée.
         kernel::InitialiseShootdown();
     }
 
-    // --- 6 ter. Tests de memoire virtuelle avancee ---
+    // --- 6 ter. Tests de mémoire virtuelle avancée ---
     // Allocation paresseuse, Copy-on-Write et eviction : ils exigent que le
     // gestionnaire de fautes soit installe et les interruptions actives, l'un
     // des tests laissant le materiel fauter pour de bon.
     kernel::test::Runner::RunPhase(kernel::test::Phase::Late);
 
     // --- 6 quater. Tests multi-cœurs ---
-    // La phase descendra a mesure que le SMP s'etoffe : elle devra suivre le
-    // demarrage des cœurs secondaires, qui n'existe pas encore.
+    // La phase descendra a mesure que le SMP s’étoffe : elle devra suivre le
+    // démarrage des cœurs secondaires, qui n'existe pas encore.
     kernel::test::Runner::RunPhase(kernel::test::Phase::Smp);
 
     kernel::Console::PrintLine("");
     PrintMemoryMap();
 
+    kernel::Console::Printf("Format de traduction       : %u niveaux, %u bits de virtuel\n",
+                            arch::Paging::LEVELS,
+                            arch::Memory::VIRTUAL_ADDRESS_BITS);
     kernel::Console::Printf("Racine des tables de pages : 0x%016lx (%lu zones declarees)\n",
                             static_cast<unsigned long>(
                                 kernel::memory::KernelSpace().Root().physical.Value()),
                             static_cast<unsigned long>(
                                 kernel::memory::KernelSpace().AreaCount()));
     {
-        // Un bilan chiffre en fin de sequence : c'est la facon la plus directe
-        // de reperer une carte memoire mal interpretee.
+        // Un bilan chiffre en fin de sequence : c'est la façon la plus directe
+        // de repérer une carte mémoire mal interpretee.
         const auto& physical = kernel::memory::PhysicalMemory();
         kernel::Console::Printf(
             "Memoire physique : %lu Mio libres sur %lu Mio (%lu Kio de metadonnees)\n",
@@ -383,8 +423,17 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
             static_cast<unsigned long>(physical.TotalPageCount() * 4096 / (1024 * 1024)),
             static_cast<unsigned long>(physical.OverheadBytes() / 1024));
     }
-    kernel::Console::Printf("Frequence de la minuterie  : %lu Hz\n\n",
+    kernel::Console::Printf("Frequence de la minuterie  : %lu Hz\n",
                             static_cast<unsigned long>(HAL::Timer::Frequency()));
+    {
+        // Deux sources de temps, et la seconde n'est pas un luxe : le tick date a
+        // la milliseconde, le compteur libre a la dizaine de nanosecondes.
+        const std::uint64_t cadence = HAL::Timer::CounterFrequency();
+        kernel::Console::Printf(
+            "Horloge monotone           : %lu kHz (%lu ns de resolution)\n\n",
+            static_cast<unsigned long>(cadence / 1000),
+            static_cast<unsigned long>(cadence != 0 ? 1'000'000'000ull / cadence : 0));
+    }
 
     kernel::test::Runner::PrintSummary();
     kernel::Console::PrintLine("");

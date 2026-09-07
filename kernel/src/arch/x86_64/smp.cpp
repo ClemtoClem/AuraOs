@@ -1,15 +1,12 @@
 #include "arch/x86_64/smp.hpp"
 
-#include "acpi.hpp"
 #include "arch/current_paging.hpp"
 #include "cpu/ipi.hpp"
 #include "hal/cpu.hpp"
 #include "hal/interrupt.hpp"
-#include "hal/io.hpp"
-#include <new>
+#include "lapic.hpp"
 
 #include "kernel/memory.hpp"
-#include "memory/mmio/mmio_mapping.hpp"
 #include "memory/vmm/kernel_space.hpp"
 
 /// Bornes du trampoline, posees par l'assembleur.
@@ -26,18 +23,6 @@ namespace {
     namespace Page = kernel::memory::Page;
     using kernel::memory::PhysicalAddress;
     using kernel::memory::VirtualAddress;
-
-    // --- Registres du Local APIC, en decalage depuis sa base ---
-    constexpr std::uint64_t APIC_ID       = 0x020;
-    constexpr std::uint64_t APIC_SPURIOUS = 0x0F0;
-    constexpr std::uint64_t APIC_ICR_LOW  = 0x300;
-    constexpr std::uint64_t APIC_ICR_HIGH = 0x310;
-
-    /// Bit 8 de SPURIOUS : met l'APIC en service.
-    constexpr std::uint32_t APIC_ENABLE = 1u << 8;
-
-    /// Registre de fin d'interruption du Local APIC.
-    constexpr std::uint64_t APIC_EOI = 0x0B0;
 
     /**
      * @brief Vecteur reserve aux IPI du noyau.
@@ -59,32 +44,12 @@ namespace {
     constexpr std::uint64_t DATA_STACK = 0xF08;
     constexpr std::uint64_t DATA_ENTRY = 0xF10;
 
-    bool          g_ready = false;
-    std::uint64_t g_apic  = 0;
-
-    /**
-     * @brief Projection des registres du Local APIC.
-     *
-     * Batie par placement new dans un tampon brut, et **jamais detruite**. Un
-     * objet global a destructeur exigerait `__cxa_atexit`, que le noyau ne
-     * fournit pas — et il n'y à de toute facon rien a detruire : relacher cette
-     * projection demapperait des registres dont le noyau se sert en permanence.
-     */
-    alignas(kernel::memory::MmioRegion)
-        std::uint8_t g_apic_storage[sizeof(kernel::memory::MmioRegion)];
-
-    [[nodiscard]] std::uint32_t ApicRead(std::uint64_t offset) {
-        return HAL::IO::MmioRead32(g_apic + offset);
-    }
-
-    void ApicWrite(std::uint64_t offset, std::uint32_t value) {
-        HAL::IO::MmioWrite32(g_apic + offset, value);
-    }
+    bool g_ready = false;
 
     /// Attend que la derniere commande inter-processeurs soit partie.
     void WaitDelivery() {
         for (int spins = 0; spins < 1'000'000; ++spins) {
-            if ((ApicRead(APIC_ICR_LOW) & ICR_DELIVERY_BUSY) == 0) {
+            if ((LocalApic::Read(LocalApic::REG_ICR_LOW) & ICR_DELIVERY_BUSY) == 0) {
                 return;
             }
             HAL::CPU::Relax();
@@ -95,8 +60,8 @@ namespace {
     void SendCommand(std::uint32_t apic_id, std::uint32_t command) {
         // Le destinataire s'ecrit en premier : ecrire la partie basse declenche
         // l'envoi, et l'ordre inverse expedierait la commande a l'ancien.
-        ApicWrite(APIC_ICR_HIGH, apic_id << 24);
-        ApicWrite(APIC_ICR_LOW, command);
+        LocalApic::Write(LocalApic::REG_ICR_HIGH, apic_id << 24);
+        LocalApic::Write(LocalApic::REG_ICR_LOW, command);
         WaitDelivery();
     }
 
@@ -105,7 +70,7 @@ namespace {
 
         // L'acquittement vient **apres** le traitement : ecrire EOI d'abord
         // autoriserait un second IPI a s'imbriquer dans le premier.
-        HAL::IO::MmioWrite32(g_apic + APIC_EOI, 0);
+        LocalApic::EndOfInterrupt();
     }
 
     /// Attente grossiere, faute d'une source de temps utilisable ici.
@@ -122,27 +87,15 @@ bool Smp::Prepare() {
         return true;
     }
 
-    const std::uint64_t physical = Acpi::LocalApicAddress();
-    if (physical == 0) {
-        return false;
-    }
-
-    // --- Projection des registres du Local APIC ---
+    // --- Les registres du Local APIC ---
     //
-    // Ils vivent a 0xFEE0_0000, bien au-dela de la fenetre des peripheriques que
-    // l'espace du noyau projette a l'identique. C'est exactement le cas d'usage
-    // de MapDevice, qui impose MemoryType::Device : projeter des registres en
-    // memoire normale autoriserait le processeur a fusionner deux ecritures ou
-    // a les reordonner, et une commande inter-processeurs se perdrait.
-    auto region = kernel::memory::MapDevice(PhysicalAddress{physical}, Page::SIZE,
-                                            "local apic");
-    if (region.IsError()) {
+    // Idempotent : le routage des interruptions de peripheriques les a
+    // vraisemblablement deja projetes, la bascule du PIC vers l'IO-APIC ayant
+    // lieu bien avant le demarrage des cœurs. C'est le meme APIC, et il n'y a
+    // aucune raison d'en avoir deux projections.
+    if (!LocalApic::Map()) {
         return false;
     }
-
-    auto* mapped = new (static_cast<void*>(g_apic_storage))
-        kernel::memory::MmioRegion(static_cast<kernel::memory::MmioRegion&&>(region.Value()));
-    g_apic = mapped->Base().Value();
 
     // --- La page basse doit devenir executable ---
     //
@@ -214,10 +167,6 @@ bool Smp::Start(kernel::HardwareCpuId hardware, kernel::memory::PhysicalAddress 
 }
 
 bool Smp::InitialiseIpi() {
-    if (g_apic == 0) {
-        return false;
-    }
-
     // **Le Local APIC appartient à chaque cœur.** Ses registres sont bancarisés :
     // tous les cœurs les voient à la même adresse, mais chacun voit les siens.
     // Celui d'un cœur fraîchement réveillé est au repos et ne délivrera aucune
@@ -227,7 +176,9 @@ bool Smp::InitialiseIpi() {
     // les IPI à la main dans leur boucle d'attente, tout fonctionnait. Le défaut
     // n'est apparu qu'en les faisant dormir sur `hlt`, où seule une vraie
     // interruption peut les réveiller.
-    ApicWrite(APIC_SPURIOUS, ApicRead(APIC_SPURIOUS) | APIC_ENABLE | 0xFF);
+    if (!LocalApic::EnableLocal()) {
+        return false;
+    }
 
     // La table des gestionnaires est commune : l'enregistrer plusieurs fois est
     // sans effet, et cela évite de distinguer le cœur d'amorçage des autres.
