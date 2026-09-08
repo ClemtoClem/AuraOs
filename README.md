@@ -81,6 +81,7 @@
     - [3.3.16. Pourquoi des en-têtes standard maison](#mod-std)
     - [3.3.17. Les contrôleurs d'interruptions et les sources de temps](#mod-controleurs)
     - [3.3.18. La somme de contrôle CRC-32C (`lib/crc32.hpp`)](#mod-crc32)
+    - [3.3.19. Complément de la HAL x86_64, d'après la HAL Intel](#mod-hal-x86)
   - [3.4. Conception du sous-système SMP](#ch-smp)
     - [3.4.0. Ce qui est écrit, et ce que le démarrage a révélé](#smp-livre)
       - [3.4.0.1. Trois défauts que seule l'exécution multi-cœur pouvait révéler](#smp-defauts)
@@ -194,6 +195,7 @@ chapitre qui explique ce qui a été bâti, comment, et pourquoi de cette façon
 - [x] `BootInfo` : carte mémoire et liste des processeurs normalisées.
 - [x] `Crc32` : CRC-32C accéléré par le jeu d'instructions du processeur, avec
   repli sur une table — [détails](#mod-crc32).
+- [x] `Rtc` : date et heure du monde (MC146818, PL031, Goldfish) — [détails](#mod-hal-x86).
 
 
 <a id="todo-x86"></a>
@@ -215,6 +217,11 @@ chapitre qui explique ce qui a été bâti, comment, et pourquoi de cette façon
   l'horloge monotone `HAL::Timer::Nanoseconds`)* — [détails](#mod-controleurs).
 - [x] SSE 4.2 : instruction `crc32` pour le CRC-32C, détectée par `CPUID.1:ECX[20]`
   — [détails](#mod-crc32).
+- [x] `Cpuid` : identité du processeur et dix-neuf capacités nommées, en un seul
+  module — [détails](#mod-hal-x86).
+- [x] `Msr` : accès typé aux registres spécifiques au modèle — [détails](#mod-hal-x86).
+- [x] RTC MC146818 : date et heure, décodage BCD et fenêtre de mise à jour —
+  [détails](#mod-hal-x86).
 
 
 <a id="todo-arm"></a>
@@ -381,18 +388,10 @@ trois architectures et embarque ses tests, exécutés au démarrage.
 - [x] **3.** Allocateur slab (`memory/heap/slab.hpp`).
 - [x] **4.** Tas du noyau (`memory/heap/kernel_heap.hpp`).
 - [x] **5.** Rebranchement de `malloc`, `free`, `new` et `delete`.
-- [x] **6.** Conteneurs infaillibles (`lib/storage.hpp`, `lib/vector.hpp`,
-  `lib/string.hpp`) — un point d'allocation unique qui arrête le noyau plutôt
-  que de rendre un pointeur nul ; copie et affectation profondes, déplacement,
-  destructeurs appelés, accès borné.
-- [x] **7.** Tests — 13 de plus en phase `Heap`, dont un type témoin qui
-  compte constructions et destructions ; 23 dans la phase, 146 au total.
-- [ ] **8.** `new` et `delete` conscients des zones (`kernel/include/std/new`) —
-  choisir l'étage d'allocation d'après la taille et l'alignement demandés, au
-  lieu de tout confier au tas. Voir [§3.3.13](#mod-heap-new).
-- [ ] **9.** SLUB — reporté après le démarrage des cœurs secondaires : ce qui le
-  distingue du slab est son cache par cœur, sans objet tant qu'un seul cœur
-  s'exécute. Voir [§3.4.31](#smp-deps).
+- [x] **6.** Conteneurs infaillibles (`lib/storage.hpp`, `lib/vector.hpp`, `lib/string.hpp`) — un point d'allocation unique qui arrête le noyau plutôt que de rendre un pointeur nul ; copie et affectation profondes, déplacement, destructeurs appelés, accès borné.
+- [x] **7.** Tests — 13 de plus en phase `Heap`, dont un type témoin qui compte constructions et destructions ; 23 dans la phase, 146 au total.
+- [ ] **8.** `new` et `delete` conscients des zones (`kernel/include/std/new`) — choisir l'étage d'allocation d'après la taille et l'alignement demandés, au lieu de tout confier au tas. Voir [§3.3.13](#mod-heap-new).
+- [ ] **9.** SLUB — reporté après le démarrage des cœurs secondaires : ce qui le distingue du slab est son cache par cœur, sans objet tant qu'un seul cœur s'exécute. Voir [§3.4.31](#smp-deps).
 
 
 <a id="todo-jalon5"></a>
@@ -413,20 +412,13 @@ trois architectures et embarque ses tests, exécutés au démarrage.
 
 ##### Jalon 6 — Mémoire virtuelle avancée — [détails](#mod-jalon6)
 
-- [x] **1.** Allocation paresseuse — `VmaFlag::Populated` devient l'exception,
-  et son absence la règle : une zone anonyme ne consomme plus rien avant d'être
-  touchée.
-- [x] **2.** Résolution des fautes (`AddressSpace::HandleFault`) — branchée sur
-  le gestionnaire installé au jalon 3, qui ne panique plus qu'après son refus.
-- [x] **3.** Copy-on-Write (`ShareAsCopyOnWrite`), au-dessus du compteur de
-  références du [jalon 2](#todo-jalon2).
-- [x] **4.** Formes restantes de `MemoryBacking` : `Shared` et `CopyOnWrite`
-  honorées ; `File` refusée explicitement, faute de système de fichiers.
-- [x] **5.** `SwapBackend` (`memory/vmm/swap.hpp`) — Concept, `NoSwap` par
-  défaut, `Evict` et retour à la faute suivante.
+- [x] **1.** Allocation paresseuse — `VmaFlag::Populated` devient l'exception, et son absence la règle : une zone anonyme ne consomme plus rien avant d'être touchée.
+- [x] **2.** Résolution des fautes (`AddressSpace::HandleFault`) — branchée sur le gestionnaire installé au jalon 3, qui ne panique plus qu'après son refus.
+- [x] **3.** Copy-on-Write (`ShareAsCopyOnWrite`), au-dessus du compteur de références du [jalon 2](#todo-jalon2).
+- [x] **4.** Formes restantes de `MemoryBacking` : `Shared` et `CopyOnWrite` honorées ; `File` refusée explicitement, faute de système de fichiers.
+- [x] **5.** `SwapBackend` (`memory/vmm/swap.hpp`) — Concept, `NoSwap` par défaut, `Evict` et retour à la faute suivante.
 - [x] **6.** `Mmap` et `Munmap` anonymes.
-- [x] **7.** Tests — 12 en phase `Late` ; 123 au total, verts sur les trois
-  architectures.
+- [x] **7.** Tests — 12 en phase `Late` ; 123 au total, verts sur les trois architectures.
 - [ ] **8.** Un vrai périphérique d'échange, quand il y aura un pilote de bloc.
 - [ ] **9.** Support de fichier projeté, quand il y aura un système de fichiers.
 
@@ -435,32 +427,24 @@ trois architectures et embarque ses tests, exécutés au démarrage.
 
 ##### Jalon 7 — Système de fichiers virtuel et tmpfs — [détails](#ch-fs)
 
-Deux branches du sous-système mémoire refusaient explicitement, faute de système
-de fichiers. `BackingKind::File` est maintenant honorée ; l'échange sur fichier
-attend un support persistant, un tmpfs ne pouvant pas servir de périphérique
-d'échange à lui-même.
+Deux branches du sous-système mémoire refusaient explicitement, faute de système de fichiers. `BackingKind::File` est maintenant honorée ; l'échange sur fichier attend un support persistant, un tmpfs ne pouvant pas servir de périphérique d'échange à lui-même.
 
 **Socle**
 
 - [x] **1.** Chemins (`fs/path.hpp`) : découpage, canonicalisation, `.` et `..`,
   parcours à profondeur bornée et **sans aucune allocation**.
-- [x] **2.** Nœuds (`fs/node.hpp`) : `Inode`, `NodeKind`, `InodeRef` qui compte
-  les détenteurs.
+- [x] **2.** Nœuds (`fs/node.hpp`) : `Inode`, `NodeKind`, `InodeRef` qui compte les détenteurs.
 - [x] **3.** Contrat de pilote (`fs/file_system.hpp`) : racine, nom, destruction.
-- [x] **4.** Table de montage et résolution (`fs/vfs.hpp`) : le montage le plus
-  spécifique gagne, et le pilote ne reçoit qu'un chemin relatif à sa racine.
+- [x] **4.** Table de montage et résolution (`fs/vfs.hpp`) : le montage le plus spécifique gagne, et le pilote ne reçoit qu'un chemin relatif à sa racine.
 - [x] **5.** Fichiers ouverts : inode, curseur, mode.
 - [x] **6.** Façade `Vfs` : `Resolve`, `Open`, `Create`, `MakeDirectory`,
   `Remove`, `Stat`, `ReadDirectory`, `Mount`, `Unmount`.
-- [ ] **7.** Registre des pilotes — inutile tant qu'il n'y a qu'un pilote ;
-  à écrire avec le second.
+- [ ] **7.** Registre des pilotes — inutile tant qu'il n'y a qu'un pilote ; à écrire avec le second.
 
 **Premier pilote — le tmpfs**
 
-- [x] **8.** Stockage par trames (`fs/tmpfs.hpp`) : une trame par page, prises à
-  l'ordre zéro, jamais contiguës.
-- [x] **9.** Pilote tmpfs : répertoires, fichiers, troncature, suppression
-  différée d'un fichier encore ouvert.
+- [x] **8.** Stockage par trames (`fs/tmpfs.hpp`) : une trame par page, prises à l'ordre zéro, jamais contiguës.
+- [x] **9.** Pilote tmpfs : répertoires, fichiers, troncature, suppression différée d'un fichier encore ouvert.
 - [x] **10.** Quota obligatoire — un quota nul est refusé à la construction.
 - [x] **11.** Montage de `/` en tmpfs au démarrage, avant les tests.
 
@@ -470,12 +454,9 @@ d'échange à lui-même.
   (`memory/vmm/page_provider.hpp`) que le sous-système mémoire **déclare** et
   que le système de fichiers implémente.
 - [x] **13.** Liens symboliques — résolution transparente par `Vfs::Resolve`,
-  traversée plafonnée, distinction `stat` / `lstat`, cibles relatives. Écrits en
-  prévision des noms de périphériques du [jalon 8](#todo-jalon8).
+  traversée plafonnée, distinction `stat` / `lstat`, cibles relatives. Écrits en prévision des noms de périphériques du [jalon 8](#todo-jalon8).
 - [x] **14.** Tests — 4 en phase `Core`, 11 en phase `Late` ; 161 au total.
-- [ ] **15.** `SwapBackend` adossé à un fichier — un tmpfs ne peut pas servir de
-  périphérique d'échange : évincer ses propres pages dans ses propres fichiers
-  serait circulaire. Attend un système de fichiers persistant.
+- [ ] **15.** `SwapBackend` adossé à un fichier — un tmpfs ne peut pas servir de périphérique d'échange : évincer ses propres pages dans ses propres fichiers serait circulaire. Attend un système de fichiers persistant.
 
 **Suspendu à d'autres jalons**
 
@@ -497,10 +478,7 @@ d'échange à lui-même.
 - [x] **7.** Initialisation commune d'un cœur secondaire — [détails](#smp-7).
 - [x] **8.** Données per-CPU — [détails](#smp-8).
 - [x] **9.** Interruptions inter-processeurs — [détails](#smp-9).
-- [ ] **9 bis.** ASID / PCID — le *shootdown* purge aujourd'hui le tampon
-  entier faute d'étiquettes de contexte. Correct, mais coûteux : chaque
-  invalidation du noyau efface aussi ce qu'un cœur avait mis en cache pour le
-  reste. Voir [§3.4.0.8](#smp-reste).
+- [ ] **9 bis.** ASID / PCID — le *shootdown* purge aujourd'hui le tampon entier faute d'étiquettes de contexte. Correct, mais coûteux : chaque invalidation du noyau efface aussi ce qu'un cœur avait mis en cache pour le reste. Voir [§3.4.0.8](#smp-reste).
 - [x] **9 ter.** `PerCpu<T>` — une case par cœur, alignée sur une ligne de
   cache pour écarter le faux partage. Voir [§3.4.0.6](#smp-sched-livre).
 - [x] **10.** Préemption *(compteur imbriqué dans `CpuLocal`)* — [détails](#smp-10).
@@ -514,59 +492,33 @@ d'échange à lui-même.
 - [ ] **18.** Migration des threads — [détails](#smp-18).
 - [ ] **19.** Équilibrage de charge — [détails](#smp-19).
 - [x] **20.** TLB shootdown *(avec attente des accusés)* — [détails](#smp-20).
-- [x] **21.** `Cpu::Relax()` — employé par les verrous, l'attente de démarrage,
-  le *shootdown* et le fil de repos — [détails](#smp-21).
-- [x] **22.** Synchronisation SMP avancée *(atomiques et verrous éprouvés sous
-  contention réelle, quatre cœurs)* — [détails](#smp-22).
+- [x] **21.** `Cpu::Relax()` — employé par les verrous, l'attente de démarrage, le *shootdown* et le fil de repos — [détails](#smp-21).
+- [x] **22.** Synchronisation SMP avancée *(atomiques et verrous éprouvés sous contention réelle, quatre cœurs)* — [détails](#smp-22).
 - [ ] **23.** STUB — [détails](#smp-23).
-- [x] **24.** Architecture du contexte d'exécution *(`Thread` ne contient aucun
-  registre : ils vivent dans `HAL::Thread::Context`)* — [détails](#smp-24).
+- [x] **24.** Architecture du contexte d'exécution *(`Thread` ne contient aucun registre : ils vivent dans `HAL::Thread::Context`)* — [détails](#smp-24).
 - [x] **25.** Première commutation de thread — [détails](#smp-25).
 - [x] **26.** Première exécution multi-cœur — [détails](#smp-26).
-- [ ] **27.** Tests SMP *(17 des 18 écrits ; manquent la migration et l'arrêt
-  propre d'un cœur)* — [détails](#smp-27).
+- [ ] **27.** Tests SMP *(17 des 18 écrits ; manquent la migration et l'arrêt propre d'un cœur)* — [détails](#smp-27).
 - [ ] **28.** Critère de validation *(`make test` exige les 4 cœurs en ligne)* — [détails](#smp-28).
 
-L'ordre d'implémentation n'est pas libre : il est fixé en [§3.4.29](#smp-29), avec
-les deux corrections qu'une relecture y a rendues nécessaires.
+L'ordre d'implémentation n'est pas libre : il est fixé en [§3.4.29](#smp-29), avec les deux corrections qu'une relecture y a rendues nécessaires.
 
 <a id="todo-sched"></a>
 
 ##### Ordonnanceur modulaire et orienté objet — [détails](#smp-14)
 
-Architecture modulaire, extensible et sûre entre cœurs de l'ordonnanceur sous
-forme d'objets C++23, dissociant la politique d'ordonnancement de l'exécution
-matérielle.
+Architecture modulaire, extensible et sûre entre cœurs de l'ordonnanceur sous forme d'objets C++23, dissociant la politique d'ordonnancement de l'exécution matérielle.
 
-> **Cette liste est faite**, et son avertissement d'origine — « rien n'est
-> réalisable aujourd'hui, tout dépend des étapes 8 à 13 » — s'est vérifié à la
-> lettre : `PerCpu<T>`, la préemption, `Thread` et ses états ont bien dû venir
-> d'abord. Le détail de ce qui a été écrit est en
-> [§3.4.0.6](#smp-sched-livre).
+> **Cette liste est faite**, et son avertissement d'origine — « rien n'est réalisable aujourd'hui, tout dépend des étapes 8 à 13 » — s'est vérifié à la lettre : `PerCpu<T>`, la préemption, `Thread` et ses états ont bien dû venir d'abord. Le détail de ce qui a été écrit est en [§3.4.0.6](#smp-sched-livre).
 
-- [x] **1.** Enums et structures du domaine (`sched/types.hpp`) — `ThreadState`,
-  `Priority` (type fort, jamais un entier nu), `TimeSlice` (durée en ticks).
+- [x] **1.** Enums et structures du domaine (`sched/types.hpp`) — `ThreadState`, `Priority` (type fort, jamais un entier nu), `TimeSlice` (durée en ticks).
 
-  > **À réconcilier avec le [§3.4.12](#smp-12)**, qui déclare six états là où
-  > cette liste en retient quatre. `Created` est un état réel — un fil construit
-  > mais jamais mis en file ; `Sleeping` se distingue de `Blocked` par ce qui le
-  > réveille : une échéance plutôt qu'un événement. Les replier au départ est
-  > défendable, mais ce doit être une décision, pas un écart entre deux listes.
+  > **À réconcilier avec le [§3.4.12](#smp-12)**, qui déclare six états là où cette liste en retient quatre. `Created` est un état réel — un fil construit mais jamais mis en file ; `Sleeping` se distingue de `Blocked` par ce qui le réveille : une échéance plutôt qu'un événement. Les replier au départ est défendable, mais ce doit être une décision, pas un écart entre deux listes.
 
-- [x] **2.** Abstraction des politiques `SchedulerPolicy` (`sched/policy.hpp`) —
-  `Enqueue(Thread&)`, `Dequeue() -> Option<RefMut<Thread>>`, `Yield(Thread&)`,
-  `OnTick(Thread&) -> RescheduleHint`.
+- [x] **2.** Abstraction des politiques `SchedulerPolicy` (`sched/policy.hpp`) — `Enqueue(Thread&)`, `Dequeue() -> Option<RefMut<Thread>>`, `Yield(Thread&)`, `OnTick(Thread&) -> RescheduleHint`.
 
-  > **Concept, et non classe virtuelle.** La règle du projet est écrite au
-  > [§3.6.2](#fs-couches) : table virtuelle là où l'ensemble se constitue à
-  > l'exécution, Concept là où le choix est connu à la compilation. Une politique
-  > d'ordonnancement se choisit à la construction du noyau, et `OnTick` est le
-  > chemin le plus chaud du système — une indirection y serait payée à chaque
-  > tick, sur chaque cœur. La politique devient donc un paramètre de type de
-  > `LocalScheduler`, comme `Paging` l'est d'`AddressSpace`.
-  >
-  > `Option<RefMut<Thread>>` est en revanche exactement la bonne forme : c'est
-  > celle de `StaticVmaTable::Find`, et elle interdit le pointeur nul.
+  > **Concept, et non classe virtuelle.** La règle du projet est écrite au [§3.6.2](#fs-couches) : table virtuelle là où l'ensemble se constitue à l'exécution, Concept là où le choix est connu à la compilation. Une politique d'ordonnancement se choisit à la construction du noyau, et `OnTick` est le chemin le plus chaud du système — une indirection y serait payée à chaque tick, sur chaque cœur. La politique devient donc un paramètre de type de `LocalScheduler`, comme `Paging` l'est d'`AddressSpace`.
+  > `Option<RefMut<Thread>>` est en revanche exactement la bonne forme : c'est celle de `StaticVmaTable::Find`, et elle interdit le pointeur nul.
 
 - [x] **3.** Politique priorités / tourniquet `PriorityRoundRobin`
   (`sched/policies/priority_rr.hpp`) — files par niveau de priorité, quantum de
@@ -2429,40 +2381,147 @@ serait une dépendance d'initialisation de plus à ordonner.
 
 ##### Les constantes ne se relisent pas à l'œil
 
-Une erreur d'un seul bit dans `MU` ou `POLY` donnerait un CRC faux — mais
-parfaitement **stable et reproductible**, donc invisible tant qu'aucune seconde
-implémentation ne vient le contredire. C'est la forme de bogue la plus coûteuse :
-elle ne se manifeste que le jour où deux machines doivent s'entendre.
+Une erreur d'un seul bit dans `MU` ou `POLY` donnerait un CRC faux — mais parfaitement **stable et reproductible**, donc invisible tant  qu'aucune seconde implémentation ne vient le contredire. C'est la forme de bogue la plus coûteuse : elle ne se manifeste que le jour où deux machines doivent s'entendre.
 
-Les constantes ont donc été dérivées puis vérifiées contre une implémentation de
-référence *avant* d'être écrites, et le test
-`crc32.somme_materielle_egale_la_table` refait cette vérification à chaque
-démarrage — **toutes les longueurs de 0 à 1024 octets**, mille vingt-cinq
-comparaisons, pour que chaque reliquat possible de la boucle large tombe juste.
+Les constantes ont donc été dérivées puis vérifiées contre une implémentation de référence *avant* d'être écrites, et le test `crc32.somme_materielle_egale_la_table` refait cette vérification à chaque démarrage — **toutes les longueurs de 0 à 1024 octets**, mille vingt-cinq comparaisons, pour que chaque reliquat possible de la boucle large tombe juste.
 
-Un second test ferme la porte qui restait entrouverte : si le module retombait
-en silence sur sa table, la comparaison précédente deviendrait creuse — elle
-opposerait le chemin logiciel à lui-même et passerait avec éclat.
-`crc32.la_detection_est_suivie_d_effet` vérifie donc l'articulation et non le
-calcul : quand le backend dit savoir faire, le module doit l'employer.
+Un second test ferme la porte qui restait entrouverte : si le module retombait en silence sur sa table, la comparaison précédente deviendrait creuse — elle opposerait le chemin logiciel à lui-même et passerait avec éclat.
+`crc32.la_detection_est_suivie_d_effet` vérifie donc l'articulation et non le calcul : quand le backend dit savoir faire, le module doit l'employer.
 
 
 ##### Deux réglages d'émulation qu'il a fallu corriger
 
-**Le modèle de processeur x86 par défaut de QEMU est trop ancien.** `qemu64`
-n'annonce pas le SSE 4.2, que tout x86_64 réel possède depuis 2008 : le noyau
-détectait correctement son absence et retombait — correctement — sur sa table.
-Le chemin matériel n'était donc jamais exercé par les tests, et un bogue s'y
-serait caché indéfiniment. La machine émulée demande désormais
+**Le modèle de processeur x86 par défaut de QEMU est trop ancien.** `qemu64` n'annonce pas le SSE 4.2, que tout x86_64 réel possède depuis 2008 : le noyau détectait correctement son absence et retombait — correctement — sur sa table.
+Le chemin matériel n'était donc jamais exercé par les tests, et un bogue s'y serait caché indéfiniment. La machine émulée demande désormais
 `-cpu qemu64,+sse4.2`.
 
-**Le filtre de profondeur du Device Tree écartait les nœuds de cœur.** La
-lecture de `riscv,isa` avait été placée après une garde qui n'accepte que les
-enfants directs de la racine — or les cœurs vivent à `/cpus/cpu@0`, un niveau
-plus bas. La propriété n'était jamais vue, `HasZbc()` répondait toujours
-`false`, et le RISC-V restait lui aussi sur sa table. Le symptôme était
-exactement celui d'une machine sans Zbc : rien, dans le comportement du noyau,
-ne distinguait les deux.
+**Le filtre de profondeur du Device Tree écartait les nœuds de cœur.** La lecture de `riscv,isa` avait été placée après une garde qui n'accepte que les enfants directs de la racine — or les cœurs vivent à `/cpus/cpu@0`, un niveau plus bas. La propriété n'était jamais vue, `HasZbc()` répondait toujours `false`, et le RISC-V restait lui aussi sur sa table. Le symptôme était exactement celui d'une machine sans Zbc : rien, dans le comportement du noyau, ne distinguait les deux.
+
+
+<a id="mod-hal-x86"></a>
+
+#### 3.3.19. Complément de la HAL x86_64, d'après la HAL Intel pour Zephyr
+
+La [HAL Intel](https://github.com/intel/hal-intel) (BSD-3-Clause) a servi de grille de lecture pour repérer ce qui manquait ici. Elle n'a pas été copiée — son code ne s'appliquerait d'ailleurs pas.
+
+
+##### Ce qu'elle est, et ce qui n'en transfère pas
+
+Le dépôt vise l'**Integrated Sensor Hub** : un cœur x86 embarqué à l'intérieur des SoC Intel, sous Zephyr. Son `bsp_sedi` couvre les périphériques de ce SoC — DMA, GPIO, I2C, IPC, SPI, USART — dont **aucun n'existe sur une machine q35**, la cible d'AuraOS. Les recopier aurait produit du code inatteignable.
+
+Deux choses en transfèrent réellement :
+
+| Ce qui vient de la HAL Intel | Ce qu'AuraOS en fait |
+| --- | --- |
+| `sedi_driver_common.h` : capacités et cycle de vie uniformes, séparés du pilote | Un module qui **décrit** le matériel, distinct de ceux qui l'utilisent |
+| `sedi_driver_rtc.h` : l'horloge temps réel comme brique de base de la HAL | Le manque fonctionnel le plus net d'AuraOS, comblé ici |
+
+Le premier point est le plus utile. Dans la HAL Intel, un pilote ne devine pas
+son matériel : il l'interroge par une interface séparée. AuraOS faisait
+l'inverse — `CPUID` était appelée en trois endroits sans rapport, chacun avec sa
+propre structure de retour et son propre bloc d'assembleur.
+
+
+##### `cpuid.hpp` — décrire le processeur, une fois
+
+Une capacité matérielle est une **propriété de la machine**, pas de son
+consommateur. La découvrir trois fois, c'est s'exposer à ce que les trois
+réponses divergent le jour où l'une des lectures se raffine.
+
+Le module rassemble donc l'identité — fondeur, chaîne de modèle, famille,
+modèle, révision, identifiant APIC — et dix-neuf capacités nommées, chacune
+décrite par un triplet feuille / registre / bit.
+
+**Il n'active rien.** Poser `CR4.OSXSAVE` parce que `XSAVE` est annoncé serait
+une décision, et les décisions appartiennent à qui saura les défaire.
+
+> **Le piège des feuilles hors bornes.** Interroger une feuille au-delà de ce
+> que le processeur reconnaît n'a pas de réponse normalisée : Intel rend le
+> contenu de la plus haute feuille valide, AMD et QEMU rendent des zéros. Une
+> lecture naïve croirait donc, sur du matériel Intel, à des capacités
+> parfaitement crédibles et sans aucun rapport. `Has` borne avant de lire.
+
+> **Famille et modèle ne se recomposent pas pareil.** Les deux champs sont
+> scindés en une base et une extension, héritage de l'époque où quatre bits
+> suffisaient. La famille étendue **s'ajoute** à la base ; le modèle étendu se
+> **concatène** en poids fort. Confondre les deux décale d'une génération
+> entière de processeurs.
+
+
+##### `msr.hpp` — les registres spécifiques au modèle
+
+Le noyau en lisait déjà un — la base per-CPU — avec un bloc d'assembleur écrit à
+la main et un numéro en constante locale. Trois choses s'y perdaient : le numéro
+n'était nommé qu'à un endroit, la recomposition des deux moitiés de trente-deux
+bits était réécrite à chaque usage, et rien ne disait que ces instructions sont
+sérialisantes — donc à tenir hors des chemins chauds.
+
+Les bits d'`IA32_EFER` restent déclarés par `arch_registers.hpp`, où ils
+vivaient : les redéclarer ici en aurait fait deux sources de vérité pour la même
+poignée de bits.
+
+
+##### `HAL::Rtc` — la date, que rien d'autre ne donne
+
+C'est le manque fonctionnel que la lecture de la HAL Intel a rendu évident. Le
+noyau savait compter depuis son propre démarrage — `Ticks`, le compteur monotone
+du [§3.3.17](#mod-controleurs) — et c'est tout. Il ne savait pas **quel jour on
+est**, et aucun compteur libre ne le lui dirait : il faut une pile de sauvegarde
+et un circuit qui tourne machine éteinte.
+
+Sans cela, pas d'horodatage de fichier, pas de date de dernière modification,
+pas de journal exploitable après coup — un manque que la couche de fichiers
+finira par rencontrer.
+
+| Architecture | Circuit | Ce qu'il rend |
+| --- | --- | --- |
+| x86_64 | MC146818 (« CMOS ») | six champs séparés, en BCD, via les ports 0x70/0x71 |
+| AArch64 | PL031 | un registre : les secondes depuis l'époque |
+| RISC-V 64 | Goldfish RTC | deux registres : les nanosecondes depuis l'époque |
+
+Les deux derniers tiennent en trente lignes. Le x86 en demande cinq fois plus,
+et ses deux pièges méritent d'être nommés :
+
+**La fenêtre de mise à jour.** Le circuit rafraîchit ses registres une fois par
+seconde, et ils sont alors incohérents entre eux. Attendre la fin de la mise à
+jour ne suffit pas : elle peut survenir **entre** deux de nos six lectures, et
+l'on obtiendrait 12:59:59 devenu 13:59:59 — une heure d'écart pour une seconde
+écoulée. La parade est de lire deux fois de suite et d'exiger l'identité : deux
+lectures identiques n'ont pas pu enjamber une mise à jour.
+
+**Le codage BCD.** Chaque quartet porte un chiffre décimal, si bien que l'octet
+`0x59` vaut cinquante-neuf et non quatre-vingt-neuf. L'oublier ne se voit pas
+tout de suite — les dix premières secondes de chaque minute sont identiques dans
+les deux codages.
+
+La conversion vers et depuis l'époque vit dans `src/core/rtc.cpp`, partagée par
+les trois architectures : le x86 est le seul à livrer des champs séparés, les
+deux autres rendent directement un temps depuis l'époque et n'ont besoin que de
+la réciproque.
+
+
+##### Ce que les tests ont attrapé
+
+L'aller-retour entre les deux conversions est éprouvé sur un demi-siècle, par
+pas d'un million de secondes — un nombre premier, donc mal aligné exprès, pour
+ne pas tomber toujours au même endroit du mois. Mille huit cents comparaisons.
+
+Le contrôle a d'ailleurs joué dans le sens inattendu : sur les neuf dates de
+référence écrites à la main, **une était fausse** — un 29 février 1972 à midi,
+auquel j'avais attribué la valeur du 1er mars à minuit. Le noyau calculait juste
+et le test l'accusait à tort. Recalculer les neuf constantes contre une
+implémentation indépendante a réglé la question, et c'est le bon réflexe : une
+table de valeurs attendues écrite de mémoire n'est pas une référence.
+
+Un second test vise ce qui trompe le plus : une horloge **figée**. Une lecture
+qui échouerait à mi-chemin et rendrait toujours le même instant aurait toutes
+les apparences du bon fonctionnement. On la confronte donc au compteur de
+battements, source entièrement indépendante.
+
+Enfin, les tests propres au x86 vivent sous `arch/x86_64/test_x86.cpp` et non
+sous `src/test/` : le Makefile ne compile les sources d'une architecture que
+pour elle, et l'absence de ce fichier des deux autres compilations tient lieu de
+garde — aucun `#if` n'est nécessaire.
 
 
 <a id="ch-smp"></a>
@@ -2972,62 +3031,28 @@ Armer la minuterie ne suffit pas : le gestionnaire de tick ne commute rien, il
 lève un drapeau. Tant que ce drapeau n'était consulté que par `Yield()`, un fil
 qui ne cédait jamais la main n'était jamais délogé.
 
-`kernel::sched::OnInterruptReturn()` est le point de bascule. Chaque répartiteur
-d'interruption l'appelle en **fin** de traitement d'une interruption matérielle,
-la pile prête à être déroulée. Il ne fait quelque chose que si un tick a
-réellement demandé un réordonnancement, et seulement si la préemption est permise
-sur ce cœur. La commutation elle-même a lieu les interruptions masquées, sur la
-pile du fil interrompu ; au prochain retour vers ce fil, l'exécution reprend au
+`kernel::sched::OnInterruptReturn()` est le point de bascule. Chaque répartiteur d'interruption l'appelle en **fin** de traitement d'une interruption matérielle, la pile prête à être déroulée. Il ne fait quelque chose que si un tick a réellement demandé un réordonnancement, et seulement si la préemption est permise sur ce cœur. La commutation elle-même a lieu les interruptions masquées, sur la pile du fil interrompu ; au prochain retour vers ce fil, l'exécution reprend au
 même point et la séquence de retour d'interruption se déroule normalement.
 
 ##### Trois défauts, encore du même genre
 
-**1. Un fil neuf démarrait les interruptions masquées.** Sur x86_64, `popfq`
-restaure un `RFLAGS` initial qui porte `IF` : un fil neuf a toujours les
-interruptions ouvertes. Sur AArch64 et RISC-V, la commutation de contexte ne
-touche ni `DAIF` ni `sstatus.SIE`. Un fil élu **depuis le répartiteur
-d'interruption** — donc masqué — héritait de cet état : il s'exécutait
-interruptions coupées et ne pouvait plus jamais être préempté. Une boucle sans
-point de cession y figeait le cœur. Le trampoline de démarrage des deux
-architectures ouvre maintenant les interruptions avant d'appeler le corps du
-fil, alignant leur comportement sur celui du x86_64.
+**1. Un fil neuf démarrait les interruptions masquées.** Sur x86_64, `popfq` restaure un `RFLAGS` initial qui porte `IF` : un fil neuf a toujours les interruptions ouvertes. Sur AArch64 et RISC-V, la commutation de contexte ne touche ni `DAIF` ni `sstatus.SIE`. Un fil élu **depuis le répartiteur d'interruption** — donc masqué — héritait de cet état : il s'exécutait interruptions coupées et ne pouvait plus jamais être préempté. Une boucle sans point de cession y figeait le cœur. Le trampoline de démarrage des deux architectures ouvre maintenant les interruptions avant d'appeler le corps du fil, alignant leur comportement sur celui du x86_64.
 
-> C'est exactement le motif des trois défauts du [§3.4.0.7](#smp-placement) : un
-> état, ici l'état d'interruption, correct sur un chemin (la cession volontaire,
-> depuis un contexte où les interruptions sont ouvertes) et faux sur l'autre (la
-> préemption, depuis un contexte où elles sont coupées).
+> C'est exactement le motif des trois défauts du [§3.4.0.7](#smp-placement) : un état, ici l'état d'interruption, correct sur un chemin (la cession volontaire, depuis un contexte où les interruptions sont ouvertes) et faux sur l'autre (la préemption, depuis un contexte où elles sont coupées).
 
-**2. Le cœur au repos faisait osciller le drapeau de réordonnancement.** Le fil
-de repos passait par la politique d'ordonnancement comme un fil ordinaire : son
-quantum s'épuisait, le drapeau se levait, `OnInterruptReturn` le consommait en
-le réélisant lui-même — sans effet utile, mais en rendant le drapeau d'un cœur
-inoccupé impossible à observer de l'extérieur. Le fil de repos ne consomme
-désormais pas de quantum : il ne rend la main que lorsqu'un vrai fil devient
-prêt.
+**2. Le cœur au repos faisait osciller le drapeau de réordonnancement.** Le fil de repos passait par la politique d'ordonnancement comme un fil ordinaire : son quantum s'épuisait, le drapeau se levait, `OnInterruptReturn` le consommait en le réélisant lui-même — sans effet utile, mais en rendant le drapeau d'un cœur inoccupé impossible à observer de l'extérieur. Le fil de repos ne consomme désormais pas de quantum : il ne rend la main que lorsqu'un vrai fil devient prêt.
 
-**3. Le verrou de la réserve de fils devenait préemptible.** `g_pool_lock`
-était un `Spinlock` ordinaire. Pris par du code de fil — `Spawn`, `Reap` — il
-pouvait maintenant être interrompu par un tick qui commuterait vers un fil qui
-le reprendrait aussitôt. Il est devenu un `IrqSpinlock` : masquer les
+**3. Le verrou de la réserve de fils devenait préemptible.** `g_pool_lock` était un `Spinlock` ordinaire. Pris par du code de fil — `Spawn`, `Reap` — il pouvait maintenant être interrompu par un tick qui commuterait vers un fil qui le reprendrait aussitôt. Il est devenu un `IrqSpinlock` : masquer les
 interruptions le temps de la section critique ferme cette fenêtre.
 
 ##### Ce que les tests prouvent
 
 Deux tests s'ajoutent à la phase `Smp` :
 
-- **`la_minuterie_des_secondaires_bat`** — le compteur de ticks de
-  l'ordonnanceur d'un cœur secondaire au repos avance : sa minuterie bat.
-- **`un_fil_non_cooperatif_est_preempte`** — deux fils sur un même cœur
-  secondaire, dont aucun n'appelle jamais `Yield`. La victime progresse quand
-  même jusqu'au bout, le vorace tourne en parallèle, et le compteur de
-  commutations du cœur augmente : la minuterie partage réellement le cœur entre
-  eux.
+- **`la_minuterie_des_secondaires_bat`** — le compteur de ticks de l'ordonnanceur d'un cœur secondaire au repos avance : sa minuterie bat.
+- **`un_fil_non_cooperatif_est_preempte`** — deux fils sur un même cœur secondaire, dont aucun n'appelle jamais `Yield`. La victime progresse quand même jusqu'au bout, le vorace tourne en parallèle, et le compteur de commutations du cœur augmente : la minuterie partage réellement le cœur entre eux.
 
-Les tests d'ordonnancement qui inspectaient la file juste après y avoir rangé
-un lot de fils ont dû être placés sous un garde suspendant la préemption : sans
-lui, un tick pouvait élire l'un des fils avant que le test n'ait fini son
-installation. C'est la même leçon qu'au [§3.4.0.7](#smp-placement) — un test de
-concurrence ne doit rien supposer de stable qui ne le soit pas.
+Les tests d'ordonnancement qui inspectaient la file juste après y avoir rangé un lot de fils ont dû être placés sous un garde suspendant la préemption : sans lui, un tick pouvait élire l'un des fils avant que le test n'ait fini son installation. C'est la même leçon qu'au [§3.4.0.7](#smp-placement) — un test de concurrence ne doit rien supposer de stable qui ne le soit pas.
 
 ---
 
@@ -3050,14 +3075,9 @@ concurrence ne doit rien supposer de stable qui ne le soit pas.
 | 3.4.16 – 3.4.17 | **fait** | IPI de réordonnancement, bascule en sortie d'interruption (`OnInterruptReturn`), affinité stricte, `SpawnOn` — un fil non coopératif est réellement préempté sur le cœur visé |
 | 3.4.18 – 3.4.19, 3.4.23, 3.4.27 – 3.4.30 | à faire | migration, équilibrage, STUB, deux tests |
 
-Le détail de ce qui a été écrit, et des trois défauts que seule l'exécution
-multi-cœur a révélés, est en [§3.4.0](#smp-livre).
+Le détail de ce qui a été écrit, et des trois défauts que seule l'exécution multi-cœur a révélés, est en [§3.4.0](#smp-livre).
 
-Autrement dit : le noyau démarre aujourd'hui **tous** les cœurs de la machine,
-leur donne à chacun une pile et une identité, et sait leur faire exécuter du
-code. Ce qui manque est au-dessus : de quoi leur confier du *travail utile* — les
-IPI, la préemption et l'ordonnanceur. La description de la topologie elle-même
-est en [§3.3.2](#mod-cpu).
+Autrement dit : le noyau démarre aujourd'hui **tous** les cœurs de la machine, leur donne à chacun une pile et une identité, et sait leur faire exécuter du code. Ce qui manque est au-dessus : de quoi leur confier du *travail utile* — les IPI, la préemption et l'ordonnanceur. La description de la topologie elle-même est en [§3.3.2](#mod-cpu).
 
 ---
 
@@ -3069,8 +3089,7 @@ est en [§3.3.2](#mod-cpu).
 Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni prévisibles (ex: les APIC IDs peuvent être 0, 2, 4, 8). S'ils sont utilisés comme index de tableau, ils corrompront la mémoire.
 
 - **Créer `CpuId`** dans un module `cpu/` — **pas** dans `memory/core/`.
-  L'identité d'un processeur n'est pas un concept mémoire, et l'y ranger
-  brouillerait une séparation de couches jusqu'ici tenue.
+  L'identité d'un processeur n'est pas un concept mémoire, et l'y ranger brouillerait une séparation de couches jusqu'ici tenue.
 
   Un `CpuId` doit représenter de manière abstraite l'identité logique d'un processeur. C'est un identifiant logique continu (0, 1, 2, 3...) généré par le noyau.
 
@@ -3099,10 +3118,7 @@ Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni pr�
 
   Chaque CPU doit posséder un état logiciel indépendant :
 
-  > Nommé `CpuLocal` et non `CpuState` : ce dernier désignait aussi
-  > l'énumération `Offline` / `Starting` / `Online` / `Stopping` / `Halted` juste
-  > en dessous. Deux entités homonymes dans le même module se confondraient à la
-  > première relecture ; l'énumération devient `CpuStatus`.
+  > Nommé `CpuLocal` et non `CpuState` : ce dernier désignait aussi l'énumération `Offline` / `Starting` / `Online` / `Stopping` / `Halted` juste en dessous. Deux entités homonymes dans le même module se confondraient à la première relecture ; l'énumération devient `CpuStatus`.
 
   ```text
   CpuLocal
@@ -3181,20 +3197,11 @@ Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni pr�
   ...
   ```
 
-- **Tests** — 9 tests en phase `Smp` ; 111 au total, verts sur les trois
-  architectures. Ils portent sur l'invariant `CpuId(0) = cœur d'amorçage`, la
-  densité de la numérotation, l'unicité des identifiants matériels, la
-  réversibilité de la traduction et le rejet des identifiants hors bornes.
+- **Tests** — 9 tests en phase `Smp` ; 111 au total, verts sur les trois architectures. Ils portent sur l'invariant `CpuId(0) = cœur d'amorçage`, la densité de la numérotation, l'unicité des identifiants matériels, la réversibilité de la traduction et le rejet des identifiants hors bornes.
 
-- **`make test` contrôle la détection.** La cible exige que le nombre de
-  cœurs annoncés par le noyau soit exactement celui passé à QEMU (`CPUS`, 4 par
-  défaut). Vérifié en désaccordant volontairement les deux nombres — voir [§5.7](#build-test).
+- **`make test` contrôle la détection.** La cible exige que le nombre de cœurs annoncés par le noyau soit exactement celui passé à QEMU (`CPUS`, 4 par défaut). Vérifié en désaccordant volontairement les deux nombres — voir [§5.7](#build-test).
 
-> **Ce que l'étape a fait apparaître.** Deux défauts dormants, tous deux
-> invisibles tant qu'on ne lisait qu'un seul cœur : le lecteur de Device Tree
-> n'utilisait que les cellules d'adresse de la racine, alors que `/cpus` déclare
-> les siennes ; et `CoreId()` ne renvoyait sur AArch64 que `MPIDR_EL1.Aff0`, ce
-> qui aurait confondu deux cœurs de clusters différents. Le détail est en [§3.3.2](#mod-cpu).
+> **Ce que l'étape a fait apparaître.** Deux défauts dormants, tous deux invisibles tant qu'on ne lisait qu'un seul cœur : le lecteur de Device Tree n'utilisait que les cellules d'adresse de la racine, alors que `/cpus` déclare les siennes ; et `CoreId()` ne renvoyait sur AArch64 que `MPIDR_EL1.Aff0`, ce qui aurait confondu deux cœurs de clusters différents. Le détail est en [§3.3.2](#mod-cpu).
 
 ---
 
@@ -3220,14 +3227,7 @@ Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni pr�
 
   Les signatures exactes doivent utiliser les types forts du kernel.
 
-  > **Correction du contrat.** La première rédaction confiait aussi au backend un
-  > `CpuCount()` et un `CurrentCpu()`. C'est une erreur de découpage : depuis le
-  > [§3.4.2](#smp-2), le nombre de cœurs appartient à `CpuTopology`, seule détentrice
-  > traduction matériel → logique. Un backend qui les exposerait également
-  > créerait une seconde source de vérité, et les deux divergeraient le jour où
-  > le firmware déclarerait un cœur inutilisable. Le backend ne parle donc que
-  > d'identifiants **matériels** ; la traduction reste à la topologie, et
-  > `Cpu::Current()` au registre per-CPU du [§3.4.8](#smp-8).
+  > **Correction du contrat.** La première rédaction confiait aussi au backend un `CpuCount()` et un `CurrentCpu()`. C'est une erreur de découpage : depuis le [§3.4.2](#smp-2), le nombre de cœurs appartient à `CpuTopology`, seule détentrice traduction matériel → logique. Un backend qui les exposerait également créerait une seconde source de vérité, et les deux divergeraient le jour où le firmware déclarerait un cœur inutilisable. Le backend ne parle donc que d'identifiants **matériels** ; la traduction reste à la topologie, et `Cpu::Current()` au registre per-CPU du [§3.4.8](#smp-8).
 
 - Implémenter les backends spécifiques :
 
@@ -3285,9 +3285,7 @@ Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni pr�
   EOI
   ```
 
-- **Énumération des processeurs — déjà faite au [§3.4.2](#smp-2).** La MADT est lue
-  depuis le RSDP que le chargeur recopie, et l'adresse du Local APIC en est
-  extraite et conservée. Il ne reste qu'à s'en servir.
+- **Énumération des processeurs — déjà faite au [§3.4.2](#smp-2).** La MADT est lue depuis le RSDP que le chargeur recopie, et l'adresse du Local APIC en est extraite et conservée. Il ne reste qu'à s'en servir.
 
 - **Implémenter la séquence INIT/SIPI.**
 
@@ -3309,31 +3307,21 @@ Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni pr�
 
   Le trampoline doit être minimal et indépendant du kernel C++ complexe.
 
-  > **Deux contraintes matérielles à connaître avant de l'écrire.** Le vecteur
-  > d'un SIPI est un numéro de page sur huit bits : l'adresse de démarrage vaut
-  > `vecteur << 12` et ne peut donc **pas dépasser 1 Mio**. Le cœur secondaire y
-  > démarre en **mode réel 16 bits**, sans pagination ni GDT — le trampoline doit
-  > refaire lui-même tout le chemin qu'a parcouru `boot.asm`.
+  > **Deux contraintes matérielles à connaître avant de l'écrire.** Le vecteur d'un SIPI est un numéro de page sur huit bits : l'adresse de démarrage vaut `vecteur << 12` et ne peut donc **pas dépasser 1 Mio**. Le cœur secondaire y démarre en **mode réel 16 bits**, sans pagination ni GDT — le trampoline doit refaire lui-même tout le chemin qu'a parcouru `boot.asm`.
   >
-  > Or `InitialiseKernelSpace` projette aujourd'hui `[0, DEVICE_LIMIT)` — le
-  > premier mégaoctet — avec `Attributes::DeviceRegisters`, soit
-  > `MemoryPermissions::ReadWrite` : **non exécutable**. En l'état, le trampoline
-  > ne pourrait pas s'exécuter là où le matériel impose de le placer.
+  > Or `InitialiseKernelSpace` projette aujourd'hui `[0, DEVICE_LIMIT)` — le premier mégaoctet — avec `Attributes::DeviceRegisters`, soit `MemoryPermissions::ReadWrite` : **non exécutable**. En l'état, le trampoline ne pourrait pas s'exécuter là où le matériel impose de le placer.
   >
-  > Il faudra donc réserver une page basse, y recopier le trampoline au
-  > démarrage, et la mapper en mémoire normale exécutable. C'est une
-  > modification du plan d'adressage du noyau, à prévoir dans le jalon, et non
-  > un détail d'implémentation du pilote.
+  > Il faudra donc réserver une page basse, y recopier le trampoline au démarrage, et la mapper en mémoire normale exécutable. C'est une modification du plan d'adressage du noyau, à prévoir dans le jalon, et non un détail d'implémentation du pilote.
 
   Il doit notamment :
 
   ```text
-  entrer dans l'état CPU attendu
-  charger la GDT nécessaire
-  charger la pile du CPU
-  initialiser les registres nécessaires
-  établir le contexte CPU-local
-  appeler le bootstrap C++
+  - entrer dans l'état CPU attendu
+  - charger la GDT nécessaire
+  - charger la pile du CPU
+  - initialiser les registres nécessaires
+  - établir le contexte CPU-local
+  - appeler le bootstrap C++
   ```
 
 - **Ne pas faire démarrer directement un AP dans `kmain()`.**
@@ -3490,9 +3478,7 @@ Les identifiants matériels (APIC ID, MPIDR, hartid) ne sont ni continus, ni pr�
 
 - **Compléter `CpuLocal`, créée au [§3.4.1](#smp-1).**
 
-  La structure existe et porte déjà identité, état, pile noyau, fil courant, fil
-  de repos, ordonnanceur local et statistiques. Il lui manque les deux compteurs
-  qu'exigera la préemption :
+  La structure existe et porte déjà identité, état, pile noyau, fil courant, fil de repos, ordonnanceur local et statistiques. Il lui manque les deux compteurs qu'exigera la préemption :
 
   ```text
   CpuLocal
@@ -3739,10 +3725,7 @@ L'interface `HAL::Thread` existe déjà et représente actuellement le contexte 
 
 Avant de créer un scheduler global, implémenter un scheduler local par CPU.
 
-> Le découpage détaillé de cette étape — politiques, files par priorité, fil de
-> repos, point de bascule — est en [§1.1.6](#todo-sched), avec les trois
-> décisions qu'il reste à trancher : Concept ou table virtuelle, le jeu d'états
-> retenu, et ce que « sans verrou global » recouvre exactement.
+> Le découpage détaillé de cette étape — politiques, files par priorité, fil de repos, point de bascule — est en [§1.1.6](#todo-sched), avec les trois décisions qu'il reste à trancher : Concept ou table virtuelle, le jeu d'états retenu, et ce que « sans verrou global » recouvre exactement.
 
 - **Créer :**
 
@@ -3790,13 +3773,7 @@ Avant de créer un scheduler global, implémenter un scheduler local par CPU.
 
 #### 3.4.15. Timer par CPU
 
-> **Fait.** `HAL::Timer` sépare l'horloge murale — tenue par le seul cœur
-> d'amorçage — de la minuterie de préemption, armée sur chaque cœur par
-> `HAL::Timer::InitLocal`. Comparateur bancarisé sur AArch64 (`CNTV_*_EL0`) et
-> RISC-V (`SBI SetTimer` par hart) ; timer du Local APIC sur x86_64, sa cadence
-> mesurée une fois contre l'horloge murale puis réutilisée par tous les cœurs.
-> Le récit est au [§3.4.0.9](#smp-timer-livre) ; ce qui suit est le cahier des
-> charges d'origine.
+> **Fait.** `HAL::Timer` sépare l'horloge murale — tenue par le seul cœur d'amorçage — de la minuterie de préemption, armée sur chaque cœur par `HAL::Timer::InitLocal`. Comparateur bancarisé sur AArch64 (`CNTV_*_EL0`) et RISC-V (`SBI SetTimer` par hart) ; timer du Local APIC sur x86_64, sa cadence mesurée une fois contre l'horloge murale puis réutilisée par tous les cœurs. Le récit est au [§3.4.0.9](#smp-timer-livre) ; ce qui suit est le cahier des charges d'origine.
 
 - **Transformer le timer en véritable timer local SMP.**
 
@@ -3804,18 +3781,11 @@ Avant de créer un scheduler global, implémenter un scheduler local par CPU.
 
 - **x86_64 :** utiliser le mécanisme de timer local APIC ou une source équivalente.
 
-- **AArch64 :** le Generic Timer est **déjà** par cœur. `CNTV_CVAL_EL0` et
-  `CNTV_CTL_EL0` sont des registres bancarisés : chaque cœur programme le sien,
-  et `kernel/src/arch/aarch64/timer.cpp` les emploie depuis le portage initial.
-  Il ne reste qu'à donner à chaque cœur son propre gestionnaire de tick.
+- **AArch64 :** le Generic Timer est **déjà** par cœur. `CNTV_CVAL_EL0` et `CNTV_CTL_EL0` sont des registres bancarisés : chaque cœur programme le sien, et `kernel/src/arch/aarch64/timer.cpp` les emploie depuis le portage initial. Il ne reste qu'à donner à chaque cœur son propre gestionnaire de tick.
 
-- **RISC-V64 :** `sbi_set_timer` agit **déjà** sur le hart appelant, et le
-  CSR `time` lui est propre. Même remarque que ci-dessus.
+- **RISC-V64 :** `sbi_set_timer` agit **déjà** sur le hart appelant, et le CSR `time` lui est propre. Même remarque que ci-dessus.
 
-> Seul le PIT du x86_64 est réellement global, et c'est donc la seule
-> architecture pour laquelle ce point représente un vrai portage — vers le timer
-> de l'APIC local. Traiter les trois comme équivalentes surestimerait le travail
-> des deux tiers.
+> Seul le PIT du x86_64 est réellement global, et c'est donc la seule architecture pour laquelle ce point représente un vrai portage — vers le timer de l'APIC local. Traiter les trois comme équivalentes surestimerait le travail des deux tiers.
 
 - **Créer :**
 
@@ -4030,8 +4000,7 @@ Le système possède déjà un mécanisme utilisé par les spinlocks via `HAL::C
             sur les cœurs qui ne l'implémentent pas
   ```
 
-- Il ne reste qu'à documenter `HAL::CPU::Relax()` comme primitive publique,
-  et à l'employer dans les nouvelles boucles d'attente SMP.
+- Il ne reste qu'à documenter `HAL::CPU::Relax()` comme primitive publique, et à l'employer dans les nouvelles boucles d'attente SMP.
 
 - **Cette primitive doit être utilisable par :**
 
@@ -4288,13 +4257,7 @@ Tests minimum :
 #### 3.4.28. Critère de validation du chapitre
 
 > **L'environnement de test est en place, et la moitié du contrôle aussi.**
-> `make test` émule quatre cœurs (`CPUS=4` par défaut) et vérifie depuis le
-> [§3.4.2](#smp-2) que le noyau en *reconnaît* bien quatre : une détection muette échoue
-> désormais. Ce qu'il ne vérifie pas encore, c'est que les quatre passent
-> effectivement **en ligne** — il n'existe aucun mécanisme de démarrage avant
-> [§3.4.4](#smp-4). La seconde moitié du contrôle (`OnlineCount() == CPUS`) sera ajoutée
-> avec lui ; d'ici là, un cœur secondaire qui refuserait de démarrer passerait
-> encore inaperçu.
+> `make test` émule quatre cœurs (`CPUS=4` par défaut) et vérifie depuis le [§3.4.2](#smp-2) que le noyau en *reconnaît* bien quatre : une détection muette échoue désormais. Ce qu'il ne vérifie pas encore, c'est que les quatre passent effectivement **en ligne** — il n'existe aucun mécanisme de démarrage avant [§3.4.4](#smp-4). La seconde moitié du contrôle (`OnlineCount() == CPUS`) sera ajoutée avec lui ; d'ici là, un cœur secondaire qui refuserait de démarrer passerait encore inaperçu.
 
 Le chapitre est considéré comme terminé lorsque le noyau démarre sous QEMU sur les trois architectures et affiche quelque chose de proche de :
 
@@ -4383,25 +4346,12 @@ Ne pas implémenter le load balancing avant d'avoir une commutation de contexte 
 
 Ne pas implémenter le SLUB avant que `PerCpu` et le SMP fonctionnent correctement.
 
-Ne pas implémenter le TLB shootdown avant que les IPI soient fiables — mais ne
-pas le repousser au-delà non plus.
+Ne pas implémenter le TLB shootdown avant que les IPI soient fiables — mais ne pas le repousser au-delà non plus.
 
 > **Correction d'ordre (1/2) — la structure `CpuLocal` avant le démarrage.**
-> Elle figurait initialement en cinquième position, *après* le réveil des cœurs
-> secondaires. C'est impossible : un cœur qui démarre a besoin d'une pile, et
-> cette pile est un champ de son `CpuLocal` — le cœur d'amorçage doit donc
-> l'avoir allouée et publiée **avant** d'émettre le SIPI ou l'appel PSCI. Seul
-> le *registre* per-CPU, qui rend `Cpu::Current()` constant, est armé par le
-> trampoline : il accompagne le démarrage au lieu de le précéder. Les deux
-> moitiés du [§3.4.8](#smp-8) ne se placent donc pas au même endroit de la séquence.
+> Elle figurait initialement en cinquième position, *après* le réveil des cœurs secondaires. C'est impossible : un cœur qui démarre a besoin d'une pile, et cette pile est un champ de son `CpuLocal` — le cœur d'amorçage doit donc l'avoir allouée et publiée **avant** d'émettre le SIPI ou l'appel PSCI. Seul le *registre* per-CPU, qui rend `Cpu::Current()` constant, est armé par le trampoline : il accompagne le démarrage au lieu de le précéder. Les deux moitiés du [§3.4.8](#smp-8) ne se placent donc pas au même endroit de la séquence.
 
-> **Correction d'ordre (2/2).** Le *shootdown* figurait initialement en dix-huitième
-> position, après la migration et l'équilibrage de charge. Ce n'est pas une
-> optimisation de fin de parcours mais une **condition de correction**, effective
-> à la seconde où le deuxième cœur démarre : dès lors que deux cœurs partagent
-> l'espace d'adressage du noyau, toute modification de table non propagée laisse
-> l'un d'eux traduire par une entrée périmée. Il vient donc immédiatement après
-> les IPI, dont il est le premier client.
+> **Correction d'ordre (2/2).** Le *shootdown* figurait initialement en dix-huitième position, après la migration et l'équilibrage de charge. Ce n'est pas une optimisation de fin de parcours mais une **condition de correction**, effective à la seconde où le deuxième cœur démarre : dès lors que deux cœurs partagent l'espace d'adressage du noyau, toute modification de table non propagée laisse l'un d'eux traduire par une entrée périmée. Il vient donc immédiatement après les IPI, dont il est le premier client.
 
 ---
 
@@ -4565,70 +4515,36 @@ Quatre politiques majeures sont prévues pour régir la distribution des pages :
 
 #### 3.5.4. Ce que chaque étape recouvre
 
-> **Où placer ce jalon.** La *structure* (nœuds, zones par nœud, table de
-> correspondance) ne dépend que du jalon 2 et peut être bâtie ici. La *politique*,
-> elle, n'a aucun effet observable sur un seul cœur : « le nœud local » n'à de
-> sens que si plusieurs cœurs s'exécutent sur des nœuds différents. Les étapes 1
-> à 7 sont donc réalisables immédiatement ; les étapes 8 à 11 ne se valident
-> qu'après le SMP du [§3.4](#ch-smp), et l'entrelacement (étape 9) réclame en plus
-> les données per-CPU du [§3.4.8](#smp-8). Écrire la politique avant d'avoir de quoi la mesurer
-> reviendrait à la déclarer correcte sans preuve.
+> **Où placer ce jalon.** La *structure* (nœuds, zones par nœud, table de correspondance) ne dépend que du jalon 2 et peut être bâtie ici. La *politique*, elle, n'a aucun effet observable sur un seul cœur : « le nœud local » n'à de ens que si plusieurs cœurs s'exécutent sur des nœuds différents. Les étapes 1 à 7 sont donc réalisables immédiatement ; les étapes 8 à 11 ne se valident qu'après le SMP du [§3.4](#ch-smp), et l'entrelacement (étape 9) réclame en plus les données per-CPU du [§3.4.8](#smp-8). Écrire la politique avant d'avoir de quoi la mesurer reviendrait à la déclarer correcte sans preuve.
 
-- **1. Sources firmware** — la topologie ne se devine pas, elle se lit :
-  la table `SRAT` de l'ACPI sur x86_64 (affinité mémoire *et* affinité des
-  APIC ID), les propriétés `numa-node-id` du Device Tree sur AArch64 et RISC-V.
-  Le lecteur ACPI existe déjà (`arch/x86_64/acpi.cpp`, écrit pour la MADT) : il
-  ne lui manque qu'une signature de table à reconnaître.
-- **2. Distances entre nœuds** — `SLIT` sur x86_64, `numa-distance-map-v1`
-  sur Device Tree. Sans elles, la liste de secours ne serait qu'un ordre
-  arbitraire ; le nœud le plus proche n'est pas le suivant dans la numérotation.
-- **3. Extension de `BootInfo`** — une liste de plages `(base, longueur,
-  nœud)` et l'affinité de chaque processeur, normalisées comme le sont déjà la
-  carte mémoire et la liste des cœurs. Le cœur du noyau ne doit jamais savoir si
-  l'information vient d'une table ACPI ou d'un arbre de périphériques.
+- **1. Sources firmware** — la topologie ne se devine pas, elle se lit : la table `SRAT` de l'ACPI sur x86_64 (affinité mémoire *et* affinité des APIC ID), les propriétés `numa-node-id` du Device Tree sur AArch64 et RISC-V. Le lecteur ACPI existe déjà (`arch/x86_64/acpi.cpp`, écrit pour la MADT) : il ne lui manque qu'une signature de table à reconnaître.
+
+- **2. Distances entre nœuds** — `SLIT` sur x86_64,  `numa-distance-map-v1` sur Device Tree. Sans elles, la liste de secours ne serait qu'un ordre arbitraire ; le nœud le plus proche n'est pas le suivant dans la numérotation.
+
+- **3. Extension de `BootInfo`** — une liste de plages `(base, longueur, nœud)` et l'affinité de chaque processeur, normalisées comme le sont déjà la carte mémoire et la liste des cœurs. Le cœur du noyau ne doit jamais savoir si l'information vient d'une table ACPI ou d'un arbre de périphériques.
+
 - **4. Type fort `NodeId`** — même raisonnement que pour `CpuId` : les
-  identifiants de proximité du firmware ne sont ni denses ni ordonnés, et servir
-  d'indice de tableau n'est pas leur rôle. Une machine sans NUMA déclare **un**
-  nœud couvrant toute la RAM : le reste du noyau n'a alors qu'un seul chemin de
-  code à suivre, et le cas dégénéré n'est pas un cas particulier.
-- **5. `NumaTopology`** (`memory/pma/numa.hpp`) — la table des nœuds et de
-  leurs plages, plus la traduction adresse physique → `NodeId`. `CpuLocal` gagne
-  en regard son nœud de rattachement.
-- **6. Zones par nœud** — `PhysicalMemoryManager` détient aujourd'hui
-  `m_zones[ZONE_COUNT]` ; il devra détenir `m_nodes[N].zones[ZONE_COUNT]`. Le
-  cas à un seul nœud doit rester **exactement** aussi rapide qu'aujourd'hui :
-  une machine de bureau ne doit pas payer l'abstraction d'une machine à quatre
-  sockets.
-- **7. Retrouver le nœud d'une trame** — `PageMetadata` fait seize octets,
-  vérifiés par un `static_assert`, et n'a pas de champ libre. Le nœud se déduira
-  donc de l'adresse physique, par la table des plages — exactement comme la zone
-  l'est déjà lors d'un `FreePage`. Élargir la métadonnée coûterait de la RAM
-  proportionnellement à la RAM décrite, pour une information qui se recalcule.
-- **8. Contrainte d'allocation** — `PhysicalAllocationConstraints` accueille
-  un nœud souhaité et une politique. La valeur par défaut reste le comportement
-  actuel, faute de quoi tout le code déjà écrit changerait de sens en silence.
-- **9. Politiques** — `MPOL_DEFAULT`, `MPOL_BIND`, `MPOL_INTERLEAVE`,
-  `MPOL_PREFERRED`. L'entrelacement a besoin d'un compteur tournant : le placer
-  en per-CPU, jamais en global — un compteur partagé transformerait chaque
-  allocation en point de contention entre tous les cœurs.
-- **10. Liste de secours** — un ordre de repli **par nœud**, trié par
-  distance croissante et non par numéro. Une allocation ne doit jamais échouer
-  parce que le nœud local est plein : elle doit devenir plus lente, et le dire.
-- **11. Statistiques par nœud** — allocations locales contre allocations
-  distantes. C'est la seule façon de savoir si la politique fonctionne
-  réellement : un système NUMA mal configuré donne exactement les mêmes réponses
-  qu'un système bien configuré, seulement plus lentement.
-- **12. Environnement de test** — QEMU sait émuler plusieurs nœuds
-  (`-numa node,...`), à vérifier machine par machine. Sans cela, toutes les
-  cibles de test tournent sur un nœud unique et pas une ligne de ce jalon n'est
-  réellement exercée. Une variable de Makefile, sur le modèle de `CPUS`, avec
-  l'ancien comportement conservé par défaut.
-- **13. Tests** — phase `Pma` : traduction adresse → nœud aux frontières de
-  plages, préférence locale respectée, repli déclenché sur nœud saturé, ordre de
-  repli conforme aux distances, entrelacement équitable, et machine à nœud
-  unique inchangée.
-- **14. Documentation** — [§3.3](#modules) : rôle, invariants, propriété de la mémoire,
-  garanties SMP et différences entre les trois sources firmware.
+  identifiants de proximité du firmware ne sont ni denses ni ordonnés, et servir d'indice de tableau n'est pas leur rôle. Une machine sans NUMA déclare **un** nœud couvrant toute la RAM : le reste du noyau n'a alors qu'un seul chemin de code à suivre, et le cas dégénéré n'est pas un cas particulier.
+
+- **5. `NumaTopology`** (`memory/pma/numa.hpp`) — la table des nœuds et de leurs plages, plus la traduction adresse physique → `NodeId`. `CpuLocal` gagne en regard son nœud de rattachement.
+
+- **6. Zones par nœud** — `PhysicalMemoryManager` détient aujourd'hui `m_zones[ZONE_COUNT]` ; il devra détenir `m_nodes[N].zones [ZONE_COUNT]`. Le cas à un seul nœud doit rester **exactement** aussi rapide qu'aujourd'hui : une machine de bureau ne doit pas payer l'abstraction d'une machine à quatre sockets.
+
+- **7. Retrouver le nœud d'une trame** — `PageMetadata` fait seize octets, vérifiés par un `static_assert`, et n'a pas de champ libre. Le nœud se déduira donc de l'adresse physique, par la table des plages — exactement comme la zone l'est déjà lors d'un `FreePage`. Élargir la métadonnée coûterait de la RAM proportionnellement à la RAM décrite, pour une information qui se recalcule.
+
+- **8. Contrainte d'allocation** — `PhysicalAllocationConstraints` accueille un nœud souhaité et une politique. La valeur par défaut reste le comportement actuel, faute de quoi tout le code déjà écrit changerait de sens en silence.
+
+- **9. Politiques** — `MPOL_DEFAULT`, `MPOL_BIND`, `MPOL_INTERLEAVE`, `MPOL_PREFERRED`. L'entrelacement a besoin d'un compteur tournant : le placer en per-CPU, jamais en global — un compteur partagé transformerait chaque allocation en point de contention entre tous les cœurs.
+
+- **10. Liste de secours** — un ordre de repli **par nœud**, trié par distance croissante et non par numéro. Une allocation ne doit jamais échouer parce que le nœud local est plein : elle doit devenir plus lente, et le dire.
+
+- **11. Statistiques par nœud** — allocations locales contre allocations distantes. C'est la seule façon de savoir si la politique fonctionne réellement : un système NUMA mal configuré donne exactement les mêmes réponses qu'un système bien configuré, seulement plus lentement.
+
+- **12. Environnement de test** — QEMU sait émuler plusieurs nœuds (`-numa node,...`), à vérifier machine par machine. Sans cela, toutes les cibles de test tournent sur un nœud unique et pas une ligne de ce jalon n'est réellement exercée. Une variable de Makefile, sur le modèle de `CPUS`, avec l'ancien comportement conservé par défaut.
+
+- **13. Tests** — phase `Pma` : traduction adresse → nœud aux frontières de plages, préférence locale respectée, repli déclenché sur nœud saturé, ordre de repli conforme aux distances, entrelacement équitable, et machine à nœud unique inchangée.
+
+- **14. Documentation** — [§3.3](#modules) : rôle, invariants, propriété de la mémoire, garanties SMP et différences entre les trois sources firmware.
 
 ---
 
@@ -4639,20 +4555,13 @@ Quatre politiques majeures sont prévues pour régir la distribution des pages :
 
 Les cases à cocher correspondantes sont au [jalon 7](#todo-fs).
 
-Ce chapitre est placé auprès du sous-système mémoire, et non ailleurs, parce que
-le premier système de fichiers d'AuraOS n'a pas de support de stockage : un
-tmpfs **est** de la mémoire. Ses fichiers sont des trames prises au gestionnaire
-physique, sa capacité est celle de la RAM, et le projeter en mémoire ne copie
-rien. La frontière habituelle entre « le disque » et « la mémoire » n'existe pas
-ici, et c'est précisément ce qui rend ce premier pilote simple à écrire et
-instructif à concevoir.
+Ce chapitre est placé auprès du sous-système mémoire, et non ailleurs, parce que le premier système de fichiers d'AuraOS n'a pas de support de stockage : un tmpfs **est** de la mémoire. Ses fichiers sont des trames prises au gestionnaire physique, sa capacité est celle de la RAM, et le projeter en mémoire ne copie rien. La frontière habituelle entre « le disque » et « la mémoire » n'existe pas ici, et c'est précisément ce qui rend ce premier pilote simple à écrire et instructif à concevoir.
 
 <a id="fs-pourquoi"></a>
 
 #### 3.6.1. Ce que cela débloque
 
-Trois choses attendent un système de fichiers, et chacune a déjà sa branche
-écrite qui refuse explicitement :
+Trois choses attendent un système de fichiers, et chacune a déjà sa branche écrite qui refuse explicitement :
 
 | Ce qui attend | Où | Comment il refuse aujourd'hui |
 | --- | --- | --- |
@@ -4660,9 +4569,7 @@ Trois choses attendent un système de fichiers, et chacune a déjà sa branche
 | Le périphérique d'échange | [§3.3.11](#mod-jalon6) | `NoSwap`, qui refuse franchement |
 | Dix-sept commandes du shell | [§4](#ch-userland) | fichiers de commandes vides |
 
-Ce n'est pas une coïncidence : à chaque fois qu'un jalon précédent a rencontré
-le besoin d'un fichier, la branche a été écrite et fermée plutôt qu'omise. Le
-jalon 7 consiste largement à les ouvrir.
+Ce n'est pas une coïncidence : à chaque fois qu'un jalon précédent a rencontré le besoin d'un fichier, la branche a été écrite et fermée plutôt qu'omise. Le jalon 7 consiste largement à les ouvrir.
 
 <a id="fs-couches"></a>
 
@@ -4685,80 +4592,39 @@ Quatre couches, et une règle par frontière :
 
 - **Le VFS ne connaît aucun pilote.** Il ne manipule que le contrat
   `FileSystem` et les `Inode` qu'il rend.
-- **Un pilote ne connaît pas la table de montage.** Il ne voit que sa propre
-  racine ; c'est le VFS qui traverse les points de montage. Un pilote qui
-  résoudrait lui-même un chemin absolu se retrouverait à devoir connaître les
-  autres.
+- **Un pilote ne connaît pas la table de montage.** Il ne voit que sa propre racine ; c'est le VFS qui traverse les points de montage. Un pilote qui résoudrait lui-même un chemin absolu se retrouverait à devoir connaître les autres.
 - **Le userland ne connaît que la façade.** Aucune commande ne nomme un pilote.
 
 **C'est le premier endroit du noyau où `virtual` se justifie.** Partout
-ailleurs — `HardwarePaging`, `PhysicalAllocator`, `PageSource`, `SwapBackend`,
-`IommuBackend` — le choix est connu à la compilation, et un Concept C++20 le
-résout sans la moindre indirection. Ici il ne l'est pas : l'ensemble des
-systèmes de fichiers montés se constitue à l'exécution, et rien ne dit à la
-compilation ce qui sera monté sur `/tmp`. Une table virtuelle est la réponse
-exacte à ce problème, et refuser d'en écrire une par principe reviendrait à la
-réimplémenter à la main, en moins sûr.
+ailleurs — `HardwarePaging`, `PhysicalAllocator`, `PageSource`, `SwapBackend`, `IommuBackend` — le choix est connu à la compilation, et un Concept C++20 le résout sans la moindre indirection. Ici il ne l'est pas : l'ensemble des systèmes de fichiers montés se constitue à l'exécution, et rien ne dit à la compilation ce qui sera monté sur `/tmp`. Une table virtuelle est la réponse exacte à ce problème, et refuser d'en écrire une par principe reviendrait à la réimplémenter à la main, en moins sûr.
 
-> Le noyau compile avec `-fno-rtti` : `virtual` fonctionne, `dynamic_cast` et
-> `typeid` non. Un pilote ne peut donc pas être interrogé sur son type — ce qui
-> tombe bien, puisque personne ne doit avoir à le faire.
+> Le noyau compile avec `-fno-rtti` : `virtual` fonctionne, `dynamic_cast` et `typeid` non. Un pilote ne peut donc pas être interrogé sur son type — ce qui tombe bien, puisque personne ne doit avoir à le faire.
 
-**Ajouter un pilote doit être une déclaration.** Le noyau a déjà deux registres
-qui fonctionnent ainsi — les tests ([§3.3.15](#mod-test)) et les commandes du
-shell — et le troisième doit suivre le même principe : une macro
-d'enregistrement, aucune modification du VFS.
+**Ajouter un pilote doit être une déclaration.** Le noyau a déjà deux registres qui fonctionnent ainsi — les tests ([§3.3.15](#mod-test)) et les commandes du shell — et le troisième doit suivre le même principe : une macro d'enregistrement, aucune modification du VFS.
 
 <a id="fs-vfs"></a>
 
 #### 3.6.3. Le VFS : chemins, inodes, montages
 
-**Les chemins ne s'allouent pas.** Une résolution de chemin se produit à chaque
-ouverture, et peut survenir dans un contexte où l'allocation est interdite ou
-risquée. `PathView` découpe une chaîne existante en composants, sans copie ;
-la profondeur maximale est fixe et la traversée s'arrête proprement au-delà. Le
-`.` est ignoré, le `..` remonte, et un `..` à la racine reste à la racine —
-sans quoi un chemin fabriqué permettrait de sortir d'un montage.
+**Les chemins ne s'allouent pas.** Une résolution de chemin se produit à chaque ouverture, et peut survenir dans un contexte où l'allocation est interdite ou risquée. `PathView` découpe une chaîne existante en composants, sans copie ; la profondeur maximale est fixe et la traversée s'arrête proprement au-delà. Le `.` est ignoré, le `..` remonte, et un `..` à la racine reste à la racine — sans quoi un chemin fabriqué permettrait de sortir d'un montage.
 
-**L'inode est l'objet, le chemin n'est qu'un nom.** Deux chemins peuvent
-désigner le même inode ; c'est ce qui rendra les liens possibles. Le compteur de
-références de l'inode décide de sa destruction, exactement comme celui d'une
-trame décide de son recyclage — le même raisonnement que le
-[§3.3.6](#mod-pma), appliqué un étage plus haut.
+**L'inode est l'objet, le chemin n'est qu'un nom.** Deux chemins peuvent désigner le même inode ; c'est ce qui rendra les liens possibles. Le compteur de références de l'inode décide de sa destruction, exactement comme celui d'une trame décide de son recyclage — le même raisonnement que le [§3.3.6](#mod-pma), appliqué un étage plus haut.
 
-**La table de montage est la seule à savoir où passe une frontière.** Résoudre
-`/tmp/a/b` consiste à trouver le montage le plus spécifique qui préfixe le
-chemin, puis à confier le reste au pilote correspondant. Le pilote reçoit
-`a/b`, relatif à sa racine, et ne saura jamais qu'il est monté sur `/tmp`.
+**La table de montage est la seule à savoir où passe une frontière.** Résoudre `/tmp/a/b` consiste à trouver le montage le plus spécifique qui préfixe le chemin, puis à confier le reste au pilote correspondant. Le pilote reçoit `a/b`, relatif à sa racine, et ne saura jamais qu'il est monté sur `/tmp`.
 
-**Les descripteurs appartiennent à une tâche**, pas au VFS. Tant qu'il n'y a pas
-de tâches ([§3.4](#ch-smp)), il n'y a pas de table de descripteurs : le VFS rend
-directement un objet `File`. C'est une limitation assumée et non un oubli — la
-table viendra avec ce qu'elle indexe.
+**Les descripteurs appartiennent à une tâche**, pas au VFS. Tant qu'il n'y a pas de tâches ([§3.4](#ch-smp)), il n'y a pas de table de descripteurs : le VFS rend directement un objet `File`. C'est une limitation assumée et non un oubli — la table viendra avec ce qu'elle indexe.
 
 <a id="fs-tmpfs"></a>
 
 #### 3.6.4. Le tmpfs et le gestionnaire de mémoire
 
-C'est ici que le système de fichiers cesse d'être une abstraction et devient un
-consommateur de mémoire physique.
+C'est ici que le système de fichiers cesse d'être une abstraction et devient un consommateur de mémoire physique.
 
-**Le contenu d'un fichier est une liste de trames.** Une par page, prises à
-l'ordre zéro, **jamais contiguës** : un fichier n'a aucun besoin de contiguïté,
-et l'exiger ferait échouer toute écriture dès que la mémoire se fragmente. C'est
-le même choix que `PopulateAnonymous` au [§3.3.9](#mod-vmm), pour la même raison.
+**Le contenu d'un fichier est une liste de trames.** Une par page, prises à l'ordre zéro, **jamais contiguës** : un fichier n'a aucun besoin de contiguïté, et l'exiger ferait échouer toute écriture dès que la mémoire se fragmente. C'est le même choix que `PopulateAnonymous` au [§3.3.9](#mod-vmm), pour la même raison.
 
-**La lecture et l'écriture passent par la projection directe.** Le noyau mappe
-la RAM à l'identique ; atteindre la trame d'un fichier ne demande donc aucune
-projection temporaire, seulement un `DirectPointer`. C'est ce qui rend un tmpfs
-si peu coûteux à écrire dans ce noyau — et ce qui cessera d'être vrai le jour où
-un pilote persistant devra faire de vraies entrées-sorties.
+**La lecture et l'écriture passent par la projection directe.** Le noyau mappe la RAM à l'identique ; atteindre la trame d'un fichier ne demande donc aucune projection temporaire, seulement un `DirectPointer`. C'est ce qui rend un tmpfs si peu coûteux à écrire dans ce noyau — et ce qui cessera d'être vrai le jour où un pilote persistant devra faire de vraies entrées-sorties.
 
-**Projeter un fichier tmpfs ne copie rien.** C'est le point le plus intéressant
-du jalon. Pour un système de fichiers ordinaire, `mmap` suppose un cache de
-pages : on lit le disque dans des trames, et on mappe ces trames. Pour un tmpfs,
-le cache de pages **est** le fichier : il n'y a rien à lire, rien à copier, rien
-à réécrire.
+**Projeter un fichier tmpfs ne copie rien.** C'est le point le plus intéressant du jalon. Pour un système de fichiers ordinaire, `mmap` suppose un cache de pages : on lit le disque dans des trames, et on mappe ces trames. Pour un tmpfs, le cache de pages **est** le fichier : il n'y a rien à lire, rien à copier, rien à réécrire.
 
 Une faute sur une zone `BackingKind::File` se résout donc ainsi :
 
@@ -4772,38 +4638,15 @@ F rend la trame de ce décalage          ← pour un tmpfs : elle existe déjà
 Acquire sur la trame, puis mappage
 ```
 
-`Acquire` n'est pas un détail : la trame appartient au fichier **et** à l'espace
-d'adressage. Le compteur de références du [jalon 2](#todo-jalon2) est exactement
-ce qui permet aux deux de la lâcher dans n'importe quel ordre. Une projection
-privée hérite en plus du Copy-on-Write du [§3.3.11](#mod-jalon6) : écrire dans
-la copie privée d'un fichier duplique la page sans toucher au fichier.
+`Acquire` n'est pas un détail : la trame appartient au fichier **et** à l'espace d'adressage. Le compteur de références du [jalon 2](#todo-jalon2) est exactement ce qui permet aux deux de la lâcher dans n'importe quel ordre. Une projection privée hérite en plus du Copy-on-Write du [§3.3.11](#mod-jalon6) : écrire dans la copie privée d'un fichier duplique la page sans toucher au fichier.
 
-**Un tmpfs doit avoir un quota, et ce n'est pas négociable.** Ses pages ne sont
-pas évinçables — il n'y a nulle part où les évincer, et les écrire dans un
-fichier de ce même tmpfs serait circulaire. Un tmpfs sans limite laisse donc une
-seule commande de copie épuiser toute la RAM, et la machine meurt sur une
-allocation qui n'a rien à voir. La limite est fixée au montage, comptée en
-trames, et une écriture qui la dépasse échoue proprement.
+**Un tmpfs doit avoir un quota, et ce n'est pas négociable.** Ses pages ne sont pas évinçables — il n'y a nulle part où les évincer, et les écrire dans un fichier de ce même tmpfs serait circulaire. Un tmpfs sans limite laisse donc une seule commande de copie épuiser toute la RAM, et la machine meurt sur une allocation qui n'a rien à voir. La limite est fixée au montage, comptée en trames, et une écriture qui la dépasse échoue proprement.
 
-> C'est la différence de fond avec un système de fichiers sur disque : celui-ci
-> peut rendre ses pages de cache sous pression mémoire, un tmpfs non. Ses pages
-> se comportent comme des pages `Pinned` — le drapeau existe déjà dans
-> `PageMetadata`, posé pour les cibles de DMA en cours, et il désigne exactement
-> la même propriété.
+> C'est la différence de fond avec un système de fichiers sur disque : celui-ci peut rendre ses pages de cache sous pression mémoire, un tmpfs non. Ses pages se comportent comme des pages `Pinned` — le drapeau existe déjà dans `PageMetadata`, posé pour les cibles de DMA en cours, et il désigne exactement la même propriété.
 
-**Ce que le tmpfs ne stocke pas dans les métadonnées de trame.** `PageMetadata`
-fait seize octets verrouillés par un `static_assert`, et n'à de place ni pour un
-inode ni pour un décalage. La correspondance page → fichier vit donc dans le
-fichier, jamais dans la trame — troisième fois que cette contrainte oriente une
-conception, après la zone et le nœud NUMA.
+**Ce que le tmpfs ne stocke pas dans les métadonnées de trame.** `PageMetadata` fait seize octets verrouillés par un `static_assert`, et n'à de place ni pour un inode ni pour un décalage. La correspondance page → fichier vit donc dans le fichier, jamais dans la trame — troisième fois que cette contrainte oriente une conception, après la zone et le nœud NUMA.
 
-**Une limite des types de la bibliothèque.** `lib::Vector` et `lib::String`
-allouent par `new` et ne rapportent pas l'échec : sur épuisement mémoire, elles
-n'ont aucun moyen de le dire. Les chemins du VFS qui doivent échouer proprement
-— toute écriture, toute création — ne peuvent donc pas s'appuyer dessus en
-l'état. Soit ces types reçoivent une variante faillible rendant un `Result`,
-soit le tmpfs gère ses tableaux lui-même. Le choix est à faire avant d'écrire la
-première ligne, pas après.
+**Une limite des types de la bibliothèque.** `lib::Vector` et `lib::String` allouent par `new` et ne rapportent pas l'échec : sur épuisement mémoire, elles n'ont aucun moyen de le dire. Les chemins du VFS qui doivent échouer proprement — toute écriture, toute création — ne peuvent donc pas s'appuyer dessus en l'état. Soit ces types reçoivent une variante faillible rendant un `Result`, soit le tmpfs gère ses tableaux lui-même. Le choix est à faire avant d'écrire la première ligne, pas après.
 
 <a id="fs-kinds"></a>
 
@@ -4823,72 +4666,40 @@ pas le même pour toutes.
 ##### Pourquoi le lien symbolique valait d'être écrit tout de suite
 
 Le [jalon 8](#todo-jalon8) énumérera des nœuds **physiques bruts** :
-`/dev/pci0_dev3_fn0`, `/dev/blk_ahci0_port2`. Le userland, lui, veut des noms
-stables et lisibles : `/dev/disk0`, `/dev/input/mouse0`. Sans lien symbolique, il
-n'y a que deux issues, et les deux sont mauvaises :
+`/dev/pci0_dev3_fn0`, `/dev/blk_ahci0_port2`. Le userland, lui, veut des noms stables et lisibles : `/dev/disk0`, `/dev/input/mouse0`. Sans lien symbolique, il n'y a que deux issues, et les deux sont mauvaises :
 
-- **dupliquer l'inode** — deux objets pour un seul périphérique, donc deux
-  curseurs, deux compteurs de références, et la certitude qu'ils divergeront ;
-- **enregistrer le pilote sous plusieurs noms** — l'unicité de l'instance
-  disparaît, et plus rien ne dit quel nom est le vrai.
+- **dupliquer l'inode** — deux objets pour un seul périphérique, donc deux curseurs, deux compteurs de références, et la certitude qu'ils divergeront ;
+- **enregistrer le pilote sous plusieurs noms** — l'unicité de l'instance disparaît, et plus rien ne dit quel nom est le vrai.
 
-Le lien résout cela en ne stockant qu'une chaîne, résolue de façon transparente
-par `Vfs::Resolve`. **Une** instance de `Device`, autant de noms qu'on veut.
+Le lien résout cela en ne stockant qu'une chaîne, résolue de façon transparente par `Vfs::Resolve`. **Une** instance de `Device`, autant de noms qu'on veut.
 
 ##### Trois pièges, et ce que les tests en font
 
-- **La boucle.** Deux liens qui se désignent l'un l'autre feraient tourner la
-  résolution indéfiniment, **dans le noyau, verrou tenu**. C'est la toute
-  première chose qu'un lien rend possible. La traversée est donc plafonnée à
-  `MAX_SYMLINK_HOPS`, et un test construit exprès `/boucle_a → /boucle_b →
-  /boucle_a` ainsi qu'un lien qui se désigne lui-même.
-- **`stat` contre `lstat`.** `Vfs::Resolve` prend un paramètre `follow_final`, et
-  `Remove` ne suit **jamais** le lien final. Sans cette distinction, effacer
-  `/dev/disk0` effacerait le disque. Un test le vérifie explicitement.
-- **La cible relative.** Un lien dont la cible ne commence pas par `/` se résout
-  depuis le répertoire qui le contient, jamais depuis la racine.
+- **La boucle.** Deux liens qui se désignent l'un l'autre feraient tourner la résolution indéfiniment, **dans le noyau, verrou tenu**. C'est la toute première chose qu'un lien rend possible. La traversée est donc plafonnée à `MAX_SYMLINK_HOPS`, et un test construit exprès `/boucle_a → /boucle_b → /boucle_a` ainsi qu'un lien qui se désigne lui-même.
+- **`stat` contre `lstat`.** `Vfs::Resolve` prend un paramètre `follow_final`, et `Remove` ne suit **jamais** le lien final. Sans cette distinction, effacer `/dev/disk0` effacerait le disque. Un test le vérifie explicitement.
+- **La cible relative.** Un lien dont la cible ne commence pas par `/` se résout depuis le répertoire qui le contient, jamais depuis la racine.
 
-Une cible peut ne désigner personne : c'est légal à la création — la cible n'a
-pas à exister — et l'échec survient à la traversée. C'est ce qui permettra au
-`DeviceManager` de préparer les noms avant que les pilotes ne soient chargés.
+Une cible peut ne désigner personne : c'est légal à la création — la cible n'a pas à exister — et l'échec survient à la traversée. C'est ce qui permettra au `DeviceManager` de préparer les noms avant que les pilotes ne soient chargés.
 
 ##### Ce que le stockage a appris au tmpfs
 
-Un lien porte une donnée que les autres nœuds n'ont pas : sa cible. L'ajouter en
-troisième champ aurait fait payer `MAX_PATH` octets à chaque répertoire — or un
-`TmpfsNode` portait déjà le tableau de trames d'un fichier, **huit kilo-octets**,
-même pour un répertoire vide. Les trois formes s'excluant, elles sont maintenant
-réunies dans une union :
+Un lien porte une donnée que les autres nœuds n'ont pas : sa cible. L'ajouter en troisième champ aurait fait payer `MAX_PATH` octets à chaque répertoire — or un `TmpfsNode` portait déjà le tableau de trames d'un fichier, **huit kilo-octets**, même pour un répertoire vide. Les trois formes s'excluant, elles sont maintenant réunies dans une union :
 
 ```text
 avant : pages[1024] + entries[32] + (cible)   ≈ 10,5 Kio par nœud
 après : union { pages[1024] | entries[32] | cible }  ≈ 8 Kio, et la cible gratuite
 ```
 
-Les trois membres sont trivialement destructibles : l'union n'exige donc ni
-construction ni destruction explicite. Un `/dev` un peu fourni aurait payé cette
-étourderie en centaines de kilo-octets.
+Les trois membres sont trivialement destructibles : l'union n'exige donc ni construction ni destruction explicite. Un `/dev` un peu fourni aurait payé cette étourderie en centaines de kilo-octets.
 
 ##### `Pipe` et `Socket` : ce qu'il faut savoir avant de les écrire
 
-Les deux servent au [jalon 9](#todo-jalon9), et pour deux usages distincts : un
-tube pour la livraison d'interruptions du noyau vers un pilote isolé — flux
-asynchrone à sens unique — et une socket locale pour le dialogue bidirectionnel
-avec le `DeviceManager`.
+Les deux servent au [jalon 9](#todo-jalon9), et pour deux usages distincts : un tube pour la livraison d'interruptions du noyau vers un pilote isolé — flux asynchrone à sens unique — et une socket locale pour le dialogue bidirectionnel avec le `DeviceManager`.
 
 Deux remarques que la conception doit intégrer :
 
-- **Une lecture bloquante suppose quelque chose sur quoi bloquer.** Sans
-  ordonnanceur, un `Read` sur un tube ne peut que rendre la main immédiatement.
-  Un tube écrit avant le [§3.4](#ch-smp) serait donc un tampon circulaire
-  interrogé en boucle — utilisable, mais il faut le nommer ainsi plutôt que de
-  croire l'IPC acquise.
-- **Un tube d'interruptions ne doit pas empiler.** Un pilote lent ferait croître
-  la file sans fin, et surtout : savoir qu'il y a eu trois interruptions depuis
-  la dernière lecture n'apporte rien — il faut savoir qu'il y en a eu **au
-  moins une**. La bonne structure est un compteur qui sature, pas une file de
-  messages. C'est une différence de fond avec un tube ordinaire, et elle décide
-  du comportement sous charge.
+- **Une lecture bloquante suppose quelque chose sur quoi bloquer.** Sans ordonnanceur, un `Read` sur un tube ne peut que rendre la main immédiatement. Un tube écrit avant le [§3.4](#ch-smp) serait donc un tampon circulaire interrogé en boucle — utilisable, mais il faut le nommer ainsi plutôt que de croire l'IPC acquise.
+- **Un tube d'interruptions ne doit pas empiler.** Un pilote lent ferait croître la file sans fin, et surtout : savoir qu'il y a eu trois interruptions depuis la dernière lecture n'apporte rien — il faut savoir qu'il y en a eu **au moins une**. La bonne structure est un compteur qui sature, pas une file de messages. C'est une différence de fond avec un tube ordinaire, et elle décide du comportement sous charge.
 
 ---
 
@@ -4897,51 +4708,24 @@ Deux remarques que la conception doit intégrer :
 
 #### 3.6.6. Ce qui est écrit, et ce que les tests ont montré
 
-**L'état.** Le socle et le tmpfs sont écrits, `/` est monté au démarrage, et la
-projection d'un fichier en mémoire fonctionne. Onze tests le vérifient — quatre
-en phase `Core` pour les chemins, qui ne dépendent de rien, et sept en phase
-`Late`. Restent le registre de pilotes (inutile avec un seul pilote), les
-descripteurs par tâche (suspendus au SMP) et l'échange sur fichier.
+**L'état.** Le socle et le tmpfs sont écrits, `/` est monté au démarrage, et la projection d'un fichier en mémoire fonctionne. Onze tests le vérifient — quatre en phase `Core` pour les chemins, qui ne dépendent de rien, et sept en phase `Late`. Restent le registre de pilotes (inutile avec un seul pilote), les descripteurs par tâche (suspendus au SMP) et l'échange sur fichier.
 
 **`virtual` a fait sa première apparition dans le noyau.** `Inode` et
-`FileSystem` sont des classes abstraites, et c'est le premier endroit où cela se
-justifie : l'ensemble des systèmes de fichiers montés se constitue à
-l'exécution. Le noyau compile avec `-fno-rtti`, donc `dynamic_cast` reste hors
-d'atteinte — ce qui n'a jamais été nécessaire.
+`FileSystem` sont des classes abstraites, et c'est le premier endroit où cela se justifie : l'ensemble des systèmes de fichiers montés se constitue à l'exécution. Le noyau compile avec `-fno-rtti`, donc `dynamic_cast` reste hors d'atteinte — ce qui n'a jamais été nécessaire.
 
-**Le contrat de projection appartient au sous-système mémoire.** `PageProvider`
-est déclaré dans `memory/vmm/page_provider.hpp` et implémenté par `TmpfsNode`.
-Si le sous-système mémoire avait inclus `fs/`, la dépendance serait allée dans le
-mauvais sens : il est en dessous du système de fichiers, pas au-dessus. C'est la
-même inversion que `PageSource` ou `SwapBackend`, à ceci près que le choix est
-ici résolu à l'exécution.
+**Le contrat de projection appartient au sous-système mémoire.** `PageProvider` est déclaré dans `memory/vmm/page_provider.hpp` et implémenté par `TmpfsNode`. Si le sous-système mémoire avait inclus `fs/`, la dépendance serait allée dans le mauvais sens : il est en dessous du système de fichiers, pas au-dessus. C'est la même inversion que `PageSource` ou `SwapBackend`, à ceci près que le choix est ici résolu à l'exécution.
 
-**Projeter un fichier tmpfs ne copie vraiment rien.** Le test le mesure : après
-`Map`, aucune trame de contenu n'a été allouée, la traduction de la page projetée
-et la trame du fichier sont **la même adresse physique**, et le compteur de
-références vaut deux — le fichier et l'espace d'adressage. Le démappage rend la
-référence sans effacer le fichier.
+**Projeter un fichier tmpfs ne copie vraiment rien.** Le test le mesure : après `Map`, aucune trame de contenu n'a été allouée, la traduction de la page projetée et la trame du fichier sont **la même adresse physique**, et le compteur de références vaut deux — le fichier et l'espace d'adressage. Le démappage rend la référence sans effacer le fichier.
 
 **Ce que la conception avait prévu, et qui s'est confirmé :**
 
-- **Les conteneurs infaillibles sont inutilisables ici.** `lib::Vector` et
-  `lib::String` arrêtent le noyau quand le tas est épuisé ; un système de
-  fichiers doit rapporter « plus de place ». Tout le pilote emploie donc des
-  structures de taille fixe, et `malloc` dont l'échec est vérifié. La limite du
-  contrat, écrite au [§3.3.4](#mod-lib-infaillible), s'est révélée exactement où
-  elle était annoncée.
-- **Le nom d'une entrée doit être copié.** Une `StringView` sur le chemin de
-  l'appelant survivrait quelques instructions à peine ; l'entrée de répertoire,
-  elle, vit aussi longtemps que le fichier.
-- **Le quota se paie à la cinquième page.** Le test crée un tmpfs de quatre
-  trames, en écrit quatre, et vérifie que la cinquième est refusée par
+- **Les conteneurs infaillibles sont inutilisables ici.** `lib::Vector` et `lib::String` arrêtent le noyau quand le tas est épuisé ; un système de fichiers doit rapporter « plus de place ». Tout le pilote emploie donc des structures de taille fixe, et `malloc` dont l'échec est vérifié. La limite du contrat, écrite au [§3.3.4](#mod-lib-infaillible), s'est révélée exactement où elle était annoncée.
+- **Le nom d'une entrée doit être copié.** Une `StringView` sur le chemin de l'appelant survivrait quelques instructions à peine ; l'entrée de répertoire, elle, vit aussi longtemps que le fichier.
+- **Le quota se paie à la cinquième page.** Le test crée un tmpfs de quatre trames, en écrit quatre, et vérifie que la cinquième est refusée par
   `NoSpace` — pas par une machine qui meurt.
 
-**Un fichier supprimé reste lisible tant qu'il est ouvert.** Le compteur de
-références de l'inode et le compteur de liens sont deux choses distinctes :
-`Unlink` retire le nom, la destruction n'a lieu qu'au départ du dernier
-détenteur. C'est le comportement de tout système Unix, et il tombe directement
-du même raisonnement que le recyclage d'une trame.
+**Un fichier supprimé reste lisible tant qu'il est ouvert.** Le compteur de références de l'inode et le compteur de liens sont deux choses distinctes : `Unlink` retire le nom, la destruction n'a lieu qu'au départ du dernier
+détenteur. C'est le comportement de tout système Unix, et il tombe directement du même raisonnement que le recyclage d'une trame.
 
 ---
 
@@ -4970,12 +4754,8 @@ du même raisonnement que le recyclage d'une trame.
 
 Deux règles d'ordre méritent d'être dites, parce que les enfreindre coûte cher :
 
-- **Le quota avant le montage de `/`.** Monter une racine tmpfs sans limite,
-  c'est donner au premier test un peu gourmand le pouvoir d'épuiser la RAM — et
-  le diagnostic pointera n'importe où ailleurs.
-- **`BackingKind::File` après le tmpfs, jamais avant.** La projection a besoin
-  d'un fichier qui sache rendre la trame d'un décalage ; l'écrire contre une
-  interface que personne n'implémente encore reviendrait à la deviner.
+- **Le quota avant le montage de `/`.** Monter une racine tmpfs sans limite, c'est donner au premier test un peu gourmand le pouvoir d'épuiser la RAM — et le diagnostic pointera n'importe où ailleurs.
+- **`BackingKind::File` après le tmpfs, jamais avant.** La projection a besoin d'un fichier qui sache rendre la trame d'un décalage ; l'écrire contre une interface que personne n'implémente encore reviendrait à la deviner.
 
 ---
 
@@ -4984,13 +4764,9 @@ Deux règles d'ordre méritent d'être dites, parce que les enfreindre coûte ch
 
 ### 3.7. Conception du modèle de périphériques
 
-Les cases à cocher correspondantes sont en [§1.1.7](#todo-devices) pour le
-noyau, en [§1.2](#todo-userland) pour le userland.
+Les cases à cocher correspondantes sont en [§1.1.7](#todo-devices) pour le noyau, en [§1.2](#todo-userland) pour le userland.
 
-Ce chapitre confronte une architecture cible — un noyau sans pilote, des pilotes
-isolés en espace utilisateur, à la manière de Fuchsia ou de Minix — à ce
-qu'AuraOS contient réellement aujourd'hui. La cible est la bonne ; l'ordre pour
-l'atteindre ne l'est pas nécessairement.
+Ce chapitre confronte une architecture cible — un noyau sans pilote, des pilotes isolés en espace utilisateur, à la manière de Fuchsia ou de Minix — à ce qu'AuraOS contient réellement aujourd'hui. La cible est la bonne ; l'ordre pour l'atteindre ne l'est pas nécessairement.
 
 <a id="dev-etat"></a>
 
@@ -5003,10 +4779,7 @@ l'atteindre ne l'est pas nécessairement.
 | PLIC, minuterie SBI | `arch/riscv64/` | rien |
 | VGA, UART 16550, PL011 | `arch/*/console.cpp` | rien |
 
-Six pilotes, aucune abstraction partagée. Ce n'est pas un défaut de conception :
-tant qu'ils se comptent sur une main et qu'aucun n'est énumérable, une
-abstraction commune n'aurait rien à factoriser. Cela cesse d'être vrai au premier
-bus PCI.
+Six pilotes, aucune abstraction partagée. Ce n'est pas un défaut de conception : tant qu'ils se comptent sur une main et qu'aucun n'est énumérable, une abstraction commune n'aurait rien à factoriser. Cela cesse d'être vrai au premier bus PCI.
 
 **Ce qui, en revanche, existe déjà et sert directement :**
 
@@ -5020,8 +4793,7 @@ bus PCI.
 | `Inode`, `FileSystem` | de quoi écrire un devfs **sans un seul mécanisme nouveau** |
 | `PageProvider` | de quoi projeter un framebuffer par le chemin du jalon 7 |
 
-Le côté noyau du modèle est donc bien plus proche qu'il n'y paraît. Le côté
-userland, lui, est à quatre jalons de distance.
+Le côté noyau du modèle est donc bien plus proche qu'il n'y paraît. Le côté userland, lui, est à quatre jalons de distance.
 
 <a id="dev-modele"></a>
 
@@ -5035,35 +4807,23 @@ userland, lui, est à quatre jalons de distance.
                        ressources brutes
 ```
 
-- **`Bus`** représente un protocole d'énumération. Son seul rôle est de trouver
-  du matériel et de le déclarer.
-- **`Device`** est l'instance : ses plages MMIO, ses lignes d'interruption, ses
-  ports, son identité. Elle ne sait rien faire — elle décrit.
+- **`Bus`** représente un protocole d'énumération. Son seul rôle est de trouver du matériel et de le déclarer.
+- **`Device`** est l'instance : ses plages MMIO, ses lignes d'interruption, ses ports, son identité. Elle ne sait rien faire — elle décrit.
 - **`Driver`** porte la logique. `Match(Device&)` dit s'il reconnaît le
   matériel, `Bind(Device&)` s'en saisit.
 
-Le `DriverManager` tient les deux listes et les marie. C'est le seul point où
-l'appariement a lieu, et c'est ce qui empêche un pilote de s'attribuer un
-périphérique dans son coin.
+Le `DriverManager` tient les deux listes et les marie. C'est le seul point où l'appariement a lieu, et c'est ce qui empêche un pilote de s'attribuer un périphérique dans son coin.
 
 **`virtual` est ici le bon outil, pour la deuxième fois.** L'ensemble des pilotes
-chargés se constitue à l'exécution, exactement comme celui des systèmes de
-fichiers montés — et pour la même raison, une table virtuelle est la réponse
-juste. Le raisonnement est celui du [§3.6.2](#fs-couches), et le contre-exemple
-reste `HardwarePaging` : là où le choix est connu à la compilation, un Concept
-le résout sans indirection.
+chargés se constitue à l'exécution, exactement comme celui des systèmes de fichiers montés — et pour la même raison, une table virtuelle est la réponse juste. Le raisonnement est celui du [§3.6.2](#fs-couches), et le contre-exemple reste `HardwarePaging` : là où le choix est connu à la compilation, un Concept le résout sans indirection.
 
-> **Une nuance sur l'appariement.** Boucler sur tous les pilotes pour chaque
-> périphérique est en O(pilotes × périphériques). C'est sans conséquence à
-> l'échelle d'AuraOS, et il vaut mieux le dire que de bâtir un index dont
-> personne n'a encore besoin.
+> **Une nuance sur l'appariement.** Boucler sur tous les pilotes pour chaque périphérique est en O(pilotes × périphériques). C'est sans conséquence à l'échelle d'AuraOS, et il vaut mieux le dire que de bâtir un index dont personne n'a encore besoin.
 
 <a id="dev-devfs"></a>
 
 #### 3.7.3. Exposer les périphériques en fichiers : presque rien à écrire
 
-C'est le point où le [jalon 7](#todo-fs) paie ce qu'il a coûté. Un devfs n'est
-pas un mécanisme nouveau — c'est un second pilote de système de fichiers :
+C'est le point où le [jalon 7](#todo-fs) paie ce qu'il a coûté. Un devfs n'est pas un mécanisme nouveau — c'est un second pilote de système de fichiers :
 
 | Ce qu'un devfs demande | État |
 | --- | --- |
@@ -5073,15 +4833,9 @@ pas un mécanisme nouveau — c'est un second pilote de système de fichiers :
 | Un montage sur `/dev` | la table de montage le fait |
 | La projection d'un périphérique | `PageProvider`, écrit |
 
-Un nœud de périphérique est donc un `Inode` dont `Read` et `Write` appellent le
-pilote. Rien d'autre. Un framebuffer qui implémente `PageProvider` se projette
-par le chemin déjà éprouvé au [§3.6.6](#fs-livre), sans une ligne de plus dans
-le sous-système mémoire.
+Un nœud de périphérique est donc un `Inode` dont `Read` et `Write` appellent le pilote. Rien d'autre. Un framebuffer qui implémente `PageProvider` se projette par le chemin déjà éprouvé au [§3.6.6](#fs-livre), sans une ligne de plus dans le sous-système mémoire.
 
-**Et le shell y gagne davantage qu'un affichage.** `device.list` devient un
-parcours de répertoire, `device.info` une lecture de fichier. Aucun appel système
-dédié, aucune interface spéciale : c'est exactement ce que « tout est fichier »
-achète, et cela se vérifie ici sur du code déjà écrit.
+**Et le shell y gagne davantage qu'un affichage.** `device.list` devient un parcours de répertoire, `device.info` une lecture de fichier. Aucun appel système dédié, aucune interface spéciale : c'est exactement ce que « tout est fichier » achète, et cela se vérifie ici sur du code déjà écrit.
 
 **Le chaînage complet** vaut d'être vu d'un coup :
 
@@ -5093,15 +4847,13 @@ Bus → Device → Driver → BlockDevice → système de fichiers persistant
                               l'éviction du jalon 6 devient réelle
 ```
 
-Le `NoSwap` du [§3.3.11](#mod-jalon6) et le support de fichier persistant
-attendent tous deux, au bout de cette chaîne, un pilote de bloc.
+Le `NoSwap` du [§3.3.11](#mod-jalon6) et le support de fichier persistant attendent tous deux, au bout de cette chaîne, un pilote de bloc.
 
 <a id="dev-interfaces"></a>
 
 #### 3.7.4. La ségrégation d'interfaces, et ce que les signatures doivent corriger
 
-Le modèle sépare `Device` — l'abstraction matérielle pure — des interfaces
-spécialisées qu'un pilote implémente **quand elles ont un sens** :
+Le modèle sépare `Device` — l'abstraction matérielle pure — des interfaces spécialisées qu'un pilote implémente **quand elles ont un sens** :
 
 ```text
                     Device            identité, ressources brutes
@@ -5113,117 +4865,67 @@ spécialisées qu'un pilote implémente **quand elles ont un sens** :
                                     il ne se lit pas octet par octet
 ```
 
-C'est le bon découpage, et il vaut mieux que l'alternative — un `Device` unique
-avec des méthodes que la plupart des pilotes refuseraient. Un framebuffer
-n'implémentant que `PageProvider` valide au passage le contrat écrit au
-[jalon 7](#todo-fs) : il n'aura besoin d'aucun nouveau mécanisme pour être
-projeté.
+C'est le bon découpage, et il vaut mieux que l'alternative — un `Device` unique avec des méthodes que la plupart des pilotes refuseraient. Un framebuffer n'implémentant que `PageProvider` valide au passage le contrat écrit au [jalon 7](#todo-fs) : il n'aura besoin d'aucun nouveau mécanisme pour être projeté.
 
 Quatre points sur les signatures, à trancher **avant** d'écrire la première :
 
 **1. L'erreur d'un périphérique n'est pas une erreur de mémoire.** Un
 `MemoryResult` obligerait l'appelant d'un `ReadBlocks` à interpréter
-`MemoryError::OutOfMemory` pour un secteur illisible. C'est exactement pour cela
-que le [jalon 7](#todo-fs) a introduit `FsError` plutôt que de réutiliser
-`MemoryError` : un domaine, un type d'erreur. Il faudra un `DeviceError`, avec
-au minimum le secteur hors bornes, le périphérique absent et l'échec matériel.
+`MemoryError::OutOfMemory` pour un secteur illisible. C'est exactement pour cela que le [jalon 7](#todo-fs) a introduit `FsError` plutôt que de réutiliser `MemoryError` : un domaine, un type d'erreur. Il faudra un `DeviceError`, avec au minimum le secteur hors bornes, le périphérique absent et l'échec matériel.
 
-**2. `Ref<T>` ne se met pas sur un tableau.** `RefMut<std::uint8_t[]>` ne
-compile pas — vérification faite : l'instanciation échoue sur *« function
-returning an array »*, `Ref` étant conçu pour une référence à un objet unique.
-Il manque un type de vue — pointeur et longueur, borné — que `lib/` n'a pas
-encore : `lib::Buffer` est un tampon de pool à capacité fixe, pas une vue sur la
-mémoire d'autrui. Un `lib::Span<T>` d'une quarantaine de lignes est le préalable,
-et il servira bien au-delà des périphériques.
+**2. `Ref<T>` ne se met pas sur un tableau.** `RefMut<std::uint8_t[]>` ne compile pas — vérification faite : l'instanciation échoue sur *« function returning an array »*, `Ref` étant conçu pour une référence à un objet unique. Il manque un type de vue — pointeur et longueur, borné — que `lib/` n'a pas encore : `lib::Buffer` est un tampon de pool à capacité fixe, pas une vue sur la mémoire d'autrui. Un `lib::Span<T>` d'une quarantaine de lignes est le préalable, et il servira bien au-delà des périphériques.
 
 **3. Imposer un `DmaBuffer` à tout périphérique de bloc est trop contraignant.**
-Un disque en mode PIO, un disque virtuel en RAM ou un pilote de test n'ont aucun
-DMA à programmer, et devoir en fabriquer un pour les servir serait absurde. Le
-contrat doit porter une vue mémoire ; c'est au pilote de décider s'il la fait
-traverser par un `DmaBuffer`. Le [jalon 5](#todo-jalon5) lui en donne déjà les
-moyens, avec les trois adresses et la discipline de cache.
+Un disque en mode PIO, un disque virtuel en RAM ou un pilote de test n'ont aucun DMA à programmer, et devoir en fabriquer un pour les servir serait absurde. Le contrat doit porter une vue mémoire ; c'est au pilote de décider s'il la fait traverser par un `DmaBuffer`. Le [jalon 5](#todo-jalon5) lui en donne déjà les moyens, avec les trois adresses et la discipline de cache.
 
-**4. Un numéro de secteur mérite `std::uint64_t`.** Tout le sous-système mémoire
-emploie des largeurs explicites ; `size_t` conviendrait sur ces trois
-architectures, mais rien dans la signature ne le dirait, et un disque de plus de
-deux téra-octets en secteurs de 512 octets est déjà au-delà de 32 bits.
+**4. Un numéro de secteur mérite `std::uint64_t`.** Tout le sous-système mémoire emploie des largeurs explicites ; `size_t` conviendrait sur ces trois architectures, mais rien dans la signature ne le dirait, et un disque de plus de deux téra-octets en secteurs de 512 octets est déjà au-delà de 32 bits.
 
 ##### Le nœud de devfs, et l'accès non aligné
 
 Le `DriverManager` créera dans `/dev` un inode portant un pointeur vers
 l'interface du périphérique. Le reste suit :
 
-- **`CharDevice`** — `DevFsInode::Read` appelle directement `CharDevice::Read` :
-  un flux d'octets se lit comme un fichier, il n'y a rien à adapter.
-- **`BlockDevice`** — un inode manipule des octets et un curseur, un périphérique
-  de bloc des secteurs entiers. Les deux ne coïncident pas.
+- **`CharDevice`** — `DevFsInode::Read` appelle directement `CharDevice::Read` : un flux d'octets se lit comme un fichier, il n'y a rien à adapter.
+- **`BlockDevice`** — un inode manipule des octets et un curseur, un périphérique de bloc des secteurs entiers. Les deux ne coïncident pas.
 
-Pour ce second cas, **refuser franchement les accès non alignés** est le bon
-premier choix. Aligner à la volée demanderait de lire le secteur, d'y modifier
-quelques octets, de le réécrire — c'est-à-dire un cache de pages, qui n'existe
-pas. L'écrire à moitié dans le nœud de devfs le rendrait invisible et
+Pour ce second cas, **refuser franchement les accès non alignés** est le bon premier choix. Aligner à la volée demanderait de lire le secteur, d'y modifier quelques octets, de le réécrire — c'est-à-dire un cache de pages, qui n'existe pas. L'écrire à moitié dans le nœud de devfs le rendrait invisible et
 irremplaçable.
 
-> Et le cache de pages a déjà son point d'accroche : `PageProvider` est
-> exactement l'interface qu'il exposerait. Le jour où il existera, l'accès
-> octet par octet à un périphérique de bloc deviendra naturel — et le devfs
-> n'aura pas à changer.
+> Et le cache de pages a déjà son point d'accroche : `PageProvider` est exactement l'interface qu'il exposerait. Le jour où il existera, l'accès octet par octet à un périphérique de bloc deviendra naturel — et le devfs n'aura pas à changer.
 
 
 <a id="dev-noyau-minimal"></a>
 
 #### 3.7.5. « Un noyau sans pilote » : la formulation exacte
 
-L'idée d'un noyau ne contenant aucun pilote demande une correction, et Fuchsia
-la fait aussi. **Trois pilotes ne peuvent pas sortir du noyau :**
+L'idée d'un noyau ne contenant aucun pilote demande une correction, et Fuchsia la fait aussi. **Trois pilotes ne peuvent pas sortir du noyau :**
 
-- **Le contrôleur d'interruptions.** C'est lui qui rend les interruptions
-  livrables ; un processus ne peut pas s'occuper de ce qui le réveille.
-- **La minuterie.** Sans elle, pas de préemption, donc pas d'ordonnanceur, donc
-  pas de processus pour héberger un pilote.
-- **La console de diagnostic.** Une panique doit s'afficher, y compris — surtout
-  — quand le userland ne répond plus.
+- **Le contrôleur d'interruptions.** C'est lui qui rend les interruptions livrables ; un processus ne peut pas s'occuper de ce qui le réveille.
+- **La minuterie.** Sans elle, pas de préemption, donc pas d'ordonnanceur, donc pas de processus pour héberger un pilote.
+- **La console de diagnostic.** Une panique doit s'afficher, y compris surtout lorque le userland ne répond plus.
 
-La formulation juste n'est donc pas « aucun pilote dans le noyau » mais **aucun
-pilote de *périphérique*** : ce qui précède le userland et ce dont le noyau
-dépend pour exister y reste. Le reste — stockage, réseau, USB, graphique — sort.
+La formulation juste n'est donc pas « aucun pilote dans le noyau » mais **aucun pilote de *périphérique*** : ce qui précède le userland et ce dont le noyau dépend pour exister y reste. Le reste — stockage, réseau, USB, graphique — sort.
 
 C'est aussi ce qui rend le [jalon 8](#todo-jalon8) utile même si le
-[jalon 9](#todo-jalon9) aboutit : les pilotes restés dans le noyau ont besoin
-d'un modèle commun, et les pilotes sortis ont besoin d'un `Device` à recevoir.
+[jalon 9](#todo-jalon9) aboutit : les pilotes restés dans le noyau ont besoin d'un modèle commun, et les pilotes sortis ont besoin d'un `Device` à recevoir.
 
 <a id="dev-isolation"></a>
 
 #### 3.7.6. L'isolation d'un pilote utilisateur dépend d'une IOMMU
 
-C'est la confrontation la plus importante de ce chapitre, et elle se découvre
-mal une fois le travail engagé.
+C'est la confrontation la plus importante de ce chapitre, et elle se découvre mal une fois le travail engagé.
 
-Sortir un pilote du noyau le prive de l'accès direct à la mémoire — mais **pas
-son périphérique**. Un contrôleur DMA programmé avec une adresse physique
-arbitraire écrit à cette adresse, sans que le processeur ni la MMU n'aient leur
-mot à dire. Un pilote utilisateur qui peut programmer un contrôleur DMA peut donc
-écrire dans le noyau, dans un autre processus, n'importe où.
+Sortir un pilote du noyau le prive de l'accès direct à la mémoire — mais **pas son périphérique**. Un contrôleur DMA programmé avec une adresse physique arbitraire écrit à cette adresse, sans que le processeur ni la MMU n'aient leur mot à dire. Un pilote utilisateur qui peut programmer un contrôleur DMA peut donc écrire dans le noyau, dans un autre processus, n'importe où.
 
-> **Sans IOMMU, l'isolation d'un pilote à DMA est un décor.** Le processus est
-> isolé, son périphérique ne l'est pas — et c'est le périphérique qui écrit.
+> **Sans IOMMU, l'isolation d'un pilote à DMA est un décor.** Le processus est isolé, son périphérique ne l'est pas — et c'est le périphérique qui écrit.
 
-AuraOS a l'abstraction depuis le [jalon 5](#todo-jalon5) : `IommuBackend` est un
-Concept, et `NoIommu` sa seule implémentation, à traduction identité. La
-`DeviceAddress` distincte de la `PhysicalAddress` a précisément été introduite
-pour ce jour-là. Il reste à écrire un vrai backend — VT-d ou AMD-Vi sur x86_64,
-SMMU sur AArch64 — et c'est un travail comparable à un backend de pagination.
+AuraOS a l'abstraction depuis le [jalon 5](#todo-jalon5) : `IommuBackend` est un Concept, et `NoIommu` sa seule implémentation, à traduction identité. La `DeviceAddress` distincte de la `PhysicalAddress` a précisément été introduite pour ce jour-là. Il reste à écrire un vrai backend — VT-d ou AMD-Vi sur x86_64, SMMU sur AArch64 — et c'est un travail comparable à un backend de pagination.
 
 Trois conséquences pratiques :
 
-1. **Le premier pilote isolé doit être sans DMA.** Un périphérique piloté par
-   registres seuls prouve la chaîne complète — capacités, MMIO utilisateur,
-   livraison d'interruption, IPC — sans reposer sur une garantie absente.
-2. **Un pilote à DMA reste dans le noyau** tant qu'il n'y a pas d'IOMMU. L'y
-   laisser est honnête ; le sortir donnerait l'illusion d'une isolation.
-3. **La capacité doit couvrir le DMA**, pas seulement le MMIO et l'IRQ : donner
-   à un processus le droit de programmer un contrôleur, c'est lui donner la
-   mémoire physique entière tant que rien ne s'interpose.
+1. **Le premier pilote isolé doit être sans DMA.** Un périphérique piloté par registres seuls prouve la chaîne complète — capacités, MMIO utilisateur, livraison d'interruption, IPC — sans reposer sur une garantie absente.
+2. **Un pilote à DMA reste dans le noyau** tant qu'il n'y a pas d'IOMMU. L'y laisser est honnête ; le sortir donnerait l'illusion d'une isolation.
+3. **La capacité doit couvrir le DMA**, pas seulement le MMIO et l'IRQ : donner à un processus le droit de programmer un contrôleur, c'est lui donner la mémoire physique entière tant que rien ne s'interpose.
 
 <a id="dev-ordre"></a>
 
@@ -5245,17 +4947,12 @@ câblés en dur        dans le noyau              en espace utilisateur
 
 **Pourquoi commencer par le modèle en noyau, alors que la cible est ailleurs :**
 
-- Il ne demande **aucune machinerie de privilège** : il est réalisable avec ce
-  qui existe aujourd'hui.
+- Il ne demande **aucune machinerie de privilège** : il est réalisable avec ce qui existe aujourd'hui.
 - Il produit immédiatement `/dev`, donc les commandes `device.*` du shell.
-- Il produit `BlockDevice`, donc le système de fichiers persistant, donc
-  l'éviction du [jalon 6](#todo-jalon6).
-- Le travail n'est pas perdu : un pilote utilisateur recevra un `Device` décrit
-  par le même modèle. Ce sont les *pilotes* qui déménagent, pas le modèle.
+- Il produit `BlockDevice`, donc le système de fichiers persistant, donc l'éviction du [jalon 6](#todo-jalon6).
+- Le travail n'est pas perdu : un pilote utilisateur recevra un `Device` décrit par le même modèle. Ce sont les *pilotes* qui déménagent, pas le modèle.
 
-Faire l'inverse — bâtir les capacités et l'IPC d'abord — reviendrait à écrire
-l'infrastructure d'un transport avant d'avoir quoi que ce soit à transporter, et
-à la deviner plutôt qu'à la déduire d'un besoin réel.
+Faire l'inverse — bâtir les capacités et l'IPC d'abord — reviendrait à écrire l'infrastructure d'un transport avant d'avoir quoi que ce soit à transporter, et à la deviner plutôt qu'à la déduire d'un besoin réel.
 
 ---
 
@@ -5264,8 +4961,7 @@ l'infrastructure d'un transport avant d'avoir quoi que ce soit à transporter, e
 
 ## 4. Le userland
 
-Le userland est la couche au-dessus du noyau : elle n'accède au matériel qu'à
-travers la HAL, et n'a aucune connaissance de l'architecture sous-jacente.
+Le userland est la couche au-dessus du noyau : elle n'accède au matériel qu'à travers la HAL, et n'a aucune connaissance de l'architecture sous-jacente.
 
 **Ce qui existe aujourd'hui.** Un squelette, et il faut le dire tel quel :
 
@@ -5286,9 +4982,7 @@ commentaire décrivant l'intention. C'est un catalogue, pas une implémentation 
 // task.manager() => new task
 ```
 
-Aucun `UserlandMain` n'est défini. Le noyau le déclare faible et vérifie son adresse
-avant de l'appeler ; l'éditeur de liens le résout donc à zéro, et le noyau passe
-directement à sa boucle de repos après avoir annoncé la bascule.
+Aucun `UserlandMain` n'est défini. Le noyau le déclare faible et vérifie son adresse avant de l'appeler ; l'éditeur de liens le résout donc à zéro, et le noyau passe directement à sa boucle de repos après avoir annoncé la bascule.
 
 **Les 43 commandes prévues**, par famille :
 
@@ -5304,34 +4998,18 @@ directement à sa boucle de repos après avoir annoncé la bascule.
 | Tâches | `task.list`, `task.info`, `task.kill`, `task.manager` | les fils d'exécution du SMP |
 | Utilisateurs | `user.list`, `user.info`, `user.get_id`, `user.get_name` | une notion d'identité, donc le Ring 3 |
 
-**Comment le userland est construit.** Il est compilé séparément du noyau, puis
-lié après lui :
+**Comment le userland est construit.** Il est compilé séparément du noyau, puis lié après lui :
 
 ```make
 OS_CXXFLAGS := $(CXX_BASE_FLAGS) $(ARCH_CXXFLAGS) -Iuserland/include \
                -Ikernel/include -Ikernel/include/std
 ```
 
-Le noyau est d'abord **lié partiellement** (`kernel.part.o`), ce qui vérifie
-qu'il se suffit à lui-même : aucune référence non résolue ne doit subsister avant
-que le userland n'entre en jeu. L'image finale joint ce bloc aux objets du
-userland. La dépendance est donc à sens unique, et l'éditeur de liens l'impose.
+Le noyau est d'abord **lié partiellement** (`kernel.part.o`), ce qui vérifie qu'il se suffit à lui-même : aucune référence non résolue ne doit subsister avant que le userland n'entre en jeu. L'image finale joint ce bloc aux objets du userland. La dépendance est donc à sens unique, et l'éditeur de liens l'impose.
 
-> **Les shims `userland/include/std/` ne sont jamais lus.** `-Iuserland/include`
-> précède les chemins du noyau, mais un `#include <cstdint>` y cherche
-> `userland/include/cstdint`, qui n'existe pas — le fichier se trouve dans le
-> sous-répertoire `std/`, lequel ne figure dans aucun `-I`. C'est donc
-> `kernel/include/std/cstdint` qui répond. Les trois fichiers sont du code mort :
-> soit ajouter `-Iuserland/include/std`, soit les supprimer. Les laisser en
-> l'état donne l'illusion que le userland a sa propre bibliothèque.
+> **Les shims `userland/include/std/` ne sont jamais lus.** `-Iuserland/include` précède les chemins du noyau, mais un `#include <cstdint>` y cherche `userland/include/cstdint`, qui n'existe pas — le fichier se trouve dans le sous-répertoire `std/`, lequel ne figure dans aucun `-I`. C'est donc `kernel/include/std/cstdint` qui répond. Les trois fichiers sont du code mort : soit ajouter `-Iuserland/include/std`, soit les supprimer. Les laisser en 'état donne l'illusion que le userland a sa propre bibliothèque.
 
-**La frontière avec le noyau, aujourd'hui.** Elle est encore poreuse : le
-userland est compilé avec les en-têtes publics du noyau et s'exécute dans le même
-espace d'adressage, au même niveau de privilège. Ce n'est pas un défaut à ce
-stade — c'est ce qui permet d'écrire un shell avant d'avoir des appels système —
-mais c'est une dette à nommer : tant que le [Ring 3 / EL0](#todo-userland)
-n'existe pas, « userland » désigne une séparation de sources, pas une séparation
-de privilèges.
+**La frontière avec le noyau, aujourd'hui.** Elle est encore poreuse : le userland est compilé avec les en-têtes publics du noyau et s'exécute dans le même espace d'adressage, au même niveau de privilège. Ce n'est pas un défaut à ce stade — c'est ce qui permet d'écrire un shell avant d'avoir des appels système — mais c'est une dette à nommer : tant que le [Ring 3 / EL0](#todo-userland) n'existe pas, « userland » désigne une séparation de sources, pas une séparation de privilèges.
 
 
 <a id="build"></a>
@@ -5360,9 +5038,7 @@ L'architecture par défaut est celle de l'hôte quand elle est supportée : c'es
 
 ### 5.1. Ajouter une architecture
 
-Les architectures sont **découvertes automatiquement** : est une architecture
-tout répertoire de `kernel/src/arch/` pourvu d'un `arch.mk`. En déposer un
-nouveau suffit à l'ajouter partout — construction, exécution, tests, aide — sans toucher au Makefile. Ce fichier décrit la chaîne de compilation, le script d'édition de liens, le média d'amorçage et l'invocation de QEMU ; le reste du Makefile ne connaît que la structure du projet.
+Les architectures sont **découvertes automatiquement** : est une architecture tout répertoire de `kernel/src/arch/` pourvu d'un `arch.mk`. En déposer un nouveau suffit à l'ajouter partout — construction, exécution, tests, aide — sans toucher au Makefile. Ce fichier décrit la chaîne de compilation, le script d'édition de liens, le média d'amorçage et l'invocation de QEMU ; le reste du Makefile ne connaît que la structure du projet.
 
 
 <a id="ch-chaine-de-compilation"></a>
@@ -5375,9 +5051,7 @@ nouveau suffit à l'ajouter partout — construction, exécution, tests, aide �
 | aarch64 | `aarch64-*-g++` sinon `clang++ --target=aarch64-none-elf` | le compilateur (`.S`) | `ld` croisé sinon `ld.lld` | image brute `-kernel` |
 | riscv64 | `riscv64-*-g++` sinon `clang++ --target=riscv64-unknown-elf` | le compilateur (`.S`) | `ld` croisé sinon `ld.lld` | ELF `-kernel`, relayé par OpenSBI |
 
-Aucun GCC croisé n'est indispensable : Clang cible toutes les architectures
-nativement, et chaque `arch.mk` bascule automatiquement sur lui si le GCC croisé correspondant est absent. La conversion en image brute demande alors
-`llvm-objcopy`, l'`objcopy` de binutils ne sachant lire que les objets de l'hôte.
+Aucun GCC croisé n'est indispensable : Clang cible toutes les architectures nativement, et chaque `arch.mk` bascule automatiquement sur lui si le GCC croisé correspondant est absent. La conversion en image brute demande alors `llvm-objcopy`, l'`objcopy` de binutils ne sachant lire que les objets de l'hôte.
 
 Le jeu d'instructions RISC-V retenu est `rv64imac_zicsr_zifencei`. `zicsr` doit être demandé explicitement : depuis la version 2.2 de la spécification, l'accès aux CSR ne fait plus partie du jeu de base, et sans lui la moindre instruction `csrr` est refusée à l'assemblage. Le flottant est volontairement exclu, le noyau ne sauvegardant pas l'état FPU lors d'un changement de contexte.
 
@@ -5406,60 +5080,32 @@ Devant un fichier ELF, QEMU choisit un démarrage « bare metal » : il ne charg
 
 ### 5.5. Le garde-fou d'édition de liens
 
-Chaque `arch.mk` peut déclarer un `ARCH_POSTLINK` : une vérification exécutée
-sur l'image produite, après l'édition de liens. Le x86_64 s'en sert pour
-contrôler que le nombre magique Multiboot2 se trouve bien dans les **32 768
-premiers octets** de l'image, seule fenêtre que GRUB2 examine.
+Chaque `arch.mk` peut déclarer un `ARCH_POSTLINK` : une vérification exécutée sur l'image produite, après l'édition de liens. Le x86_64 s'en sert pour contrôler que le nombre magique Multiboot2 se trouve bien dans les **32 768 premiers octets** de l'image, seule fenêtre que GRUB2 examine.
 
-Ce n'est pas une précaution théorique. Un simple tableau de test déclaré
-`alignas(256 Kio)` a suffi à repousser l'en-tête au-delà de cette limite : GRUB
-ne reconnaissait plus le noyau, et la machine restait parfaitement muette — pas
-de message d'erreur, pas de faute, rien. Le défaut a été retrouvé en comparant
-la carte d'édition de liens, puis reproduit délibérément pour vérifier que le
-garde-fou le rattrape.
+Ce n'est pas une précaution théorique. Un simple tableau de test déclaré `alignas(256 Kio)` a suffi à repousser l'en-tête au-delà de cette limite : GRUB ne reconnaissait plus le noyau, et la machine restait parfaitement muette — pas de message d'erreur, pas de faute, rien. Le défaut a été retrouvé en comparant la carte d'édition de liens, puis reproduit délibérément pour vérifier que le garde-fou le rattrape.
 
-C'est le genre de panne qu'aucun test exécuté *dans* le noyau ne peut détecter,
-puisque le noyau ne démarre pas. Elle ne se rattrape qu'à la construction.
+C'est le genre de panne qu'aucun test exécuté *dans* le noyau ne peut détecter, puisque le noyau ne démarre pas. Elle ne se rattrape qu'à la construction.
 
 
 <a id="build-smp"></a>
 
 ### 5.6. Pourquoi les tests tournent sur quatre cœurs
 
-`make test` émule **quatre cœurs** alors que le noyau n'en emploie qu'un. Ce
-n'est pas de l'anticipation gratuite : c'est ce qui empêche une hypothèse
-d'unicité de s'installer sans qu'on la voie.
+`make test` émule **quatre cœurs** alors que le noyau n'en emploie qu'un. Ce n'est pas de l'anticipation gratuite : c'est ce qui empêche une hypothèse d'unicité de s'installer sans qu'on la voie.
 
-La mesure a payé dès son introduction. Sous OpenSBI avec quatre harts, le
-firmware annonce « Boot HART ID : 3 » — et le stub RISC-V, qui filtrait sur
-`hartid == 0`, parquait le seul hart en vie. Le noyau ne démarrait pas du tout.
-Avec `-smp 1`, le hart d'amorçage est toujours le zéro : le défaut serait resté
-invisible jusqu'au jour du portage SMP, où il se serait mêlé à cent autres
-choses nouvelles.
+La mesure a payé dès son introduction. Sous OpenSBI avec quatre harts, le firmware annonce « Boot HART ID : 3 » — et le stub RISC-V, qui filtrait sur `hartid == 0`, parquait le seul hart en vie. Le noyau ne démarrait pas du tout.
+Avec `-smp 1`, le hart d'amorçage est toujours le zéro : le défaut serait resté invisible jusqu'au jour du portage SMP, où il se serait mêlé à cent autres choses nouvelles.
 
 `make CPUS=1` retrouve l'ancien comportement.
 
-Depuis que le noyau sait énumérer les processeurs, la boucle est fermée : la
-cible vérifie que le nombre de cœurs *reconnus* est bien celui qui a été
-*émulé*. Émuler quatre cœurs sans contrôler ce que le noyau en voit laisserait
-passer une détection muette.
+Depuis que le noyau sait énumérer les processeurs, la boucle est fermée : la cible vérifie que le nombre de cœurs *reconnus* est bien celui qui a été *émulé*. Émuler quatre cœurs sans contrôler ce que le noyau en voit laisserait passer une détection muette.
 
 
 <a id="build-test"></a>
 
 ### 5.7. Ce que vérifie `make test`
 
-Le test démarre le noyau sans interface, journalise le port série et contrôle
-cinq choses : que le marqueur de fin de `kmain()` apparaît, qu'aucune étape
-d'initialisation n'a rapporté `[FAILED]`, que le noyau annonce exactement `CPUS`
-processeurs détectés, qu'il annonce exactement `NODES` nœuds de proximité, et que
-les `CPUS` cœurs sont **tous passés en ligne**. Ce dernier contrôle ferme la
-boucle ouverte au [§3.4.2](#smp-2) : un cœur secondaire qui refuserait de
-démarrer ne passe plus pour un succès. Un seul démarrage couvre ainsi le chargeur, la
-console, les tables de descripteurs, le contrôleur d'interruptions, la MMU, la
-minuterie et l'énumération des cœurs. En cas d'échec, la fin du journal est
-affichée et le code de retour est non nul, ce qui rend la cible utilisable en
-intégration continue.
+Le test démarre le noyau sans interface, journalise le port série et contrôle cinq choses : que le marqueur de fin de `kmain()` apparaît, qu'aucune étape d'initialisation n'a rapporté `[FAILED]`, que le noyau annonce exactement `CPUS` processeurs détectés, qu'il annonce exactement `NODES` nœuds de proximité, et que les `CPUS` cœurs sont **tous passés en ligne**. Ce dernier contrôle ferme la boucle ouverte au [§3.4.2](#smp-2) : un cœur secondaire qui refuserait de démarrer ne passe plus pour un succès. Un seul démarrage couvre ainsi le chargeur, la console, les tables de descripteurs, le contrôleur d'interruptions, la MMU, la minuterie et l'énumération des cœurs. En cas d'échec, la fin du journal est affichée et le code de retour est non nul, ce qui rend la cible utilisable en intégration continue.
 
 ```
 $ make test-all
@@ -5470,10 +5116,7 @@ $ make test-all
 == Les 3 architectures demarrent correctement ==
 ```
 
-`make NODES=2 test` découpe la RAM et les cœurs en deux domaines de proximité,
-seule façon d'exercer réellement le [§3.3.7](#mod-numa) : sur une machine à un
-seul nœud, une politique de placement défaillante donne exactement les mêmes
-résultats qu'une politique correcte.
+`make NODES=2 test` découpe la RAM et les cœurs en deux domaines de proximité, seule façon d'exercer réellement le [§3.3.7](#mod-numa) : sur une machine à un seul nœud, une politique de placement défaillante donne exactement les mêmes résultats qu'une politique correcte.
 
 Le troisième contrôle a été éprouvé en désaccordant volontairement les deux
 nombres :

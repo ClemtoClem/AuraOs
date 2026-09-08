@@ -18,6 +18,7 @@
 #include "sched/runtime.hpp"
 #include "cpu/topology.hpp"
 #include "hal/hal.hpp"
+#include "hal/rtc.hpp"
 #include "kernel/console.hpp"
 #include "lib/crc32.hpp"
 #include "kernel/panic.hpp"
@@ -239,6 +240,28 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
         kernel::Panic("Aucun processeur declare par le firmware.");
     }
     PrintTopology();
+
+    // --- 2 bis (suite). Horloge temps reel ---
+    // Le noyau savait compter depuis son propre demarrage ; il ne savait pas
+    // quel jour on est. Aucun compteur libre ne le lui dirait : il faut un
+    // circuit qui tourne machine eteinte.
+    {
+        const bool rtc_ok = HAL::Rtc::Init();
+        HAL::Rtc::DateTime maintenant{};
+
+        if (rtc_ok && HAL::Rtc::Read(maintenant)) {
+            kernel::Console::Printf(
+                "Date et heure (UTC)        : %04lu-%02lu-%02lu %02lu:%02lu:%02lu  (%s)\n",
+                static_cast<unsigned long>(maintenant.year),
+                static_cast<unsigned long>(maintenant.month),
+                static_cast<unsigned long>(maintenant.day),
+                static_cast<unsigned long>(maintenant.hour),
+                static_cast<unsigned long>(maintenant.minute),
+                static_cast<unsigned long>(maintenant.second), HAL::Rtc::Name());
+        } else {
+            kernel::Console::PrintLine("Date et heure (UTC)        : indisponible");
+        }
+    }
 
     // --- 2 ter. Jeux d'instructions accessoires du processeur ---
     // Le CRC-32C est exact sans cette detection ; il serait seulement plusieurs

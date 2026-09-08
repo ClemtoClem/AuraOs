@@ -28,6 +28,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "arch/x86_64/cpuid.hpp"
+
 namespace x86_64 {
 
     class Crc32 {
@@ -35,24 +37,13 @@ namespace x86_64 {
         /**
          * @brief Le processeur possède-t-il le SSE 4.2 ?
          *
-         * `CPUID.1:ECX[20]`. La feuille 1 existe sur tout processeur 64 bits :
-         * aucune vérification de feuille maximale n'est nécessaire.
+         * La question est posée au module d'identification plutôt qu'à `CPUID`
+         * directement : une capacité matérielle est une propriété de la machine,
+         * pas de son consommateur, et la découvrir en trois endroits différents
+         * expose à ce que les trois réponses divergent.
          */
         [[nodiscard]] static bool IsAvailable() {
-            std::uint32_t eax = 1;
-            std::uint32_t ebx = 0;
-            std::uint32_t ecx = 0;
-            std::uint32_t edx = 0;
-
-            // `cpuid` écrase EBX, que l'ABI réserve à l'appelant en PIC : on le
-            // sauve et le restaure à la main plutôt que de le déclarer écrasé.
-            asm volatile("xchgq %%rbx, %q1\n\t"
-                         "cpuid\n\t"
-                         "xchgq %%rbx, %q1"
-                         : "+a"(eax), "=&r"(ebx), "+c"(ecx), "=d"(edx));
-
-            constexpr std::uint32_t SSE42 = 1u << 20;
-            return (ecx & SSE42) != 0;
+            return Cpuid::Has(CpuFeature::Sse42);
         }
 
         [[nodiscard]] static const char* Name() { return "SSE 4.2 (instruction crc32)"; }
