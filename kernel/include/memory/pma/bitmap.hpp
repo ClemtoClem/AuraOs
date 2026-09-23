@@ -1,26 +1,23 @@
 #pragma once
 
 /**
- * @brief Allocateur a bitmap : un bit par trame physique.
+ * @brief Allocateur à bitmap : un bit par trame physique.
  *
  * ## Ce qu'il vaut
- *
- * C'est l'allocateur le plus econome en memoire — un bit pour quatre kilooctets,
- * soit 0,003 % — et le plus simple a verifier. En contrepartie, trouver n trames
- * consecutives demande de parcourir le bitmap : la recherche est lineaire la ou
+ * C'est l'allocateur le plus économe en mémoire — un bit pour quatre kilooctets,
+ * soit 0,003 % — et le plus simple à vérifier. En contrepartie, trouver n trames
+ * consécutives demande de parcourir le bitmap : la recherche est linéaire là où
  * l'allocateur binaire répond en temps constant.
  *
- * Il reste le bon choix pour ce qui se compte en une poignee d'allocations —
- * l'amorçage, une petite configuration embarquee — et il sert de reference
- * independante pour verifier le buddy.
+ * Il reste le bon choix pour ce qui se compte en une poignée d'allocations —
+ * l'amorçage, une petite configuration embarquée — et il sert de référence
+ * indépendante pour vérifier le buddy.
  *
  * ## Convention
- *
- * Bit a zero : trame libre. Une reserve fraichement mise a zero est donc
- * entierement libre, ce qui correspond à ce que rend l'allocateur d'amorçage. La
- * reservation est l'operation explicite, pas la liberation.
+ * Bit à zéro : trame libre. Une réserve fraîchement mise à zéro est donc
+ * entièrement libre, ce qui correspond à ce que rend l'allocateur d'amorçage. La
+ * réservation est l'opération explicite, pas la libération.
  */
-
 #include <cstdint>
 
 #include "memory/core/memory_error.hpp"
@@ -33,12 +30,12 @@
 namespace kernel::memory {
 
     /**
-     * @brief Allocateur a bitmap sur une plage physique contigue.
+     * @brief Allocateur à bitmap sur une plage physique contiguë.
      *
-     * Invariants : toute trame hors de la plage geree est refusee et non
-     * silencieusement ignoree ; le compteur de trames libres reste exact.
+     * Invariants : toute trame hors de la plage gérée est refusée et non
+     * silencieusement ignorée ; le compteur de trames libres reste exact.
      *
-     * Garanties SMP : toutes les operations publiques prennent le verrou interne.
+     * Garanties SMP : toutes les opérations publiques prennent le verrou interne.
      * Le verrou est un IrqSpinlock, l'allocation pouvant survenir depuis un
      * gestionnaire d'interruption.
      */
@@ -51,19 +48,19 @@ namespace kernel::memory {
 
         /**
          * @brief Prend en charge `range`, dont toutes les trames sont d'abord
-         *        marquees occupees.
+         *        marquées occupées.
          *
-         * Le sens de la precaution est deliberement inverse de l'intuition :
+         * Le sens de la précaution est délibérément inverse de l'intuition :
          * rien n'est distribuable tant que l'appelant n'a pas explicitement
-         * rendu les plages libres par Release(). Ainsi, oublier de declarer une
-         * region reservee ne peut pas conduire a distribuer l'image du noyau.
+         * rendu les plages libres par Release(). Ainsi, oublier de déclarer une
+         * région réservée ne peut pas conduire à distribuer l'image du noyau.
          */
         MemoryStatus Initialise(PhysicalRange range, BootstrapAllocator& source);
 
-        /// Rend une plage distribuable.
+        // Rend une plage distribuable.
         MemoryStatus Release(PhysicalRange range);
 
-        /// Retire une plage de la circulation.
+        // Retire une plage de la circulation.
         MemoryStatus Reserve(PhysicalRange range);
 
         [[nodiscard]] MemoryResult<PhysicalPage> AllocatePage();
@@ -85,7 +82,7 @@ namespace kernel::memory {
     private:
         static constexpr std::uint64_t BITS_PER_WORD = 64;
 
-        /// Index de bit d'une trame, sans verification de bornes.
+        // Index de bit d'une trame, sans vérification de bornes.
         [[nodiscard]] std::uint64_t IndexOf(PhysicalPage page) const {
             return page.Index() - m_first_frame;
         }
@@ -94,9 +91,8 @@ namespace kernel::memory {
         void SetBit(std::uint64_t index);
         void ClearBit(std::uint64_t index);
 
-        /// Cherche `count` bits nuls consecutifs ; NO_INDEX si echec.
+        // Cherche `count` bits nuls consécutifs ; NO_INDEX si échec.
         [[nodiscard]] std::uint64_t FindRun(std::uint64_t count, std::uint64_t alignment) const;
-
         static constexpr std::uint64_t NO_INDEX = ~std::uint64_t{0};
 
         std::uint64_t* m_words       = nullptr;
@@ -105,14 +101,14 @@ namespace kernel::memory {
         std::uint64_t  m_count       = 0;
         std::uint64_t  m_free        = 0;
 
-        /// Indice de depart de la prochaine recherche : evite de reparcourir
-        /// depuis le debut un bitmap dont la tete est saturee.
+        // Indice de départ de la prochaine recherche : évite de reparcourir
+        // depuis le début un bitmap dont la tête est saturée.
         std::uint64_t m_hint = 0;
-
         mutable IrqSpinlock m_lock;
     };
 
     static_assert(PhysicalAllocator<BitmapAllocator>,
                   "BitmapAllocator doit satisfaire le contrat commun");
 
-} /* namespace kernel::memory */
+}
+ // namespace kernel::memory

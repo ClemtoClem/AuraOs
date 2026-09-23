@@ -1,31 +1,28 @@
 #pragma once
 
 /**
- * @brief Allocateur slab : objets de taille fixe, découpes dans des pages.
+ * @brief Allocateur slab : objets de taille fixe, découpés dans des pages.
  *
  * ## Le principe
- *
  * Une page est découpée en objets d'une seule taille, dont les libres sont
- * chaines entre eux *dans les objets eux-memes* — un bloc libre n'a pas de
- * contenu a preserver, autant y ranger le chaînage. Allouer revient a dépiler,
- * libérer a empiler : les deux en temps constant, sans recherche ni fusion.
+ * chaînés entre eux *dans les objets eux-mêmes* — un bloc libre n'a pas de
+ * contenu à préserver, autant y ranger le chaînage. Allouer revient à dépiler,
+ * libérer à empiler : les deux en temps constant, sans recherche ni fusion.
  *
  * ## Trouver le slab depuis l'objet
- *
- * A la liberation, l'appelant ne fournit qu'un pointeur. Comme un slab occupe
+ * À la libération, l'appelant ne fournit qu'un pointeur. Comme un slab occupe
  * exactement une page alignée, masquer les douze bits de poids faible du
  * pointeur donne l'en-tête. C'est toute la raison pour laquelle un slab ne fait
  * qu'une page : un slab multi-pages exigerait une table de correspondance.
  *
- * Le drapeau PageFlag::Slab, pose dans les métadonnées de la trame, permet de
+ * Le drapeau PageFlag::Slab, posé dans les métadonnées de la trame, permet de
  * distinguer une page de slab d'une grande allocation sans lire son contenu.
  *
  * ## Trois listes
- *
- * Les slabs vides, partiellement remplis et pleins sont chaines séparément.
+ * Les slabs vides, partiellement remplis et pleins sont chaînés séparément.
  * L'allocation sert d'abord depuis un partiel — c'est ce qui concentre les
  * objets vivants sur peu de pages et permet d'en rendre d'autres. Un slab
- * devenu vide est rendu à la source, sauf le dernier : le garder evite de
+ * devenu vide est rendu à la source, sauf le dernier : le garder évite de
  * relâcher puis reprendre une page à chaque oscillation autour d'un seuil.
  */
 
@@ -44,19 +41,18 @@
 
 namespace kernel::memory {
 
-    /// Marque un objet libre en fin de chaîne.
+    // Marque un objet libre en fin de chaîne.
     inline constexpr std::uint16_t SLAB_NO_OBJECT = 0xFFFF;
 
     /**
-     * @brief En-tête place au debut de chaque page de slab.
+     * @brief En-tête placé au début de chaque page de slab.
      *
      * Sa taille est retranchée de l'espace utile : la garder compacte augmente
      * directement le nombre d'objets par page.
      */
     struct SlabHeader {
-        /// Reconnaissance : une page de slab valide porte cette valeur.
+        // Reconnaissance : une page de slab valide porte cette valeur.
         static constexpr std::uint32_t MAGIC = 0x5AB5'1AB0;
-
         std::uint32_t magic;
         std::uint16_t object_size;
         std::uint16_t total;
@@ -66,29 +62,29 @@ namespace kernel::memory {
         SlabHeader* next;
         SlabHeader* previous;
 
-        /// Cache d'origine, vérifie à la liberation.
+        // Cache d'origine, vérifié à la libération.
         void* owner;
     };
 
-    // L'en-tête est retranche de l'espace utile de chaque page : quarante octets
-    // coutent cinq objets de huit sur une page de quatre kilooctets. La borne
-    // n'a rien d'arbitraire — elle empêche qu'un champ ajoute à la légère ne se
+    // L'en-tête est retranché de l'espace utile de chaque page : quarante octets
+    // coûtent cinq objets de huit sur une page de quatre kilooctets. La borne
+    // n'a rien d'arbitraire — elle empêche qu'un champ ajouté à la légère ne se
     // paie sur toutes les pages du tas.
-    static_assert(sizeof(SlabHeader) <= 48, "L'en-tete se paie sur l'espace utile");
+    static_assert(sizeof(SlabHeader) <= 48, "L'en-tête se paie sur l'espace utile");
 
     /**
-     * @brief Cache d'objets d'une taille donnee.
+     * @brief Cache d'objets d'une taille donnée.
      *
      * Invariants : tout objet rendu par Allocate appartient à un slab de ce
      * cache ; la somme des objets libres des trois listes est exacte.
      *
      * Propriété : le cache possède ses pages et les rend à la source quand un
-     * slab se vide. Les objets, eux, appartiennent a l'appelant entre Allocate
+     * slab se vide. Les objets, eux, appartiennent à l'appelant entre Allocate
      * et Free.
      *
      * Garanties SMP : le verrou est un paramètre de type. IrqSpinlock par
      * défaut, l'allocation pouvant survenir depuis un gestionnaire
-     * d'interruption ; NullLock pour un cache confine à un seul cœur.
+     * d'interruption ; NullLock pour un cache confiné à un seul cœur.
      */
     template <PageSource Source, typename LockPolicy = IrqSpinlock>
     class SlabCache {
@@ -174,7 +170,7 @@ namespace kernel::memory {
 
         /**
          * @brief Rend un objet au cache.
-         *
+         * 
          * Un pointeur qui n'appartient pas à ce cache interrompt le noyau : le
          * laisser passer chaînerait de la mémoire étrangère dans la liste libre,
          * et la corruption ne se manifesterait que bien plus tard.
@@ -188,27 +184,27 @@ namespace kernel::memory {
 
             SlabHeader* slab = HeaderOf(object);
             KERNEL_REQUIRE(slab->magic == SlabHeader::MAGIC,
-                           "SlabCache : liberation d'un pointeur hors slab");
+                           "SlabCache : libération d'un pointeur hors slab");
             KERNEL_REQUIRE(slab->owner == this,
-                           "SlabCache : liberation d'un objet d'un autre cache");
+                           "SlabCache : libération d'un objet d'un autre cache");
 
             const auto offset = static_cast<std::size_t>(
                 reinterpret_cast<std::uint8_t*>(object) -
                 reinterpret_cast<std::uint8_t*>(slab));
 
             KERNEL_REQUIRE(offset >= m_first && (offset - m_first) % m_object_size == 0,
-                           "SlabCache : pointeur ne designant pas un objet");
+                           "SlabCache : pointeur ne désignant pas un objet");
 
             const auto index = static_cast<std::uint16_t>((offset - m_first) / m_object_size);
             KERNEL_REQUIRE(index < slab->total, "SlabCache : objet hors du slab");
 
 #if KERNEL_TESTS
             // Le parcours de la liste libre coûte O(objets libres). Il n'est fait
-            // que dans les images de test : une double liberation y devient une
-            // erreur franche plutôt qu'une corruption diffère.
+            // que dans les images de test : une double libération y devient une
+            // erreur franche plutôt qu'une corruption différée.
             for (std::uint16_t cursor = slab->free_head; cursor != SLAB_NO_OBJECT;
                  cursor = NextOf(slab, cursor)) {
-                KERNEL_REQUIRE(cursor != index, "SlabCache : double liberation");
+                KERNEL_REQUIRE(cursor != index, "SlabCache : double libération");
             }
 #endif
 
@@ -227,8 +223,8 @@ namespace kernel::memory {
             if (slab->free_count == slab->total) {
                 Detach(m_partial, slab);
 
-                // Garder un slab vide en reserve : sans cela, une charge qui
-                // oscille autour d'un seuil relacherait et reprendrait une page
+                // Garder un slab vide en réserve : sans cela, une charge qui
+                // oscille autour d'un seuil relâcherait et reprendrait une page
                 // à chaque aller-retour.
                 if (m_empty == nullptr) {
                     Attach(m_empty, slab);
@@ -238,7 +234,7 @@ namespace kernel::memory {
             }
         }
 
-        /// Rend à la source tous les slabs vides.
+        // Rend à la source tous les slabs vides.
         void Trim() {
             const LockGuard guard(m_lock);
             while (m_empty != nullptr) {
@@ -248,14 +244,14 @@ namespace kernel::memory {
             }
         }
 
-        /// En-tete du slab contenant cet objet.
+        // En-tête du slab contenant cet objet.
         [[nodiscard]] static SlabHeader* HeaderOf(void* object) {
             const auto address = reinterpret_cast<std::uintptr_t>(object);
             return reinterpret_cast<SlabHeader*>(address & ~(Page::SIZE - 1));
         }
 
     private:
-        /// Index du prochain objet libre, range dans l'objet lui-meme.
+        // Index du prochain objet libre, rangé dans l'objet lui-même.
         [[nodiscard]] std::uint16_t NextOf(SlabHeader* slab, std::uint16_t index) const {
             const auto address = reinterpret_cast<std::uint8_t*>(slab) + m_first +
                                  index * m_object_size;
@@ -278,7 +274,7 @@ namespace kernel::memory {
             return reinterpret_cast<std::uint8_t*>(slab) + m_first + index * m_object_size;
         }
 
-        /// Obtient une page neuve et la decoupe.
+        // Obtient une page neuve et la découpe.
         SlabHeader* GrowLocked() {
             const auto page = m_source->AllocatePages(1);
             if (page.IsNone()) {
@@ -296,18 +292,17 @@ namespace kernel::memory {
             slab->previous    = nullptr;
             slab->owner       = this;
 
-            // Chainer tous les objets d'emblee : le cout est paye une fois par
-            // page, et l'allocation devient un simple depilage.
+            // Chaîner tous les objets d'emblée : le coût est payé une fois par
+            // page, et l'allocation devient un simple dépilage.
             for (std::uint16_t index = 0; index + 1 < m_capacity; ++index) {
                 SetNext(slab, index, static_cast<std::uint16_t>(index + 1));
             }
             SetNext(slab, static_cast<std::uint16_t>(m_capacity - 1), SLAB_NO_OBJECT);
 
-            // Le drapeau permet au tas de reconnaitre une page de slab sans
-            // avoir a lire son contenu — donc sans risque si le pointeur est
-            // errone.
+            // Le drapeau permet au tas de reconnaître une page de slab sans
+            // avoir à lire son contenu — donc sans risque si le pointeur est
+            // erroné.
             MarkPage(slab, true);
-
             Attach(m_partial, slab);
             ++m_slabs;
             return slab;
@@ -355,7 +350,8 @@ namespace kernel::memory {
             slab->previous = nullptr;
         }
 
-        Source*     m_source = nullptr;
+        Source*
+     m_source = nullptr;
         std::size_t m_object_size = 0;
         std::size_t m_first       = 0;
         std::uint16_t m_capacity  = 0;
@@ -371,4 +367,5 @@ namespace kernel::memory {
         mutable LockPolicy m_lock;
     };
 
-} /* namespace kernel::memory */
+}
+ // namespace kernel::memory

@@ -6,9 +6,9 @@ namespace riscv64::PLIC {
 
 namespace {
 
-    // Cartographie des registres du PLIC (normalisée par la spécification).
-    constexpr HAL::VirtAddr PRIORITY_BASE  = BASE + 0x0000'0000; // 4 octets par source
-    constexpr HAL::VirtAddr ENABLE_BASE    = BASE + 0x0000'2000; // 1 bit par source
+    /// Cartographie des registres du PLIC (normalisée par la spécification).
+    constexpr HAL::VirtAddr PRIORITY_BASE  = BASE + 0x0000'0000; ///< 4 octets par source
+    constexpr HAL::VirtAddr ENABLE_BASE    = BASE + 0x0000'2000; ///< 1 bit par source
     constexpr HAL::VirtAddr THRESHOLD_BASE = BASE + 0x0020'0000;
     constexpr HAL::VirtAddr CLAIM_BASE     = BASE + 0x0020'0004;
 
@@ -19,6 +19,11 @@ namespace {
     /// Contexte superviseur du hart d'amorçage, calculé par Init.
     std::uint64_t g_context = 1;
 
+    /**
+     * @brief Calcule l'adresse du mot d'activation pour une source donnée.
+     * @param source Identifiant de la source d'interruption.
+     * @return Adresse virtuelle du mot d'activation.
+     */
     HAL::VirtAddr EnableWord(std::uint32_t source) {
         return ENABLE_BASE + g_context * ENABLE_STRIDE + (source / 32) * 4;
     }

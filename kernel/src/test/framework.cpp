@@ -3,7 +3,7 @@
 #include "kernel/console.hpp"
 #include "kernel/string.hpp"
 
-/// Bornes de la section `ktests`, definies par les scripts d'edition de liens.
+/// Bornes de la section `ktests`, définies par les scripts d'édition de liens.
 extern "C" const kernel::test::Case __ktests_start[];
 extern "C" const kernel::test::Case __ktests_end[];
 
@@ -11,16 +11,29 @@ namespace kernel::test {
 
 const char* PhaseName(Phase phase) {
     switch (phase) {
-    case Phase::Core:      return "Core";
-    case Phase::Sync:      return "Sync";
+    case Phase::Core:
+      return "Core";
+    case Phase::Sync:
+      return "Sync";
     case Phase::Bootstrap: return "Bootstrap";
-    case Phase::Pma:       return "Pma";
-    case Phase::Vmm:       return "Vmm";
-    case Phase::Heap:      return "Heap";
-    case Phase::Dma:       return "Dma";
-    case Phase::Smp:       return "Smp";
-    case Phase::Late:      return "Late";
-    case Phase::Count:     break;
+    case Phase::Pma:
+       return "Pma";
+    case Phase::Vmm:
+       return "Vmm";
+    case Phase::Heap:
+      return "Heap";
+    case Phase::Dma:
+       return "Dma";
+    case Phase::Pci:
+       return "Pci";
+    case Phase::Iommu:
+     return "Iommu";
+    case Phase::Smp:
+       return "Smp";
+    case Phase::Late:
+      return "Late";
+    case Phase::Count:
+     break;
     }
     return "?";
 }
@@ -28,8 +41,7 @@ const char* PhaseName(Phase phase) {
 // ============================================================================
 // CONTEXTE
 // ============================================================================
-
-void Context::Begin(const char* suite, const char* name) {
+void Context::Begin(const char * suite, const char* name) {
     m_suite  = suite;
     m_name   = name;
     m_failed = false;
@@ -37,7 +49,7 @@ void Context::Begin(const char* suite, const char* name) {
 }
 
 void Context::Fail(const char* file, int line, const char* format, ...) {
-    // Le premier echec interrompt la ligne « en cours » commencee par le
+    // Le premier échec interrompt la ligne « en cours » commencee par le
     // lanceur, pour que le diagnostic parte sur sa propre ligne.
     if (!m_failed) {
         Console::PrintLine("");
@@ -66,17 +78,16 @@ void Context::Fail(const char* file, int line, const char* format, ...) {
 // ============================================================================
 // LANCEUR
 // ============================================================================
-
 namespace {
 
     /// Nombre maximal de tests que le lanceur sait ordonner.
-    constexpr std::size_t MAX_CASES = 256;
-
-    /// Table d'indirection triee. La section `ktests` etant en lecture seule,
-    /// le tri se fait sur ces pointeurs et non sur les descripteurs eux-memes.
+    constexpr std::size_t MAX_CASES = 512;
+    /// Table d'indirection triée. La section `ktests` étant en lecture seule,
+/// le tri se fait sur ces pointeurs et non sur les descripteurs eux-memes.
     const Case* g_sorted[MAX_CASES];
     std::size_t g_sorted_count = 0;
-    bool        g_sorted_ready = false;
+    bool
+        g_sorted_ready = false;
 
     std::size_t g_executed = 0;
     std::size_t g_failures = 0;
@@ -86,12 +97,12 @@ namespace {
         const auto last  = reinterpret_cast<std::uintptr_t>(__ktests_end);
         const std::size_t bytes = static_cast<std::size_t>(last - first);
 
-        // Un reste non nul signifie que l'editeur de liens a insere du bourrage
+        // Un reste non nul signifie que l'éditeur de liens a insere du bourrage
         // entre deux fragments : le tableau serait alors parcouru de travers et
         // le lanceur lirait des descripteurs inexistants. Mieux vaut le dire.
         if (bytes % sizeof(Case) != 0) {
             Console::SetColor(Console::Color::LightRed, Console::Color::Black);
-            Console::Printf("[FAILED] section ktests mal alignee : %lu octets pour "
+            Console::Printf("[FAILED] section ktests mal alignée : %lu octets pour "
                             "des descripteurs de %lu\n",
                             static_cast<unsigned long>(bytes),
                             static_cast<unsigned long>(sizeof(Case)));
@@ -102,8 +113,8 @@ namespace {
         return bytes / sizeof(Case);
     }
 
-    /// Ordre total : phase, puis rang, puis suite, puis nom. Le depart par les
-    /// noms garantit un ordre stable quel que soit l'ordre d'edition de liens.
+    /// Ordre total : phase, puis rang, puis suite, puis nom. Le départ par les
+/// noms garantit un ordre stable quel que soit l'ordre d'édition de liens.
     bool Precedes(const Case& left, const Case& right) {
         if (left.phase != right.phase) {
             return left.phase < right.phase;
@@ -132,7 +143,7 @@ namespace {
         }
 
         // Tri par insertion : sans allocation, stable, et parfaitement adapte
-        // aux quelques dizaines de descripteurs en presence.
+        // aux quelques dizaines de descripteurs en présence.
         for (std::size_t index = 1; index < g_sorted_count; ++index) {
             const Case* current = g_sorted[index];
             std::size_t position = index;
@@ -160,8 +171,8 @@ namespace Runner {
 bool RunPhase(Phase phase) {
     SortOnce();
 
-    // Rien a executer : on n'affiche meme pas d'en-tete, pour ne pas encombrer
-    // la sortie de demarrage avec les phases encore vides.
+    // Rien a exécuter : on n'affiche meme pas d'en-tête, pour ne pas encombrer
+    // la sortie de démarrage avec les phases encore vides.
     std::size_t planned = 0;
     for (std::size_t index = 0; index < g_sorted_count; ++index) {
         if (g_sorted[index]->phase == phase) {
@@ -177,7 +188,8 @@ bool RunPhase(Phase phase) {
                     static_cast<unsigned long>(planned));
     Console::SetColor(Console::Color::LightGray, Console::Color::Black);
 
-    Context     context;
+    Context
+     context;
     std::size_t passed = 0;
 
     for (std::size_t index = 0; index < g_sorted_count; ++index) {
@@ -207,7 +219,7 @@ bool RunPhase(Phase phase) {
             Console::SetColor(Console::Color::LightGreen, Console::Color::Black);
             Console::Print(" OK");
             Console::SetColor(Console::Color::DarkGray, Console::Color::Black);
-            Console::Printf("  (%lu verifications)\n",
+            Console::Printf("  (%lu vérifications)\n",
                             static_cast<unsigned long>(context.Checks()));
             Console::SetColor(Console::Color::LightGray, Console::Color::Black);
         }
@@ -223,6 +235,10 @@ bool RunPhase(Phase phase) {
     Console::SetColor(Console::Color::LightGray, Console::Color::Black);
 
     return all_passed;
+}
+
+std::size_t Capacity() {
+    return MAX_CASES;
 }
 
 std::size_t Registered() {

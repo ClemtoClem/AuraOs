@@ -138,6 +138,7 @@ bool Init(void) {
     g_tss[slot].ist[IST_DOUBLE_FAULT - 1] =
         reinterpret_cast<std::uint64_t>(g_double_fault_stack[slot]) +
         DOUBLE_FAULT_STACK_SIZE;
+
     // Une base de bitmap d'E/S au-delà de la taille de la TSS interdit toute
     // instruction in/out depuis le Ring 3.
     g_tss[slot].io_map_base = sizeof(TaskStateSegment);

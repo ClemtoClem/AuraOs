@@ -1,10 +1,11 @@
 #pragma once
 
 /**
- * @brief Selection des operations d'entretien du cache.
+ * @file current_cache.hpp
+ * @brief Sélection des opérations d'entretien du cache.
  *
- * Troisieme et dernier point de selection d'architecture du sous-système, avec
- * arch/current.hpp et arch/current_paging.hpp.
+ * Troisième et dernier point de sélection d'architecture du sous-système, avec
+ * `arch/current.hpp` et `arch/current_paging.hpp`.
  */
 
 #if defined(ARCH_X86_64)

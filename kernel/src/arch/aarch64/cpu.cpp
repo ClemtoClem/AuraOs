@@ -1,3 +1,7 @@
+/**
+ * @file cpu_2.cpp
+ * @brief Gestion du processeur et de l'architecture AArch64.
+ */
 #include "hal/cpu.hpp"
 
 #include "arch/aarch64/arch_registers.hpp"
@@ -24,35 +28,46 @@ namespace {
     char g_vendor[32] = "inconnu";
     bool g_vendor_detected = false;
 
-    /// Codes d'implémenteur de MIDR_EL1 (bits 24..31), registre JEP106.
+    /**
+     * @brief Codes d'implémenteur de MIDR_EL1 (bits 24..31), registre JEP106.
+     * @param implementer Code de l'implémenteur.
+     * @return Nom textuel du fabricant.
+     */
     const char* ImplementerName(std::uint8_t implementer) {
         switch (implementer) {
-        case 0x41: return "ARM";
-        case 0x42: return "Broadcom";
-        case 0x43: return "Cavium";
-        case 0x44: return "DEC";
-        case 0x46: return "Fujitsu";
-        case 0x48: return "HiSilicon";
-        case 0x4E: return "NVIDIA";
-        case 0x51: return "Qualcomm";
-        case 0x61: return "Apple";
-        case 0x00: return "QEMU/generique";
-        default:   return "inconnu";
+            case 0x41: return "ARM";
+            case 0x42: return "Broadcom";
+            case 0x43: return "Cavium";
+            case 0x44: return "DEC";
+            case 0x46: return "Fujitsu";
+            case 0x48: return "HiSilicon";
+            case 0x4E: return "NVIDIA";
+            case 0x51: return "Qualcomm";
+            case 0x61: return "Apple";
+            case 0x00: return "QEMU/générique";
+            default:   return "inconnu";
         }
     }
 
-    /// Numéro de pièce ARM (bits 4..15 de MIDR_EL1).
+    /**
+     * @brief Numéro de pièce ARM (bits 4..15 de MIDR_EL1).
+     * @param part Numéro de pièce.
+     * @return Nom textuel du modèle.
+     */
     const char* PartName(std::uint16_t part) {
         switch (part) {
-        case 0xD03: return "Cortex-A53";
-        case 0xD07: return "Cortex-A57";
-        case 0xD08: return "Cortex-A72";
-        case 0xD0B: return "Cortex-A76";
-        case 0xD49: return "Neoverse-N2";
-        default:    return "";
+            case 0xD03: return "Cortex-A53";
+            case 0xD07: return "Cortex-A57";
+            case 0xD08: return "Cortex-A72";
+            case 0xD0B: return "Cortex-A76";
+            case 0xD49: return "Neoverse-N2";
+            default:    return "";
         }
     }
 
+    /**
+     * @brief Détecte le vendeur et le modèle du processeur.
+     */
     void DetectVendor() {
         g_vendor_detected = true;
 
@@ -120,8 +135,8 @@ void Relax(void) {
 }
 
 std::uint64_t CoreId(void) {
-    // MPIDR_EL1 melange aux quatre champs d'affinite des bits de statut (U, MT,
-    // et le bit 31 toujours à un). Seule l'affinite identifie le cœur, et c'est
+    // MPIDR_EL1 mélange aux quatre champs d'affinité des bits de statut (U, MT,
+    // et le bit 31 toujours à un). Seule l'affinité identifie le cœur, et c'est
     // elle — et non le registre brut — que le Device Tree publie dans le `reg`
     // d'un nœud `cpu@N`. Aff0..Aff2 occupent les bits 0..23, Aff3 les bits
     // 32..39 : on les recolle en une valeur de 32 bits.

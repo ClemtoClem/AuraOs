@@ -8,7 +8,7 @@ namespace HAL {
 
 namespace {
 
-    /// Placee en .bss : remplie par le code d'architecture pendant EarlyInit.
+    /// Placé en .bss : rempli par le code d'architecture pendant EarlyInit.
     BootInfo g_boot_info{};
 
 } /* namespace */
@@ -20,10 +20,10 @@ const BootInfo& GetBootInfo() {
 const char* MemoryTypeName(MemoryType type) {
     switch (type) {
     case MemoryType::Usable:          return "utilisable";
-    case MemoryType::Reserved:        return "reservee";
-    case MemoryType::AcpiReclaimable: return "ACPI recup.";
+    case MemoryType::Reserved:        return "réservée";
+    case MemoryType::AcpiReclaimable: return "ACPI récup.";
     case MemoryType::AcpiNvs:         return "ACPI NVS";
-    case MemoryType::Defective:       return "defectueuse";
+    case MemoryType::Defective:       return "défectueuse";
     case MemoryType::KernelImage:     return "noyau";
     }
     return "inconnue";
@@ -38,10 +38,10 @@ BootInfo& MutableBootInfo() {
 void ResetBootInfo() {
     memset(&g_boot_info, 0, sizeof(g_boot_info));
 
-    g_boot_info.command_line     = "";
-    g_boot_info.bootloader_name  = "inconnu";
-    g_boot_info.kernel_start     = reinterpret_cast<PhysAddr>(_kernel_start);
-    g_boot_info.kernel_end       = reinterpret_cast<PhysAddr>(_kernel_end);
+    g_boot_info.command_line    = "";
+    g_boot_info.bootloader_name = "inconnu";
+    g_boot_info.kernel_start    = reinterpret_cast<PhysAddr>(_kernel_start);
+    g_boot_info.kernel_end      = reinterpret_cast<PhysAddr>(_kernel_end);
 }
 
 bool AddMemoryRegion(PhysAddr base, std::uint64_t length, MemoryType type) {
@@ -66,7 +66,7 @@ bool AddProcessor(std::uint64_t hardware_id, bool usable) {
         return false;
     }
 
-    // Le meme processeur peut etre decrit deux fois : l'ACPI declare parfois un
+    // Le même processeur peut être décrit deux fois : l'ACPI déclare parfois un
     // cœur à la fois en Local APIC et en Local x2APIC. Le premier vu gagne.
     for (std::size_t index = 0; index < g_boot_info.processor_count; ++index) {
         if (g_boot_info.processors[index].hardware_id == hardware_id) {
@@ -85,9 +85,9 @@ bool AddMemoryAffinity(PhysAddr base, std::uint64_t length, std::uint32_t node,
         return false;
     }
     if (node >= MAX_NUMA_NODES) {
-        // Un nœud au-dela de ce que cette compilation sait decrire. L'ignorer
-        // vaut mieux que de rattacher sa memoire au mauvais : elle rejoindra le
-        // noeud zero par defaut, ce qui est faux mais sans danger.
+        // Un nœud au-delà de ce que cette compilation sait décrire. L'ignorer
+        // vaut mieux que de rattacher sa mémoire au mauvais : elle rejoindra le
+        // nœud zéro par défaut, ce qui est faux mais sans danger.
         return false;
     }
 

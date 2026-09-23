@@ -7,19 +7,19 @@
  * ## Pourquoi ce gabarit
  *
  * Une variable partagée par tous les cœurs impose un verrou, ou au moins une
- * opération atomique. Une variable *par cœur* n'impose rien : chacun n'écrit que
+ * opération atomique[cite: 59]. Une variable *par cœur* n'impose rien : chacun n'écrit que
  * la sienne, et la lecture d'un compteur local coûte exactement ce que coûte une
- * lecture ordinaire.
+ * lecture ordinaire[cite: 59].
  *
  * C'est le socle de tout ce qui suit — file d'ordonnancement, compteur de
- * préemption, statistiques : autant de choses qu'il serait absurde de partager.
+ * préemption, statistiques : autant de choses qu'il serait absurde de partager[cite: 59].
  *
  * ## Le faux partage
  *
  * Deux variables de cœurs différents tombant dans la même ligne de cache
  * s'invalident mutuellement à chaque écriture, alors qu'elles n'ont rien en
- * commun. Le coût est invisible à la lecture du code et bien réel à l'exécution.
- * Chaque case est donc alignée sur une ligne de cache.
+ * commun[cite: 59]. Le coût est invisible à la lecture du code et bien réel à l'exécution[cite: 59].
+ * Chaque case est donc alignée sur une ligne de cache[cite: 59].
  */
 
 #include <cstddef>
@@ -38,14 +38,14 @@ namespace kernel {
      *
      * Invariants : chaque cœur n'accède qu'à sa propre case par Local() ;
      * l'accès aux cases des autres, par For(), est réservé aux opérations qui
-     * savent ce qu'elles font — l'équilibrage de charge, par exemple.
+     * savent ce qu'elles font — l'équilibrage de charge, par exemple[cite: 59].
      *
      * Propriété : les cases sont statiques et vivent aussi longtemps que le
-     * noyau ; aucune n'est jamais libérée.
+     * noyau ; aucune n'est jamais libérée[cite: 59].
      *
      * Garanties SMP : aucune synchronisation implicite. Deux cœurs écrivant
      * chacun dans sa case ne se gênent pas ; un cœur écrivant dans celle d'un
-     * autre doit se synchroniser lui-même.
+     * autre doit se synchroniser lui-même[cite: 59].
      */
     template <typename T>
     class PerCpu {
@@ -59,7 +59,7 @@ namespace kernel {
          * @brief La case du cœur courant.
          *
          * Coût : une lecture du registre per-CPU, puis une indexation. Aucun
-         * parcours, aucun verrou.
+         * parcours, aucun verrou[cite: 59].
          */
         [[nodiscard]] T& Local() { return m_slots[Topology().Current().Id().Index()].value; }
 
@@ -72,7 +72,7 @@ namespace kernel {
          * @brief La case d'un cœur désigné.
          *
          * @param cpu Identifiant logique du cœur.
-         * @pre L'identifiant est valide et inférieur à MAX_CPUS.
+         * @pre L'identifiant est valide et inférieur à MAX_CPUS[cite: 59].
          */
         [[nodiscard]] T& For(CpuId cpu) {
             KERNEL_REQUIRE(cpu.IsValid() && cpu.Index() < MAX_CPUS,
@@ -87,14 +87,14 @@ namespace kernel {
             return m_slots[cpu.Index()].value;
         }
 
-        /// Nombre de cases, indépendant du nombre de cœurs réellement présents.
+        /// Nombre de cases, indépendant du nombre de cœurs réellement présents[cite: 59].
         [[nodiscard]] static constexpr std::size_t Capacity() { return MAX_CPUS; }
 
         /**
          * @brief Applique @p action à toutes les cases.
          *
          * Réservé aux parcours d'ensemble — bilan, remise à zéro — jamais au
-         * chemin courant, qui doit rester local.
+         * chemin courant, qui doit rester local[cite: 59].
          */
         template <typename Action>
         void ForEach(Action&& action) {
@@ -109,7 +109,7 @@ namespace kernel {
          *
          * Sans cet alignement, deux cœurs mettant à jour leurs compteurs
          * respectifs se disputeraient la même ligne — un ralentissement que rien
-         * dans le code ne laisserait deviner.
+         * dans le code ne laisserait deviner[cite: 59].
          */
         struct alignas(CACHE_LINE_SIZE) Slot {
             T value{};

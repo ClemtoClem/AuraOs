@@ -1,12 +1,12 @@
 #pragma once
 
 /**
- * @brief Tailles de page et numeros de trame.
+ * @brief Tailles de page et numéros de trame.
  *
  * Aucune couche du sous-système ne suppose que PAGE_SIZE vaut 4096 : les
  * architectures ARM acceptent des granules de 16 et 64 Kio, et les trois cibles
  * offrent en plus des blocs de 2 Mio et 1 Gio. Une taille de page est donc
- * toujours transportee explicitement.
+ * toujours transportée explicitement.
  */
 
 #include <cstddef>
@@ -18,11 +18,11 @@
 namespace kernel::memory {
 
     /**
-     * @brief Taille d'une page, exprimee par son logarithme en base deux.
+     * @brief Taille d'une page, exprimée par son logarithme en base deux.
      *
-     * Coder le log2 plutot que la taille evite toute valeur invalide : une
-     * taille de page est necessairement une puissance de deux, et les calculs
-     * d'index de table de pages travaillent de toute facon sur des decalages.
+     * Coder le log2 plutôt que la taille évite toute valeur invalide : une
+     * taille de page est nécessairement une puissance de deux, et les calculs
+     * d'index de table de pages travaillent de toute façon sur des décalages.
      */
     enum class PageSize : std::uint8_t {
         Size4KiB   = 12,
@@ -51,9 +51,9 @@ namespace kernel::memory {
     /**
      * @brief Les trois tailles que l'architecture courante sait mapper.
      *
-     * `Small` est le granule de base : c'est l'unite dans laquelle comptent le
-     * gestionnaire physique et les numeros de trame. `Large` et `Huge`
-     * correspondent aux blocs mappables en une seule entree de table, un niveau
+     * `Small` est le granule de base : c'est l'unité dans laquelle comptent le
+     * gestionnaire physique et les numéros de trame. `Large` et `Huge`
+     * correspondent aux blocs mappables en une seule entrée de table, un niveau
      * et deux niveaux plus haut respectivement.
      */
     namespace Page {
@@ -64,22 +64,24 @@ namespace kernel::memory {
         inline constexpr PageSize Huge =
             static_cast<PageSize>(arch::Memory::HUGE_PAGE_SHIFT);
 
-        /// Taille du granule de base, en octets.
+        // Taille du granule de base, en octets.
         inline constexpr std::uint64_t SIZE  = Bytes(Small);
-        inline constexpr unsigned      SHIFT = Shift(Small);
-    } /* namespace Page */
+        inline constexpr unsigned
+      SHIFT = Shift(Small);
+    }
+ // namespace Page
 
-    /// `true` si l'architecture courante sait mapper une page de cette taille.
+    // `true` si l'architecture courante sait mapper une page de cette taille.
     [[nodiscard]] constexpr bool IsSupported(PageSize size) {
         return size == Page::Small || size == Page::Large || size == Page::Huge;
     }
 
     /**
-     * @brief Numero de trame physique, exprime dans le granule de base.
+     * @brief Numéro de trame physique, exprimé dans le granule de base.
      *
-     * Le gestionnaire de memoire physique raisonne en trames et non en adresses :
-     * un compteur de 32 bits suffit alors a decrire 16 Tio, et l'alignement est
-     * garanti par construction plutot que verifie à chaque appel.
+     * Le gestionnaire de mémoire physique raisonne en trames et non en adresses :
+     * un compteur de 32 bits suffit alors à décrire 16 Tio, et l'alignement est
+     * garanti par construction plutôt que vérifié à chaque appel.
      */
     class PhysicalPage {
     public:
@@ -92,7 +94,7 @@ namespace kernel::memory {
             return PhysicalAddress{m_frame << Page::SHIFT};
         }
 
-        /// Tronque l'adresse au debut de la trame qui la contient.
+        // Tronque l'adresse au début de la trame qui la contient.
         [[nodiscard]] static constexpr PhysicalPage Containing(PhysicalAddress address) {
             return PhysicalPage{address.Value() >> Page::SHIFT};
         }
@@ -132,9 +134,9 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Numero de page virtuelle, exprime dans le granule de base.
+     * @brief Numéro de page virtuelle, exprimé dans le granule de base.
      *
-     * Distinct de PhysicalPage pour la meme raison que VirtualAddress l'est de
+     * Distinct de PhysicalPage pour la même raison que VirtualAddress l'est de
      * PhysicalAddress : les deux se ressemblent, ne se valent jamais.
      */
     class VirtualPage {
@@ -174,14 +176,15 @@ namespace kernel::memory {
         std::uint64_t m_page = 0;
     };
 
-    /// Nombre de trames de base necessaires pour couvrir `bytes` octets.
+    // Nombre de trames de base nécessaires pour couvrir `bytes` octets.
     [[nodiscard]] constexpr std::uint64_t PagesFor(std::uint64_t bytes) {
         return (bytes + Page::SIZE - 1) >> Page::SHIFT;
     }
 
-    /// Nombre de trames de base contenues dans une page de la taille indiquee.
+    // Nombre de trames de base contenues dans une page de la taille indiquée.
     [[nodiscard]] constexpr std::uint64_t PagesIn(PageSize size) {
         return std::uint64_t{1} << (Shift(size) - Page::SHIFT);
     }
 
-} /* namespace kernel::memory */
+}
+ // namespace kernel::memory

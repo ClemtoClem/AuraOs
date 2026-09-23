@@ -30,9 +30,9 @@ SECTIONS
     {
         *(.rodata .rodata.*)
 
-        /* Descripteurs de tests deposes par REGISTER_TEST. KEEP les protege de
-           tout elagage, et les deux bornes permettent au lanceur de parcourir
-           le tableau sans qu'aucun constructeur statique n'ait ete execute. */
+        /* Descripteurs de tests déposés par REGISTER_TEST. KEEP les protège de
+           tout élagage, et les deux bornes permettent au lanceur de parcourir
+           le tableau sans qu'aucun constructeur statique n'ait été exécuté. */
         . = ALIGN(8);
         __ktests_start = .;
         KEEP(*(ktests))

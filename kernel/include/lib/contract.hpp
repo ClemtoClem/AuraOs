@@ -26,6 +26,6 @@ namespace kernel::lib {
 #define KERNEL_REQUIRE(condition_, what_)                                      \
     do {                                                                       \
         if (!(condition_)) {                                                   \
-            ::kernel::lib::ContractViolation((what_), __FILE__, __LINE__);          \
+            ::kernel::lib::ContractViolation((what_), __FILE__, __LINE__);     \
         }                                                                      \
     } while (false)

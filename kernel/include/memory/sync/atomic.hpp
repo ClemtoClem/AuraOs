@@ -1,21 +1,19 @@
 #pragma once
 
 /**
- * @brief Operations atomiques.
+ * @brief Opérations atomiques.
  *
  * ## Pourquoi ne pas employer std::atomic
+ * Le noyau compile en -nostdinc++ : la libstdc++ de l'hôte n'est pas
+ * utilisable. Mais l'essentiel de std::atomic n'est de toute façon pas une
+ * bibliothèque — c'est le compilateur qui émet les instructions, à travers les
+ * builtins __atomic_*. Cette classe n'en est qu'une façade typée.
  *
- * Le noyau compile en -nostdinc++ : la libstdc++ de l'hote n'est pas
- * utilisable. Mais l'essentiel de std::atomic n'est de toute facon pas une
- * bibliotheque — c'est le compilateur qui emet les instructions, a travers les
- * builtins __atomic_*. Cette classe n'en est qu'une facade typee.
- *
- * ## Verrouillage materiel obligatoire
- *
- * Un std::atomic hote peut, pour un type trop large, retomber sur un verrou
- * cache. Un noyau ne peut pas se le permettre : une telle operation employee
+ * ## Verrouillage matériel obligatoire
+ * Un std::atomic hôte peut, pour un type trop large, retomber sur un verrou
+ * caché. Un noyau ne peut pas se le permettre : une telle opération employée
  * dans un gestionnaire d'interruption s'auto-bloquerait. Chaque instanciation
- * verifie donc à la compilation que l'architecture sait traiter le type
+ * vérifie donc à la compilation que l'architecture sait traiter le type
  * atomiquement, et refuse la compilation sinon.
  */
 
@@ -26,40 +24,40 @@
 namespace kernel::memory {
 
     /**
-     * @brief Contraintes d'ordonnancement entre acces memoire.
+     * @brief Contraintes d'ordonnancement entre accès mémoire.
      *
-     * Les valeurs sont celles des builtins du compilateur, ce qui evite toute
+     * Les valeurs sont celles des builtins du compilateur, ce qui évite toute
      * table de correspondance.
      */
     enum class MemoryOrder : int {
-        /// Aucune garantie d'ordre : seule l'atomicite est assuree. Suffit aux
-        /// compteurs statistiques, jamais à une prise de verrou.
+        // Aucune garantie d'ordre : seule l'atomicité est assurée. Suffit aux
+        // compteurs statistiques, jamais à une prise de verrou.
         Relaxed = __ATOMIC_RELAXED,
 
-        /// Rien de ce qui suit ne peut remonter avant cette lecture. C'est
-        /// l'ordre d'une prise de verrou.
+        // Rien de ce qui suit ne peut remonter avant cette lecture. C'est
+        // l'ordre d'une prise de verrou.
         Acquire = __ATOMIC_ACQUIRE,
 
-        /// Rien de ce qui precede ne peut descendre apres cette ecriture. C'est
-        /// l'ordre d'une liberation de verrou.
+        // Rien de ce qui précède ne peut descendre après cette écriture. C'est
+        // l'ordre d'une libération de verrou.
         Release = __ATOMIC_RELEASE,
 
-        /// Les deux à la fois, pour une lecture-modification-ecriture.
+        // Les deux à la fois, pour une lecture-modification-écriture.
         AcquireRelease = __ATOMIC_ACQ_REL,
 
-        /// Ordre total unique observe par tous les cœurs. Le plus couteux ;
-        /// c'est la valeur par defaut, faute de raison de faire plus fin.
+        // Ordre total unique observé par tous les cœurs. Le plus coûteux ;
+        // c'est la valeur par défaut, faute de raison de faire plus fin.
         Sequential = __ATOMIC_SEQ_CST,
     };
 
     /**
      * @brief Valeur manipulable atomiquement par plusieurs cœurs.
      *
-     * Invariants : l'objet ne doit jamais etre copie — deux copies seraient deux
+     * Invariants : l'objet ne doit jamais être copié — deux copies seraient deux
      * emplacements distincts, ce qui ruinerait l'exclusion. La copie et le
-     * deplacement sont donc supprimes.
+     * déplacement sont donc supprimés.
      *
-     * Garanties SMP : toutes les operations sont sures entre cœurs et vis-a-vis
+     * Garanties SMP : toutes les opérations sont sûres entre cœurs et vis-à-vis
      * des interruptions, sans verrou.
      */
     template <typename T>
@@ -87,22 +85,22 @@ namespace kernel::memory {
             __atomic_store_n(&m_value, value, static_cast<int>(order));
         }
 
-        /// Ecrit `value` et renvoie l'ancienne valeur.
+        // Écrit `value` et renvoie l'ancienne valeur.
         [[nodiscard]] T Exchange(T value, MemoryOrder order = MemoryOrder::Sequential) {
             return __atomic_exchange_n(&m_value, value, static_cast<int>(order));
         }
 
         /**
          * @brief Remplace la valeur si elle vaut encore `expected`.
-         *
-         * @param expected Valeur attendue ; mise a jour avec la valeur reelle en
-         *                 cas d'echec, ce qui permet de reboucler sans relire.
-         * @returns `true` si l'echange a eu lieu.
-         *
-         * La forme « faible » peut echouer spuriousement sur les architectures a
+         * 
+         * @param expected Valeur attendue ; mise à jour avec la valeur réelle en
+         *                 cas d'échec, ce qui permet de reboucler sans relire.
+         * @returns `true` si l'échange a eu lieu.
+         * 
+         * La forme « faible » peut échouer spuriousement sur les architectures à
          * paire load-linked / store-conditional — AArch64 et RISC-V — mais s'y
-         * compile en une boucle plus courte. Elle convient des lors que
-         * l'appelant reboucle de toute facon.
+         * compile en une boucle plus courte. Elle convient dès lors que
+         * l'appelant reboucle de toute façon.
          */
         [[nodiscard]] bool CompareExchangeWeak(
             T& expected, T desired,
@@ -113,7 +111,7 @@ namespace kernel::memory {
                                                static_cast<int>(failure));
         }
 
-        /// Comme CompareExchangeWeak, mais sans echec spurieux.
+        // Comme CompareExchangeWeak, mais sans échec spurieux.
         [[nodiscard]] bool CompareExchangeStrong(
             T& expected, T desired,
             MemoryOrder success = MemoryOrder::Sequential,
@@ -123,8 +121,7 @@ namespace kernel::memory {
                                                static_cast<int>(failure));
         }
 
-        // --- Arithmetique : renvoient toutes la valeur *precedente* ---
-
+        // --- Arithmétique : renvoient toutes la valeur *précédente* ---
         T FetchAdd(T operand, MemoryOrder order = MemoryOrder::Sequential) {
             return __atomic_fetch_add(&m_value, operand, static_cast<int>(order));
         }
@@ -145,7 +142,7 @@ namespace kernel::memory {
             return __atomic_fetch_xor(&m_value, operand, static_cast<int>(order));
         }
 
-        // Les operateurs de confort renvoient la valeur *nouvelle*, comme leurs
+        // Les opérateurs de confort renvoient la valeur *nouvelle*, comme leurs
         // homologues non atomiques.
         T operator++() { return FetchAdd(1) + 1; }
         T operator--() { return FetchSub(1) - 1; }
@@ -159,11 +156,11 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Barriere memoire independante de tout objet.
+     * @brief Barrière mémoire indépendante de tout objet.
      *
-     * Necessaire lorsque l'ordre porte sur des acces ordinaires et non sur une
+     * Nécessaire lorsque l'ordre porte sur des accès ordinaires et non sur une
      * variable atomique — typiquement entre le remplissage d'un descripteur et
-     * la publication du pointeur qui le designe.
+     * la publication du pointeur qui le désigne.
      */
     inline void Fence(MemoryOrder order = MemoryOrder::Sequential) {
         __atomic_thread_fence(static_cast<int>(order));

@@ -27,21 +27,26 @@ namespace kernel::sched {
      *   réveille** — une minuterie plutôt qu'un autre fil.
      */
     enum class ThreadState : std::uint8_t {
-        /// Construit, pile prête, jamais encore mis en file.
+        // Construit, pile prête, jamais encore mis en file.
         Created,
-        /// Exécutable, en attente d'un cœur.
+
+        // Exécutable, en attente d'un cœur.
         Ready,
-        /// En cours d'exécution sur un cœur.
+
+        // En cours d'exécution sur un cœur.
         Running,
-        /// Arrêté jusqu'à ce qu'un événement le réveille.
+
+        // Arrêté jusqu'à ce qu'un événement le réveille.
         Blocked,
-        /// Arrêté jusqu'à une échéance.
+
+        // Arrêté jusqu'à une échéance.
         Sleeping,
-        /// Terminé ; ses ressources attendent d'être rendues.
+
+        // Terminé ; ses ressources attendent d'être rendues.
         Terminated,
     };
 
-    /// Nom lisible d'un état, pour les diagnostics et le shell.
+    // Nom lisible d'un état, pour les diagnostics et le shell.
     const char* Describe(ThreadState state);
 
     /**
@@ -56,8 +61,8 @@ namespace kernel::sched {
     public:
         using ValueType = std::uint8_t;
 
-        /// Nombre de niveaux distincts. Quatre suffisent tant qu'il n'y a ni
-        /// temps réel ni classes d'ordonnancement.
+        // Nombre de niveaux distincts. Quatre suffisent tant qu'il n'y a ni
+        // temps réel ni classes d'ordonnancement.
         static constexpr ValueType LEVELS = 4;
 
         constexpr Priority() = default;
@@ -80,11 +85,13 @@ namespace kernel::sched {
         ValueType m_value = 2;
     };
 
-    /// La plus urgente : réservée aux fils du noyau qui ne doivent pas attendre.
+    // La plus urgente : réservée aux fils du noyau qui ne doivent pas attendre.
     inline constexpr Priority PRIORITY_HIGHEST{0};
-    /// Priorité de service, celle d'un fil ordinaire.
+
+    // Priorité de service, celle d'un fil ordinaire.
     inline constexpr Priority PRIORITY_NORMAL{2};
-    /// La moins urgente : celle du fil de repos, qui ne s'exécute que faute de mieux.
+
+    // La moins urgente : celle du fil de repos, qui ne s'exécute que faute de mieux.
     inline constexpr Priority PRIORITY_IDLE{Priority::LEVELS - 1};
 
     /**
@@ -100,9 +107,10 @@ namespace kernel::sched {
         constexpr explicit TimeSlice(std::uint32_t ticks) : m_ticks(ticks) {}
 
         [[nodiscard]] constexpr std::uint32_t Ticks() const { return m_ticks; }
-        [[nodiscard]] constexpr bool          IsExhausted() const { return m_ticks == 0; }
+        [[nodiscard]] constexpr bool
+          IsExhausted() const { return m_ticks == 0; }
 
-        /// Décrémente d'un tick. @returns `true` si le quantum vient de s'épuiser.
+        // Décrémente d'un tick. @returns `true` si le quantum vient de s'épuiser.
         constexpr bool Consume() {
             if (m_ticks == 0) {
                 return false;
@@ -115,7 +123,7 @@ namespace kernel::sched {
         std::uint32_t m_ticks = 0;
     };
 
-    /// Quantum accordé par défaut : dix millisecondes à mille ticks par seconde.
+    // Quantum accordé par défaut : dix millisecondes à mille ticks par seconde.
     inline constexpr std::uint32_t DEFAULT_QUANTUM_TICKS = 10;
 
     /**
@@ -125,10 +133,12 @@ namespace kernel::sched {
      * jamais au milieu du gestionnaire d'interruption.
      */
     enum class RescheduleHint : std::uint8_t {
-        /// Rien à faire : le fil courant garde la main.
+        // Rien à faire : le fil courant garde la main.
         Keep,
-        /// Son quantum est épuisé, ou un fil plus urgent attend.
+
+        // Son quantum est épuisé, ou un fil plus urgent attend.
         Yield,
     };
 
-} /* namespace kernel::sched */
+}
+ // namespace kernel::sched

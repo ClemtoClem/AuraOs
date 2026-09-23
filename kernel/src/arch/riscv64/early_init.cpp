@@ -1,4 +1,6 @@
 #include "hal/hal.hpp"
+#include "hal/pci.hpp"
+#include "kernel/console.hpp"
 #include "kernel/device_tree.hpp"
 #include "platform.hpp"
 #include "sbi.hpp"
@@ -12,18 +14,32 @@ namespace {
 
     /// Cadence par défaut du compteur `time` sur la machine `virt` de QEMU.
     constexpr std::uint64_t DEFAULT_TIMEBASE_HZ = 10'000'000;
-
+    
     struct Collected {
-        bool                             memory = false;
+        bool memory = false;
         kernel::DeviceTree::CpuCollector cpus{};
+        kernel::DeviceTree::EcamCollector pci{};
     };
 
-    /// Recepteur des processeurs reconnus dans l'arbre par CollectCpu.
+    /**
+     * @brief Récepteur des ponts hôtes PCI reconnus par CollectEcam.
+     *
+     * Le relever ici, et non plus tard, n'est pas un choix de commodité : le
+     * Device Tree n'est lisible que pendant EarlyInit, avant que la mémoire ne
+     * soit réorganisée. Seule l'adresse est retenue ; la projection et le
+     * parcours viendront quand l'espace d'adressage du noyau existera.
+     */
+    void AddPciHostBridge(std::uint64_t base, std::uint64_t size, std::uint16_t segment,
+                          std::uint8_t bus_start, std::uint8_t bus_end) {
+        (void)HAL::Pci::detail::AddHostBridge(base, size, segment, bus_start, bus_end);
+    }
+
+    /// Récepteur des processeurs reconnus dans l'arbre par CollectCpu.
     void AddProcessor(std::uint64_t hardware_id, bool usable) {
         detail::AddProcessor(hardware_id, usable);
     }
 
-    /// Recepteurs de la topologie de proximite, lue par une seconde passe.
+    /// Récepteurs de la topologie de proximité, lue par une seconde passe.
     void AddMemoryNode(std::uint64_t base, std::uint64_t length, std::uint32_t node) {
         detail::AddMemoryAffinity(base, length, node, true);
     }
@@ -32,7 +48,7 @@ namespace {
         detail::SetProcessorNode(hardware_id, node);
     }
 
-    /// La matrice arrive cellule par cellule : elle est accumulee ici.
+    /// La matrice arrive cellule par cellule : elle est accumulée ici.
     std::uint8_t g_distances[HAL::MAX_NUMA_NODES][HAL::MAX_NUMA_NODES];
     std::size_t  g_distance_nodes = 0;
 
@@ -50,12 +66,12 @@ namespace {
     }
 
     /**
-     * @brief Seconde passe sur l'arbre, dediee à la topologie de proximite.
+     * @brief Seconde passe sur l'arbre, dédiée à la topologie de proximité.
      *
-     * Elle est separee de la premiere pour une raison de fond : rattacher un
-     * processeur à un nœud suppose que ce processeur soit deja declare, et rien
-     * ne garantit l'ordre des nœuds dans le blob. Deux passes coutent un
-     * parcours de plus a l'amorçage, et evitent d'avoir a memoriser l'arbre.
+     * Elle est séparée de la première pour une raison de fond : rattacher un
+     * processeur à un nœud suppose que ce processeur soit déjà déclaré, et rien
+     * ne garantit l'ordre des nœuds dans le blob. Deux passes coûtent un
+     * parcours de plus à l'amorçage, et évitent d'avoir à mémoriser l'arbre.
      */
     void CollectNumaTopology(const Node& node, const Property& property, void* user) {
         auto& collector = *static_cast<kernel::DeviceTree::NumaCollector*>(user);
@@ -70,8 +86,10 @@ namespace {
     void CollectBootInfo(const Node& node, const Property& property, void* user) {
         auto& collected = *static_cast<Collected*>(user);
 
-        // Les harts sont declares un niveau plus bas, sous `/cpus`.
+        // Les harts sont déclarés un niveau plus bas, sous `/cpus`.
         kernel::DeviceTree::CollectCpu(node, property, collected.cpus, &AddProcessor);
+        // Les ponts hôtes PCI sont des enfants directs de la racine.
+        kernel::DeviceTree::CollectEcam(node, property, collected.pci, &AddPciHostBridge);
 
         // Les extensions ISA ne sont lisibles nulle part ailleurs : aucun CSR du
         // mode superviseur ne les décrit. Elles vivent sur les nœuds `cpu@N`,
@@ -135,11 +153,13 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     // arg0 porte le magic Multiboot2 sur x86_64 et n'a pas d'équivalent ici ;
     // la signature reste commune à toutes les architectures.
     (void)arg0;
-
     // La console vient en premier : sans elle, aucune erreur détectée ensuite ne
     // serait rapportable.
-    Console::Init();
-
+    // `kernel::Console::Init` et non `HAL::Console::Init` : la première ouvre les
+    // périphériques et met en service le moteur de terminal, sans lequel
+    // l'écran texte ne recevrait rien. Les appeler séparément laisserait une
+    // fenêtre où la console existe sans savoir décoder ce qu'on lui donne.
+    (void)kernel::Console::Init();
     detail::ResetBootInfo();
     detail::MutableBootInfo().bootloader_name = riscv64::SBI::ImplementationName();
     detail::MutableBootInfo().platform_blob   = arg1;
@@ -150,12 +170,13 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     const bool parsed = kernel::DeviceTree::Parse(static_cast<std::uintptr_t>(arg1),
                                                   CollectBootInfo, &collected);
 
-    // Le dernier noeud `cpu@N` de l'arbre n'est suivi d'aucun autre qui le
-    // chasserait : c'est ici qu'il est publie.
+    // Le dernier nœud `cpu@N` de l'arbre n'est suivi d'aucun autre qui le
+    // chasserait : c'est ici qu'il est publié.
     kernel::DeviceTree::FlushCpu(collected.cpus, &AddProcessor);
+    kernel::DeviceTree::FlushEcam(collected.pci, &AddPciHostBridge);
 
     // Un arbre muet sur les processeurs ne nous laisse qu'une certitude : le
-    // cœur qui execute ce code existe.
+    // cœur qui exécute ce code existe.
     if (GetBootInfo().processor_count == 0) {
         detail::AddProcessor(CPU::CoreId(), true);
     }
@@ -169,8 +190,8 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
 
     detail::MutableBootInfo().boot_protocol_valid = true;
 
-    // --- Seconde passe : topologie de proximite ---
-    // Elle ne peut avoir lieu qu'une fois les processeurs declares.
+    // --- Seconde passe : topologie de proximité ---
+    // Elle ne peut avoir lieu qu'une fois les processeurs déclarés.
     {
         kernel::DeviceTree::NumaCollector numa;
         kernel::DeviceTree::Parse(static_cast<std::uintptr_t>(arg1), CollectNumaTopology,

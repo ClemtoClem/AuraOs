@@ -4,29 +4,26 @@
  * @brief Types forts d'adresses.
  *
  * ## Pourquoi ne pas se contenter d'un uint64_t
- *
  * Un noyau manipule au moins quatre familles d'adresses — physique, virtuelle,
- * DMA, et virtuelle d'entree-sortie derriere une IOMMU — qui ont toutes la meme
- * representation binaire et aucune signification commune. Les confondre est la
- * source de bogues les plus couteuse d'un gestionnaire memoire, parce que
+ * DMA, et virtuelle d'entrée-sortie derrière une IOMMU — qui ont toutes la même
+ * représentation binaire et aucune signification commune. Les confondre est la
+ * source de bogues la plus coûteuse d'un gestionnaire mémoire, parce que
  * l'erreur ne se voit ni à la compilation ni au premier essai : elle se
  * manifeste bien plus tard, sous forme de corruption.
  *
  * PhysicalAddress et VirtualAddress sont donc des types distincts, sans aucune
- * conversion implicite entre eux ni vers l'entier sous-jacent. Passer de l'un a
- * l'autre exige la traduction explicite du VMM ou une conversion nommee.
+ * conversion implicite entre eux ni vers l'entier sous-jacent. Passer de l'un à
+ * l'autre exige la traduction explicite du VMM ou une conversion nommée.
  *
- * ## Validite
- *
+ * ## Validité
  * Toute valeur sur 64 bits n'est pas une adresse valide. Les bornes viennent de
  * arch::Memory : 39 bits d'adresse virtuelle en Sv39, 48 sur x86_64 et AArch64,
- * et une exigence de forme canonique sur les trois. Les methodes IsValid() et
- * IsCanonical() permettent de le verifier avant de s'en servir.
+ * et une exigence de forme canonique sur les trois. Les méthodes IsValid() et
+ * IsCanonical() permettent de le vérifier avant de s'en servir.
  *
- * ## Cout
- *
- * Toutes les operations sont `constexpr` et se reduisent, apres compilation, a
- * l'arithmetique entiere qu'on aurait ecrite à la main.
+ * ## Coût
+ * Toutes les opérations sont `constexpr` et se réduisent, après compilation, à
+ * l'arithmétique entière qu'on aurait écrite à la main.
  */
 
 #include <cstddef>
@@ -38,10 +35,9 @@ namespace kernel::memory {
 
     // --- Alignement d'entiers ---
     //
-    // Les types d'adresse offrent AlignUp et AlignDown en methodes ; ces deux
+    // Les types d'adresse offrent AlignUp et AlignDown en méthodes ; ces deux
     // fonctions servent aux *longueurs*, qui ne sont pas des adresses.
-    // `alignment` doit etre une puissance de deux.
-
+    // `alignment` doit être une puissance de deux.
     [[nodiscard]] constexpr std::uint64_t AlignDown(std::uint64_t value,
                                                     std::uint64_t alignment) {
         return value & ~(alignment - 1);
@@ -53,9 +49,9 @@ namespace kernel::memory {
     }
 
     /**
-     * @brief Operations communes a toutes les familles d'adresses (CRTP).
+     * @brief Opérations communes à toutes les familles d'adresses (CRTP).
      *
-     * Le parametre `Derived` sert uniquement à ce que les operations renvoient
+     * Le paramètre `Derived` sert uniquement à ce que les opérations renvoient
      * le type exact de l'appelant : additionner un offset à une adresse physique
      * rend une adresse physique, jamais une adresse virtuelle.
      */
@@ -67,13 +63,11 @@ namespace kernel::memory {
         constexpr AddressBase() = default;
         constexpr explicit AddressBase(Raw value) : m_value(value) {}
 
-        /// Valeur brute. Nommee explicitement : aucune conversion implicite.
+        // Valeur brute. Nommée explicitement : aucune conversion implicite.
         [[nodiscard]] constexpr Raw Value() const { return m_value; }
-
         [[nodiscard]] constexpr bool IsNull() const { return m_value == 0; }
 
-        // --- Deplacement ---
-
+        // --- Déplacement ---
         [[nodiscard]] constexpr Derived operator+(Raw offset) const {
             return Derived{m_value + offset};
         }
@@ -82,7 +76,7 @@ namespace kernel::memory {
             return Derived{m_value - offset};
         }
 
-        /// Distance entre deux adresses de la meme famille.
+        // Distance entre deux adresses de la même famille.
         [[nodiscard]] constexpr Raw operator-(Derived other) const {
             return m_value - other.Value();
         }
@@ -99,10 +93,9 @@ namespace kernel::memory {
 
         // --- Alignement ---
         //
-        // `alignment` doit etre une puissance de deux. Les appelants du noyau
+        // `alignment` doit être une puissance de deux. Les appelants du noyau
         // travaillent toujours avec des tailles de page ou des lignes de cache,
         // ce qui est le cas par construction.
-
         [[nodiscard]] constexpr bool IsAlignedTo(Raw alignment) const {
             return (m_value & (alignment - 1)) == 0;
         }
@@ -115,16 +108,15 @@ namespace kernel::memory {
             return Derived{(m_value + alignment - 1) & ~(alignment - 1)};
         }
 
-        /// Distance entre l'adresse et le debut du bloc aligne qui la contient.
+        // Distance entre l'adresse et le début du bloc aligné qui la contient.
         [[nodiscard]] constexpr Raw OffsetIn(Raw alignment) const {
             return m_value & (alignment - 1);
         }
 
         // --- Comparaison ---
         //
-        // Ecrites une à une plutot que deduites d'un `operator<=>` : celui-ci
+        // Écrites une à une plutôt que déduites d'un `operator<=>` : celui-ci
         // exigerait <compare>, absent d'un environnement freestanding.
-
         [[nodiscard]] constexpr bool operator==(const AddressBase& other) const {
             return m_value == other.m_value;
         }
@@ -156,20 +148,20 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Adresse dans l'espace physique, telle que la voit le bus memoire.
+     * @brief Adresse dans l'espace physique, telle que la voit le bus mémoire.
      *
      * Invariant : une adresse physique valide tient dans
-     * arch::Memory::PHYSICAL_ADDRESS_BITS bits. Les bits au-dela sont reserves
-     * et leur presence indique une erreur de calcul, pas une adresse haute.
+     * arch::Memory::PHYSICAL_ADDRESS_BITS bits. Les bits au-delà sont réservés
+     * et leur présence indique une erreur de calcul, pas une adresse haute.
      */
     class PhysicalAddress : public AddressBase<PhysicalAddress> {
     public:
         using AddressBase::AddressBase;
 
-        /// Nombre de bits significatifs sur cette architecture.
+        // Nombre de bits significatifs sur cette architecture.
         static constexpr unsigned BITS = arch::Memory::PHYSICAL_ADDRESS_BITS;
 
-        /// Plus grande adresse physique representable.
+        // Plus grande adresse physique représentable.
         static constexpr Raw MAXIMUM =
             (BITS >= 64) ? ~Raw{0} : ((Raw{1} << BITS) - 1);
 
@@ -177,11 +169,11 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Adresse dans l'espace virtuel, telle que la voit le cœur apres la MMU.
+     * @brief Adresse dans l'espace virtuel, telle que la voit le cœur après la MMU.
      *
-     * Invariant : une adresse virtuelle valide est *canonique*, c'est-a-dire que
+     * Invariant : une adresse virtuelle valide est *canonique*, c'est-à-dire que
      * ses bits de poids fort recopient le bit VIRTUAL_ADDRESS_BITS - 1. C'est ce
-     * qui separe la moitie basse (espace utilisateur) de la moitie haute (espace
+     * qui sépare la moitié basse (espace utilisateur) de la moitié haute (espace
      * noyau), et ce qui rend inutilisable tout le milieu de l'espace 64 bits.
      */
     class VirtualAddress : public AddressBase<VirtualAddress> {
@@ -190,18 +182,18 @@ namespace kernel::memory {
 
         static constexpr unsigned BITS = arch::Memory::VIRTUAL_ADDRESS_BITS;
 
-        /// Plus grande adresse de la moitie basse (espace utilisateur).
+        // Plus grande adresse de la moitié basse (espace utilisateur).
         static constexpr Raw LOW_MAXIMUM = (Raw{1} << (BITS - 1)) - 1;
 
-        /// Plus petite adresse de la moitie haute (espace noyau).
+        // Plus petite adresse de la moitié haute (espace noyau).
         static constexpr Raw HIGH_MINIMUM = ~LOW_MAXIMUM;
 
         /**
-         * @brief Verifie l'extension de signe exigee par le materiel.
-         *
-         * Sur les trois architectures ciblees, une adresse non canonique ne
+         * @brief Vérifie l'extension de signe exigée par le matériel.
+         * 
+         * Sur les trois architectures ciblées, une adresse non canonique ne
          * produit pas une faute de page ordinaire mais une exception distincte
-         * (#GP sur x86_64) : mieux vaut la detecter avant de la transmettre.
+         * (#GP sur x86_64) : mieux vaut la détecter avant de la transmettre.
          */
         [[nodiscard]] constexpr bool IsCanonical() const {
             if constexpr (!arch::Memory::CANONICAL_ADDRESSING || BITS >= 64) {
@@ -213,7 +205,7 @@ namespace kernel::memory {
 
         [[nodiscard]] constexpr bool IsValid() const { return IsCanonical(); }
 
-        /// `true` si l'adresse appartient à la moitie haute, reservee au noyau.
+        // `true` si l'adresse appartient à la moitié haute, réservée au noyau.
         [[nodiscard]] constexpr bool IsKernelSpace() const {
             return m_value >= HIGH_MINIMUM;
         }
@@ -224,15 +216,15 @@ namespace kernel::memory {
 
         /**
          * @brief Rend l'adresse canonique en propageant son bit de poids fort.
-         *
-         * Utile pour construire une adresse noyau a partir d'un decalage calcule,
-         * sans avoir a ecrire le masque à la main.
+         * 
+         * Utile pour construire une adresse noyau à partir d'un décalage calculé,
+         * sans avoir à écrire le masque à la main.
          */
         [[nodiscard]] constexpr VirtualAddress Canonicalise() const {
             if constexpr (!arch::Memory::CANONICAL_ADDRESSING || BITS >= 64) {
                 return VirtualAddress{m_value};
             } else {
-                // Un decalage arithmetique a gauche puis a droite recopie le bit
+                // Un décalage arithmétique à gauche puis à droite recopie le bit
                 // de signe sur toute la partie haute.
                 const auto shift = 64 - BITS;
                 const auto signed_value =
@@ -243,24 +235,24 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Adresse telle qu'un peripherique la voit sur le bus.
+     * @brief Adresse telle qu'un périphérique la voit sur le bus.
      *
-     * Sans IOMMU, elle coincide avec l'adresse physique — mais les deux ne sont
-     * pas le meme concept, et les confondre est precisement ce qui rend
-     * douloureuse l'arrivee d'une IOMMU. Avec elle, le peripherique voit un
-     * espace d'adressage qui lui est propre : la memoire qu'il croit contigue
-     * peut etre dispersee, et l'adresse qu'il emet n'a plus aucun rapport avec
-     * celle du bus memoire.
+     * Sans IOMMU, elle coïncide avec l'adresse physique — mais les deux ne sont
+     * pas le même concept, et les confondre est précisément ce qui rend
+     * douloureuse l'arrivée d'une IOMMU. Avec elle, le périphérique voit un
+     * espace d'adressage qui lui est propre : la mémoire qu'il croit contiguë
+     * peut être dispersée, et l'adresse qu'il émet n'a plus aucun rapport avec
+     * celle du bus mémoire.
      *
-     * Certains bus imposent en outre un decalage fixe entre les deux, meme sans
-     * IOMMU. Un type distinct rend ces cas representables plutot que subis.
+     * Certains bus imposent en outre un décalage fixe entre les deux, même sans
+     * IOMMU. Un type distinct rend ces cas représentables plutôt que subis.
      */
     class DeviceAddress : public AddressBase<DeviceAddress> {
     public:
         using AddressBase::AddressBase;
     };
 
-    /// Litteraux de confort, reserves aux constantes ecrites à la main.
+    // Littéraux de confort, réservés aux constantes écrites à la main.
     constexpr PhysicalAddress operator""_phys(unsigned long long value) {
         return PhysicalAddress{static_cast<std::uint64_t>(value)};
     }
@@ -269,4 +261,5 @@ namespace kernel::memory {
         return VirtualAddress{static_cast<std::uint64_t>(value)};
     }
 
-} /* namespace kernel::memory */
+}
+ // namespace kernel::memory

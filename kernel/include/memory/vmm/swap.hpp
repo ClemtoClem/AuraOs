@@ -1,22 +1,20 @@
 #pragma once
 
 /**
- * @brief Abstraction du peripherique d'echange.
+ * @brief Abstraction du périphérique d'échange.
  *
  * ## Ce que c'est, et ce que ce n'est pas
- *
- * Evincer une page, c'est en recopier le contenu ailleurs, retirer sa
+ * Évincer une page, c'est en recopier le contenu ailleurs, retirer sa
  * traduction, et rendre la trame au gestionnaire physique. La page reste
- * *declaree* — sa VMA existe toujours — mais n'est plus *presente*. La
- * prochaine reference faute, et le gestionnaire de fautes la fait revenir.
+ * *déclarée* — sa VMA existe toujours — mais n'est plus *présente*. La
+ * prochaine référence faute, et le gestionnaire de fautes la fait revenir.
  *
  * Le VMM n'a donc pas besoin de savoir ce qu'est un disque : il lui suffit d'un
  * objet capable de prendre une page et de rendre un jeton, puis de restituer la
  * page contre ce jeton. C'est tout le contrat ci-dessous.
  *
  * ## Pourquoi un Concept et non une classe de base
- *
- * Meme raison qu'ailleurs dans ce sous-système : le backend est connu à la
+ * Même raison qu'ailleurs dans ce sous-système : le backend est connu à la
  * compilation, et une table virtuelle sur le chemin d'une faute de page ne
  * paierait rien. `NoSwap` est vide, et un espace d'adressage qui l'emploie ne
  * porte pas un octet de plus qu'avant l'existence de ce fichier.
@@ -31,9 +29,9 @@
 namespace kernel::memory {
 
     /**
-     * @brief Jeton designant une page rangee sur le peripherique d'echange.
+     * @brief Jeton désignant une page rangée sur le périphérique d'échange.
      *
-     * Sa valeur n'à de sens que pour le backend qui l'a emise. Le VMM ne fait
+     * Sa valeur n'a de sens que pour le backend qui l'a émise. Le VMM ne fait
      * que la conserver et la lui rendre.
      */
     class SwapSlot {
@@ -55,12 +53,12 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Ce qu'un peripherique d'echange doit savoir faire.
+     * @brief Ce qu'un périphérique d'échange doit savoir faire.
      *
-     * Les deux operations manipulent exactement une page de `Page::SIZE` octets.
+     * Les deux opérations manipulent exactement une page de `Page::SIZE` octets.
      * `Store` en prend une copie et rend un jeton ; `Load` restitue le contenu
      * dans la page fournie ; `Discard` abandonne un jeton dont on n'a plus
-     * l'usage — page rendue, ou zone detruite.
+     * l'usage — page rendue, ou zone détruite.
      */
     template <typename T>
     concept SwapBackend = requires(T& backend, const void* source, void* destination,
@@ -71,14 +69,14 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Le backend par defaut : aucun echange possible.
+     * @brief Le backend par défaut : aucun échange possible.
      *
      * AuraOS n'a ni pilote de bloc ni système de fichiers ; il n'y a donc
-     * aujourd'hui nulle part ou ecrire une page evincee. Plutot que de faire
+     * aujourd'hui nulle part où écrire une page évincée. Plutôt que de faire
      * comme si, ce backend refuse franchement, et l'espace d'adressage rapporte
-     * `NotSupported` a qui tente d'evincer.
+     * `NotSupported` à qui tente d'évincer.
      *
-     * La classe est vide : elle ne coute rien a l'espace qui la porte.
+     * La classe est vide : elle ne coûte rien à l'espace qui la porte.
      */
     class NoSwap {
     public:

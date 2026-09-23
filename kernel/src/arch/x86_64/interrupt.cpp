@@ -42,33 +42,33 @@ namespace {
 
     /// Libellés des 32 exceptions architecturales, pour les messages de panique.
     const char* const EXCEPTION_NAMES[32] = {
-        "#DE Division par zero",
+        "#DE Division par zéro",
         "#DB Debug",
         "NMI Interruption non masquable",
-        "#BP Point d'arret",
-        "#OF Depassement",
-        "#BR Borne depassee",
+        "#BP Point d'arrêt",
+        "#OF Dépassement",
+        "#BR Borne dépassée",
         "#UD Opcode invalide",
         "#NM Coprocesseur indisponible",
         "#DF Double faute",
-        "Depassement de segment du coprocesseur",
-        "#TS Segment de tache invalide",
+        "Dépassement de segment du coprocesseur",
+        "#TS Segment de tâche invalide",
         "#NP Segment absent",
         "#SS Faute de pile",
-        "#GP Faute de protection generale",
+        "#GP Faute de protection générale",
         "#PF Faute de page",
-        "Reserve",
+        "Réservé",
         "#MF Erreur en virgule flottante x87",
-        "#AC Verification d'alignement",
-        "#MC Verification machine",
+        "#AC Vérification d'alignement",
+        "#MC Vérification machine",
         "#XM Exception SIMD",
         "#VE Exception de virtualisation",
-        "#CP Verification du controle de flux",
-        "Reserve", "Reserve", "Reserve", "Reserve", "Reserve", "Reserve",
+        "#CP Vérification du contrôle de flux",
+        "Réservé", "Réservé", "Réservé", "Réservé", "Réservé", "Réservé",
         "#HV Injection hyperviseur",
         "#VC Communication VMM",
-        "#SX Exception de securite",
-        "Reserve",
+        "#SX Exception de sécurité",
+        "Réservé",
     };
 
     /// Traduit le bloc de registres x86 en Frame portable pour les gestionnaires.
@@ -79,7 +79,7 @@ namespace {
             .instruction   = registers->rip,
             .stack_pointer = registers->rsp,
             .flags         = registers->rflags,
-            // CR2 n'à de sens que pour une faute de page, et doit être lu avant
+            // CR2 n'a de sens que pour une faute de page, et doit être lu avant
             // qu'une seconde faute ne l'écrase.
             .fault_address = (registers->vector == 14) ? x86_64::ReadCr2() : 0,
             .registers     = registers,
@@ -89,8 +89,8 @@ namespace {
 } /* namespace */
 
 bool Init(void) {
-    // La table des gestionnaires est partagee par tous les cœurs : elle ne se
-    // remet a zero qu'une fois, depuis le cœur d'amorçage.
+    // La table des gestionnaires est partagée par tous les cœurs : elle ne se
+    // remet à zéro qu'une fois, depuis le cœur d'amorçage.
     for (auto& handler : g_handlers) {
         handler = nullptr;
     }
@@ -99,19 +99,19 @@ bool Init(void) {
         return false;
     }
 
-    // Le PIC est un peripherique unique de la machine, non un registre de cœur.
+    // Le PIC est un périphérique unique de la machine, non un registre de cœur.
     x86_64::PIC::Init();
     return true;
 }
 
 bool InitLocal(void) {
-    // L'IDT est batie une fois, mais chaque cœur doit charger son registre
-    // IDTR : celui d'un cœur fraichement reveille est nul.
+    // L'IDT est bâtie une fois, mais chaque cœur doit charger son registre
+    // IDTR : celui d'un cœur fraîchement réveillé est nul.
     x86_64::IDT::Load();
 
-    // Le bit d'activation du Local APIC est bancarise : celui d'un cœur
-    // fraichement reveille est a zero, et il ne recevrait alors ni IPI, ni
-    // minuterie locale, ni ligne routee par l'IO-APIC. Sans effet tant que la
+    // Le bit d'activation du Local APIC est bancarisé : celui d'un cœur
+    // fraîchement réveillé est à zéro, et il ne recevrait alors ni IPI, ni
+    // minuterie locale, ni ligne routée par l'IO-APIC. Sans effet tant que la
     // projection n'existe pas — le cœur d'amorçage repassera par la seconde
     // phase.
     (void)x86_64::LocalApic::EnableLocal();
@@ -119,33 +119,33 @@ bool InitLocal(void) {
 }
 
 bool InitRouting(void) {
-    // 1. Les registres du Local APIC : c'est lui qui acquittera desormais.
+    // 1. Les registres du Local APIC : c'est lui qui acquittera désormais.
     if (!x86_64::LocalApic::Map() || !x86_64::LocalApic::EnableLocal()) {
         return false;
     }
 
-    // 2. Le routeur. Sans lui, rien a basculer : le PIC reste en poste.
+    // 2. Le routeur. Sans lui, rien à basculer : le PIC reste en poste.
     if (!x86_64::IoApic::Init()) {
         return false;
     }
 
-    // 3. Le destinataire : le cœur qui execute cet appel, soit celui d'amorçage.
+    // 3. Le destinataire : le cœur qui exécute cet appel, soit celui d'amorçage.
     g_irq_destination = x86_64::LocalApic::CurrentId();
 
-    // 4. Le PIC est mis hors circuit. Le laisser actif ferait delivrer chaque
+    // 4. Le PIC est mis hors circuit. Le laisser actif ferait délivrer chaque
     //    ligne deux fois — une par contrôleur — et l'un des deux acquittements
     //    manquerait toujours.
     x86_64::PIC::Disable();
 
-    // Rien n'est route ici : chaque ligne l'est au moment ou un pilote la
-    // demasque, et **seulement** celles-la.
+    // Rien n'est routé ici : chaque ligne l'est au moment où un pilote la
+    // démasque, et **seulement** celles-là.
     //
-    // Router les seize lignes heritees d'avance paraissait plus simple, et
-    // c'etait faux : l'IRQ 0 de l'horloge est redirigee vers la ligne globale 2,
+    // Router les seize lignes héritées d'avance paraissait plus simple, et
+    // c'était faux : l'IRQ 0 de l'horloge est redirigée vers la ligne globale 2,
     // mais l'IRQ 2 — la cascade du PIC, qui n'a plus aucun sens ici — y tombe
-    // aussi par identite. La seconde ecriture ecrasait la premiere, et l'horloge
-    // delivrait le vecteur 34 au lieu de 32 : un vecteur sans gestionnaire, donc
-    // ignore en silence. Le noyau n'avait plus de tick, et rien ne le disait.
+    // aussi par identité. La seconde écriture écrasait la première, et l'horloge
+    // délivrait le vecteur 34 au lieu de 32 : un vecteur sans gestionnaire, donc
+    // ignoré en silence. Le noyau n'avait plus de tick, et rien ne le disait.
     g_ioapic_routing = true;
     return true;
 }
@@ -184,10 +184,10 @@ void Mask(std::uint32_t irq) {
 
 void Unmask(std::uint32_t irq) {
     if (g_ioapic_routing) {
-        // La redirection est posee ici, et pas avant : c'est la demande d'un
-        // pilote qui designe la ligne, et elle seule. Router d'avance toutes les
-        // lignes heritees ferait s'ecraser entre elles celles que le firmware a
-        // redirigees — voir la note d'`InitRouting`.
+        // La redirection est posée ici, et pas avant : c'est la demande d'un
+        // pilote qui désigne la ligne, et elle seule. Router d'avance toutes les
+        // lignes héritées ferait s'écraser entre elles celles que le firmware a
+        // redirigées — voir la note d'`InitRouting`.
         const auto routing = x86_64::Acpi::TranslateIrq(irq);
 
         if (!x86_64::IoApic::Route(routing.gsi,
@@ -204,7 +204,7 @@ void Unmask(std::uint32_t irq) {
 
 void EndOfInterrupt(std::uint32_t irq) {
     if (g_ioapic_routing) {
-        // L'IO-APIC ne s'acquitte pas : c'est le Local APIC du cœur qui a recu
+        // L'IO-APIC ne s'acquitte pas : c'est le Local APIC du cœur qui a reçu
         // l'interruption qui tient le registre en service.
         x86_64::LocalApic::EndOfInterrupt();
         return;

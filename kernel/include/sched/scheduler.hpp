@@ -5,7 +5,6 @@
  * @brief Ordonnanceur local à un cœur.
  *
  * ## Un par cœur, et pas de file globale
- *
  * Chaque cœur a sa file et son fil courant. Deux cœurs qui élisent un fil ne se
  * gênent donc pas — là où une file unique ferait de chaque commutation un point
  * de contention entre tous.
@@ -15,7 +14,6 @@
  * son propre verrou, simplement jamais partagé.
  *
  * ## Où la commutation a lieu
- *
  * Jamais dans le gestionnaire de tick. Celui-ci ne fait que lever un drapeau ;
  * la bascule attend un point sûr, où la pile d'interruption est entièrement
  * déroulée. Commuter depuis l'interruption laisserait un cadre à demi défait, et
@@ -56,11 +54,11 @@ namespace kernel::sched {
 
         /**
          * @brief Met l'ordonnanceur en service avec son fil de repos.
-         *
+         * 
          * @param idle Fil élu quand aucun autre n'est prêt. Il ne doit **jamais**
          *             se terminer : un cœur sans fil exécutable n'aurait plus
          *             aucune pile sur laquelle revenir.
-         *
+         * 
          * @post Le fil de repos devient le fil courant, sans commutation : le
          *       cœur s'exécute déjà sur sa propre pile d'amorçage, qui tient
          *       lieu de contexte initial.
@@ -72,10 +70,10 @@ namespace kernel::sched {
             m_current = &idle;
             idle.SetState(ThreadState::Ready);
             idle.SetState(ThreadState::Running);
-            m_ready = true;
+            m_ready   = true;
         }
 
-        /// Range un fil devenu exécutable dans la file de ce cœur.
+        // Range un fil devenu exécutable dans la file de ce cœur.
         void Admit(Thread& thread) {
             const memory::LockGuard guard(m_lock);
             m_policy.Enqueue(thread);
@@ -83,9 +81,9 @@ namespace kernel::sched {
 
         /**
          * @brief Rend la main : le fil courant repart en file, un autre est élu.
-         *
+         * 
          * @returns `true` si une commutation a réellement eu lieu.
-         *
+         * 
          * C'est le point de bascule unique. Les interruptions sont masquées
          * pendant la commutation elle-même : un tick survenant entre le choix du
          * fil et le changement de pile trouverait un ordonnanceur incohérent.
@@ -124,7 +122,8 @@ namespace kernel::sched {
             m_need_resched = false;
 
             if (next == previous) {
-                return false;   // seul candidat : rien à commuter
+                return false;
+ // Seul candidat : rien à commuter
             }
 
             ++m_switches;
@@ -134,7 +133,7 @@ namespace kernel::sched {
 
         /**
          * @brief Termine le fil courant et bascule définitivement ailleurs.
-         *
+         * 
          * Ne revient jamais. Le fil terminé n'est pas remis en file, et sa pile
          * reste allouée : la rendre ici reviendrait à la libérer alors qu'on s'y
          * exécute encore. C'est à l'appelant de la reprendre plus tard.
@@ -169,7 +168,7 @@ namespace kernel::sched {
 
         /**
          * @brief Compte un tick et note s'il faut réordonnancer.
-         *
+         * 
          * Appelée depuis le gestionnaire d'interruption. Elle ne commute pas —
          * elle lève un drapeau que `Reschedule()` consultera en un point sûr.
          */
@@ -199,7 +198,7 @@ namespace kernel::sched {
 
         /**
          * @brief Effectue la commutation si le drapeau a été levé.
-         *
+         * 
          * À appeler en **sortie** d'interruption ou de trappe, jamais au milieu.
          */
         bool Reschedule() {
@@ -210,21 +209,24 @@ namespace kernel::sched {
         }
 
         // --- Interrogation ---
-
-        [[nodiscard]] Thread*     Current() const { return m_current; }
-        [[nodiscard]] Thread*     Idle() const { return m_idle; }
-        [[nodiscard]] bool        IsReady() const { return m_ready; }
-        [[nodiscard]] std::size_t ReadyCount() const { return m_policy.ReadyCount(); }
+        [[nodiscard]] Thread*
+       Current() const { return m_current; }
+        [[nodiscard]] Thread*
+       Idle() const { return m_idle; }
+        [[nodiscard]] bool
+          IsReady() const { return m_ready; }
+        [[nodiscard]] std::size_t   ReadyCount() const { return m_policy.ReadyCount(); }
         [[nodiscard]] std::uint64_t SwitchCount() const { return m_switches; }
         [[nodiscard]] std::uint64_t TickCount() const { return m_ticks; }
-        [[nodiscard]] bool NeedsReschedule() const { return m_need_resched; }
+        [[nodiscard]] bool
+          NeedsReschedule() const { return m_need_resched; }
 
         void RequestReschedule() { m_need_resched = true; }
 
     private:
         /**
          * @brief Choisit le prochain fil, en remettant @p previous en file.
-         *
+         * 
          * Le fil de repos n'est jamais mis en file : il n'y a qu'un cœur pour
          * l'exécuter, et l'y ranger le ferait concourir avec de vrais fils.
          */
@@ -249,8 +251,10 @@ namespace kernel::sched {
         Thread*  m_current = nullptr;
         Thread*  m_idle    = nullptr;
 
-        bool     m_ready        = false;
-        bool     m_need_resched = false;
+        bool
+     m_ready        = false;
+        bool
+     m_need_resched = false;
 
         std::uint64_t m_switches = 0;
         std::uint64_t m_ticks    = 0;
@@ -258,7 +262,8 @@ namespace kernel::sched {
         mutable memory::IrqSpinlock m_lock;
     };
 
-    /// L'ordonnanceur retenu par le noyau, politique comprise.
+    // L'ordonnanceur retenu par le noyau, politique comprise.
     using Scheduler = LocalScheduler<PriorityRoundRobin>;
 
-} /* namespace kernel::sched */
+}
+ // namespace kernel::sched

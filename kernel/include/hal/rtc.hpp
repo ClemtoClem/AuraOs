@@ -30,7 +30,6 @@
  * | AArch64 | PL031 | projection mémoire, secondes depuis l'époque |
  * | RISC-V 64 | Goldfish RTC | projection mémoire, nanosecondes depuis l'époque |
  */
-
 #include "types.hpp"
 
 namespace HAL::Rtc {
@@ -43,14 +42,19 @@ namespace HAL::Rtc {
      * affiche.
      */
     struct DateTime {
-        std::uint16_t year   = 0;  ///< Année pleine (2026, et non 26)
-        std::uint8_t  month  = 0;  ///< 1 à 12
-        std::uint8_t  day    = 0;  ///< 1 à 31
-        std::uint8_t  hour   = 0;  ///< 0 à 23
-        std::uint8_t  minute = 0;  ///< 0 à 59
-        std::uint8_t  second = 0;  ///< 0 à 59
-
-        /// @returns `true` si tous les champs sont dans leurs bornes.
+        std::uint16_t year   = 0;
+  ///< Année pleine
+        std::uint8_t  month  = 0;
+  ///< 1 à 12
+        std::uint8_t  day    = 0;
+  ///< 1 à 31
+        std::uint8_t  hour   = 0;
+  ///< 0 à 23
+        std::uint8_t  minute = 0;
+  ///< 0 à 59
+        std::uint8_t  second = 0;
+  ///< 0 à 59
+/// @returns `true` si tous les champs sont dans leurs bornes.
         [[nodiscard]] constexpr bool IsValid() const {
             return year >= 1970 && month >= 1 && month <= 12 && day >= 1 &&
                    day <= 31 && hour <= 23 && minute <= 59 && second <= 59;
@@ -65,13 +69,10 @@ namespace HAL::Rtc {
      *          fonctionne, il ne sait simplement pas horodater.
      */
     bool Init(void);
-
     /// @returns `true` si une date peut être lue.
     [[nodiscard]] bool IsAvailable(void);
-
     /// Nom du circuit reconnu, pour le journal d'amorçage.
     [[nodiscard]] const char* Name(void);
-
     /**
      * @brief Lire la date et l'heure courantes.
      *
@@ -80,7 +81,6 @@ namespace HAL::Rtc {
      *          pas pu être obtenue de façon cohérente.
      */
     [[nodiscard]] bool Read(DateTime& out);
-
     /**
      * @brief Secondes écoulées depuis le 1er janvier 1970, en temps universel.
      *
@@ -88,7 +88,6 @@ namespace HAL::Rtc {
      *          prendra, l'époque étant révolue depuis longtemps.
      */
     [[nodiscard]] std::uint64_t UnixTime(void);
-
     /**
      * @brief Convertit une date en secondes depuis l'époque.
      *
@@ -97,7 +96,6 @@ namespace HAL::Rtc {
      * besoin d'un circuit.
      */
     [[nodiscard]] std::uint64_t ToUnixTime(const DateTime& when);
-
     /**
      * @brief Convertit des secondes depuis l'époque en date.
      *
@@ -107,5 +105,4 @@ namespace HAL::Rtc {
      * partagée, plutôt que d'être réécrite dans chacun des deux.
      */
     [[nodiscard]] DateTime FromUnixTime(std::uint64_t seconds);
-
 } /* namespace HAL::Rtc */

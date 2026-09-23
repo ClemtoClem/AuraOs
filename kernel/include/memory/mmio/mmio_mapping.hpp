@@ -1,29 +1,27 @@
 #pragma once
 
 /**
- * @brief Projection des registres de peripheriques.
+ * @brief Projection des registres de périphériques.
  *
- * ## Pourquoi le type de memoire n'est pas negociable
- *
- * Un registre de peripherique n'est pas de la memoire. Le lire deux fois peut
- * rendre deux valeurs differentes ; l'ecrire declenche une action. Le traiter
- * comme de la RAM autorise le processeur a garder la valeur en cache, a
- * regrouper deux ecritures en une, ou a les reordonner — et le peripherique ne
+ * ## Pourquoi le type de mémoire n'est pas négociable
+ * Un registre de périphérique n'est pas de la mémoire. Le lire deux fois peut
+ * rendre deux valeurs différentes ; l'écrire déclenche une action. Le traiter
+ * comme de la RAM autorise le processeur à garder la valeur en cache, à
+ * regrouper deux écritures en une, ou à les réordonner — et le périphérique ne
  * verra jamais ce que le pilote croit lui avoir dit.
  *
  * Toute projection passe donc par MemoryType::Device, sans exception possible.
  *
- * ## Ecriture seule, appliquee par le compilateur
- *
- * Certains registres ne doivent jamais etre lus : le registre de donnees d'un
- * UART depile la FIFO de reception, celui d'acquittement d'un controleur
- * d'interruptions efface l'etat qu'on voulait consulter. Aucune des trois
- * architectures ne sait exprimer cela dans une entree de table de pages —
- * x86_64 n'a aucun bit pour interdire la lecture, RISC-V reserve l'encodage
+ * ## Écriture seule, appliquée par le compilateur
+ * Certains registres ne doivent jamais être lus : le registre de données d'un
+ * UART dépile la FIFO de réception, celui d'acquittement d'un contrôleur
+ * d'interruptions efface l'état qu'on voulait consulter. Aucune des trois
+ * architectures ne sait exprimer cela dans une entrée de table de pages —
+ * x86_64 n'a aucun bit pour interdire la lecture, RISC-V réserve l'encodage
  * R=0 W=1, et les bits AP d'AArch64 ne couvrent que RO et RW.
  *
- * L'interdiction est donc portee par l'accesseur, ou elle devient une erreur de
- * compilation : plus tot qu'une faute a l'execution, et sans coût.
+ * L'interdiction est donc portée par l'accesseur, ou elle devient une erreur de
+ * compilation : plus tôt qu'une faute à l'exécution, et sans coût.
  */
 
 #include <cstddef>
@@ -38,11 +36,10 @@
 namespace kernel::memory {
 
     /**
-     * @brief Registre accessible en lecture et en ecriture.
-     *
-     * `volatile` garantit que chaque acces atteint réellement le materiel : sans
-     * lui, le compilateur supprimerait une lecture dont il croit connaitre le
-     * resultat, ou fusionnerait deux ecritures successives.
+     * @brief Registre accessible en lecture et en écriture.
+     * `volatile` garantit que chaque accès atteint réellement le matériel : sans
+     * lui, le compilateur supprimerait une lecture dont il croit connaître le
+     * résultat, ou fusionnerait deux écritures successives.
      */
     template <typename T>
     class Register {
@@ -63,15 +60,13 @@ namespace kernel::memory {
 
     /**
      * @brief Registre dont la lecture est interdite à la compilation.
-     *
      * @code
-     * WriteOnly<std::uint8_t> emission{uart + 0};
-     * emission = 'A';                    // compile
-     * std::uint8_t c = emission;         // erreur de compilation
+     * WriteOnly<std::uint8_t> émission{uart + 0};
+     * émission = 'A';                    // compile
+     * std::uint8_t c = émission;         // erreur de compilation
      * @endcode
-     *
-     * L'absence d'operateur de conversion et de methode Read n'est pas un oubli :
-     * c'est tout le mecanisme.
+     * L'absence d'opérateur de conversion et de méthode Read n'est pas un oubli :
+     * c'est tout le mécanisme.
      */
     template <typename T>
     class WriteOnly {
@@ -88,10 +83,9 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Registre dont l'ecriture est interdite à la compilation.
-     *
-     * Symetrique du precedent : registres d'état, identifiants materiels,
-     * compteurs. Ecrire dedans est au mieux sans effet, au pire destructeur.
+     * @brief Registre dont l'écriture est interdite à la compilation.
+     * Symétrique du précédent : registres d'état, identifiants matériels,
+     * compteurs. Écrire dedans est au mieux sans effet, au pire destructeur.
      */
     template <typename T>
     class ReadOnly {
@@ -108,10 +102,9 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Plage de registres projetee dans l'espace du noyau.
-     *
-     * Propriete : la region possede sa projection, jamais les trames — celles-ci
-     * appartiennent au peripherique. Sa destruction demappe sans rien liberer.
+     * @brief Plage de registres projetée dans l'espace du noyau.
+     * Propriété : la région possède sa projection, jamais les trames — celles-ci
+     * appartiennent au périphérique. Sa destruction démappe sans rien libérer.
      */
     class MmioRegion {
     public:
@@ -137,29 +130,29 @@ namespace kernel::memory {
         [[nodiscard]] std::uint64_t Bytes() const { return m_range.Length(); }
         [[nodiscard]] PhysicalAddress Physical() const { return m_physical; }
 
-        /// Accesseur en lecture et ecriture sur un registre de la plage.
+        // Accesseur en lecture et écriture sur un registre de la plage.
         template <typename T>
         [[nodiscard]] Register<T> At(std::uint64_t offset) const {
             KERNEL_REQUIRE(offset + sizeof(T) <= m_range.Length(),
-                           "MmioRegion : registre hors de la plage projetee");
+                           "MmioRegion : registre hors de la plage projetée");
             return Register<T>{m_range.Start() + offset};
         }
 
         template <typename T>
         [[nodiscard]] WriteOnly<T> WriteOnlyAt(std::uint64_t offset) const {
             KERNEL_REQUIRE(offset + sizeof(T) <= m_range.Length(),
-                           "MmioRegion : registre hors de la plage projetee");
+                           "MmioRegion : registre hors de la plage projetée");
             return WriteOnly<T>{m_range.Start() + offset};
         }
 
         template <typename T>
         [[nodiscard]] ReadOnly<T> ReadOnlyAt(std::uint64_t offset) const {
             KERNEL_REQUIRE(offset + sizeof(T) <= m_range.Length(),
-                           "MmioRegion : registre hors de la plage projetee");
+                           "MmioRegion : registre hors de la plage projetée");
             return ReadOnly<T>{m_range.Start() + offset};
         }
 
-        /// Garantit que toutes les ecritures precedentes ont atteint le materiel.
+        // Garantit que toutes les écritures précédentes ont atteint le matériel.
         void Barrier() const { HAL::IO::Barrier(); }
 
         friend MemoryResult<MmioRegion> MapDevice(PhysicalAddress, std::uint64_t,
@@ -175,28 +168,28 @@ namespace kernel::memory {
 
         void Release();
 
-        /// Plage rendue a l'appelant : elle porte le decalage du registre dans
-        /// sa page, et ne coincide donc pas avec le debut de la zone.
+        // Plage rendue à l'appelant : elle porte le décalage du registre dans
+        // sa page, et ne coïncide donc pas avec le début de la zone.
         VirtualRange m_range{};
 
-        /// Debut de la zone declaree dans l'espace d'adressage. C'est cette
-        /// adresse — alignee sur une page — que le demappage exige.
+        // Début de la zone déclarée dans l'espace d'adressage. C'est cette
+        // adresse — alignée sur une page — que le démappage exige.
         VirtualAddress  m_vma_start{};
         PhysicalAddress m_physical{};
     };
 
     /**
      * @brief Projette une plage de registres dans l'espace du noyau.
-     *
-     * La plage physique est alignee vers l'exterieur : un registre situe au
-     * milieu d'une page rend la page entiere accessible, faute de granularite
+     * La plage physique est alignée vers l'extérieur : un registre situé au
+     * milieu d'une page rend la page entière accessible, faute de granularité
      * plus fine dans les tables.
      *
-     * @param label Nom affiche par le gestionnaire de fautes si un acces
-     *              deborde ; sans lui, seul un numero apparaitrait.
+     * @param label Nom affiché par le gestionnaire de fautes si un accès
+     *              déborde ; sans lui, seul un numéro apparaîtrait.
      */
     [[nodiscard]] MemoryResult<MmioRegion> MapDevice(PhysicalAddress physical,
                                                      std::uint64_t bytes,
                                                      const char* label = "mmio");
 
-} /* namespace kernel::memory */
+}
+ // namespace kernel::memory

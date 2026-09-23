@@ -5,7 +5,6 @@
  * @brief Politique d'ordonnancement : qui prend la main, et pour combien de temps.
  *
  * ## Un Concept, et non une classe virtuelle
- *
  * La règle du projet est écrite au §3.6.2 : table virtuelle là où l'ensemble se
  * constitue à l'exécution, Concept là où le choix est connu à la compilation. Une
  * politique d'ordonnancement se choisit à la construction du noyau, et `OnTick`
@@ -34,19 +33,19 @@ namespace kernel::sched {
      */
     template <typename T>
     concept SchedulerPolicy = requires(T& policy, Thread& thread) {
-        /// Range un fil devenu exécutable.
+        // Range un fil devenu exécutable.
         { policy.Enqueue(thread) } -> std::same_as<void>;
 
-        /// Retire le prochain fil à exécuter, s'il y en a un.
+        // Retire le prochain fil à exécuter, s'il y en a un.
         { policy.Dequeue() } -> std::same_as<lib::Option<lib::RefMut<Thread>>>;
 
-        /// Le fil courant rend la main sans être terminé.
+        // Le fil courant rend la main sans être terminé.
         { policy.Yield(thread) } -> std::same_as<void>;
 
-        /// Un tick vient de passer. @returns si une commutation s'impose.
+        // Un tick vient de passer. @returns si une commutation s'impose.
         { policy.OnTick(thread) } -> std::same_as<RescheduleHint>;
 
-        /// Nombre de fils en attente, tous niveaux confondus.
+        // Nombre de fils en attente, tous niveaux confondus.
         { policy.ReadyCount() } -> std::same_as<std::size_t>;
     };
 
@@ -58,7 +57,6 @@ namespace kernel::sched {
      * qui soit à la fois utile et honnête.
      *
      * ## Ce qu'elle ne fait pas, délibérément
-     *
      * Aucun vieillissement : un fil de priorité basse peut ne jamais s'exécuter
      * si un fil urgent reste prêt en permanence. Ce n'est pas un oubli — c'est le
      * comportement attendu d'une politique à priorités fixes, et le corriger
@@ -66,7 +64,6 @@ namespace kernel::sched {
      * découverte à l'usage.
      *
      * ## Files intrusives
-     *
      * Le chaînage vit dans le fil lui-même (`Thread::next`). La politique
      * n'alloue donc rien, ce qui la rend utilisable depuis un contexte
      * d'interruption — et ce qui évite qu'un manque de mémoire empêche de
@@ -76,26 +73,26 @@ namespace kernel::sched {
     public:
         constexpr PriorityRoundRobin() = default;
 
-        /// @copydoc SchedulerPolicy
+        // @copydoc SchedulerPolicy
         void Enqueue(Thread& thread);
 
-        /// @copydoc SchedulerPolicy
+        // @copydoc SchedulerPolicy
         [[nodiscard]] lib::Option<lib::RefMut<Thread>> Dequeue();
 
-        /// @copydoc SchedulerPolicy
+        // @copydoc SchedulerPolicy
         void Yield(Thread& thread);
 
-        /// @copydoc SchedulerPolicy
+        // @copydoc SchedulerPolicy
         [[nodiscard]] RescheduleHint OnTick(Thread& current);
 
-        /// @copydoc SchedulerPolicy
+        // @copydoc SchedulerPolicy
         [[nodiscard]] std::size_t ReadyCount() const { return m_count; }
 
-        /// Nombre de fils en attente à un niveau de priorité donné.
+        // Nombre de fils en attente à un niveau de priorité donné.
         [[nodiscard]] std::size_t ReadyCount(Priority priority) const;
 
     private:
-        /// Une file par niveau : la tête est prise, la queue reçoit.
+        // Une file par niveau : la tête est prise, la queue reçoit.
         struct Queue {
             Thread* head = nullptr;
             Thread* tail = nullptr;
@@ -105,11 +102,13 @@ namespace kernel::sched {
         void Push(Queue& queue, Thread& thread);
         [[nodiscard]] Thread* Pop(Queue& queue);
 
-        Queue       m_levels[Priority::LEVELS]{};
+        Queue
+       m_levels[Priority::LEVELS]{};
         std::size_t m_count = 0;
     };
 
     static_assert(SchedulerPolicy<PriorityRoundRobin>,
                   "PriorityRoundRobin doit satisfaire le contrat qu'elle incarne.");
 
-} /* namespace kernel::sched */
+}
+ // namespace kernel::sched

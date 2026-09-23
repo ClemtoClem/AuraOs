@@ -6,7 +6,7 @@ namespace kernel::DeviceTree {
 
 namespace {
 
-    // Jetons du bloc de structure, dans l'ordre ou ils apparaissent.
+    // Jetons du bloc de structure, dans l'ordre où ils apparaissent.
     constexpr std::uint32_t FDT_BEGIN_NODE = 1;
     constexpr std::uint32_t FDT_END_NODE   = 2;
     constexpr std::uint32_t FDT_PROP       = 3;
@@ -26,7 +26,7 @@ namespace {
         std::uint32_t struct_size;
     };
 
-    /// Profondeur maximale suivie : au-dela, le nom du nœud n'est plus retenu.
+    /// Profondeur maximale suivie : au-delà, le nom du nœud n'est plus retenu.
     constexpr int MAX_DEPTH = 8;
 
     constexpr std::uint32_t AlignUp4(std::uint32_t value) {
@@ -35,12 +35,11 @@ namespace {
 
 } /* namespace */
 
-// Les deux lectures se font octet par octet, ce qui regle d'un coup les trois
-// difficultes du format : le gros-boutisme, l'absence de toute garantie
+// Les deux lectures se font octet par octet, ce qui règle d'un coup les trois
+// difficultés du format : le gros-boutisme, l'absence de toute garantie
 // d'alignement dans le blob, et l'absence d'instruction d'inversion d'octets sur
-// certaines architectures (RISC-V sans l'extension Zbb, ou __builtin_bswap se
-// traduirait par un appel à la libgcc, absente d'un noyau lie sans bibliotheque).
-
+// certaines architectures (RISC-V sans l'extension Zbb, où __builtin_bswap se
+// traduirait par un appel à la libgcc, absente d'un noyau lié sans bibliothèque).
 std::uint32_t ReadBe32(const void* source) {
     const auto* bytes = static_cast<const std::uint8_t*>(source);
     return (static_cast<std::uint32_t>(bytes[0]) << 24) |
@@ -67,7 +66,7 @@ bool NodeNameMatches(const char* name, const char* prefix) {
         ++name;
         ++prefix;
     }
-    // Le nom s'arrete la, ou bien seule l'adresse de l'unite le prolonge.
+    // Le nom s'arrête là, ou bien seule l'adresse de l'unité le prolonge.
     return *name == '\0' || *name == '@';
 }
 
@@ -76,8 +75,8 @@ bool PropertyNameIs(const Property& property, const char* name) {
 }
 
 bool PropertyValueIs(const Property& property, const char* text) {
-    // Une propriete texte du blob est terminee par un zero, compte dans sa
-    // longueur : la comparaison de chaines s'applique donc telle quelle.
+    // Une propriété texte du blob est terminée par un zéro, compté dans sa
+    // longueur : la comparaison de chaînes s'applique donc telle quelle.
     return property.length > 0 &&
            strcmp(reinterpret_cast<const char*>(property.value), text) == 0;
 }
@@ -107,8 +106,8 @@ void FlushNuma(NumaCollector& collector, MemoryNodeSink memory, CpuNodeSink cpu)
 
 void CollectNuma(const Node& node, const Property& property, NumaCollector& collector,
                  MemoryNodeSink memory, CpuNodeSink cpu, DistanceSink distance) {
-    // La matrice des distances vit dans son propre noeud, sans rapport avec les
-    // deux autres cas : elle est traitee a part.
+    // La matrice des distances vit dans son propre nœud, sans rapport avec les
+    // deux autres cas : elle est traitée à part.
     if (NodeNameMatches(node.name, "distance-map") &&
         PropertyNameIs(property, "distance-matrix") && distance != nullptr) {
         // Des triplets (source, destination, distance), chacun sur un mot.
@@ -158,8 +157,8 @@ void CollectNuma(const Node& node, const Property& property, NumaCollector& coll
         return;
     }
 
-    // Une plage memoire peut en declarer plusieurs ; seule la premiere est
-    // retenue, les autres appartenant de toute facon au meme noeud.
+    // Une plage mémoire peut en déclarer plusieurs ; seule la première est
+    // retenue, les autres appartenant de toute façon au même nœud.
     const std::uint32_t pair_size = (node.address_cells + node.size_cells) * 4;
     if (pair_size != 0 && property.length >= pair_size) {
         collector.base = ReadCells(property.value, node.address_cells);
@@ -171,22 +170,22 @@ void CollectNuma(const Node& node, const Property& property, NumaCollector& coll
 
 void CollectCpu(const Node& node, const Property& property, CpuCollector& collector,
                 CpuSink sink) {
-    // Un nœud `cpu@N` n'est un processeur que sous `/cpus` : le meme nom
-    // ailleurs dans l'arbre designerait tout autre chose.
+    // Un nœud `cpu@N` n'est un processeur que sous `/cpus` : le même nom
+    // ailleurs dans l'arbre désignerait tout autre chose.
     const bool is_cpu_node = node.depth == GRANDCHILD_DEPTH &&
                              NodeNameMatches(node.name, "cpu") &&
                              NodeNameMatches(node.parent, "cpus");
 
     if (!is_cpu_node) {
-        // Le premier noeud etranger rencontre apres un `cpu@N` clot celui-ci.
+        // Le premier nœud étranger rencontré après un `cpu@N` clôt celui-ci.
         if (collector.node != nullptr) {
             FlushCpu(collector, sink);
         }
         return;
     }
 
-    // Les noms de noeuds pointent dans le blob : deux noeuds distincts ont donc
-    // toujours deux adresses distinctes, ce qui suffit a detecter le changement.
+    // Les noms de nœuds pointent dans le blob : deux nœuds distincts ont donc
+    // toujours deux adresses distinctes, ce qui suffit à détecter le changement.
     if (collector.node != node.name) {
         FlushCpu(collector, sink);
         collector.node = node.name;
@@ -196,10 +195,87 @@ void CollectCpu(const Node& node, const Property& property, CpuCollector& collec
         collector.hardware_id = ReadCells(property.value, node.address_cells);
         collector.has_id      = true;
     } else if (PropertyNameIs(property, "status")) {
-        // « disabled » designe un cœur present mais que le firmware interdit de
-        // demarrer ; « fail » un cœur declare defaillant.
+        // « disabled » désigne un cœur présent mais que le firmware interdit de
+        // démarrer ; « fail » un cœur déclaré défaillant.
         collector.disabled = PropertyValueIs(property, "disabled") ||
                              PropertyValueIs(property, "fail");
+    }
+}
+
+void FlushEcam(EcamCollector& collector, EcamSink sink) {
+    if (collector.node != nullptr && collector.is_ecam && collector.has_reg &&
+        sink != nullptr) {
+        sink(collector.base, collector.size, collector.segment, collector.bus_start,
+             collector.bus_end);
+    }
+
+    collector.node      = nullptr;
+    collector.is_ecam   = false;
+    collector.base      = 0;
+    collector.size      = 0;
+    collector.has_reg   = false;
+    collector.bus_start = 0;
+    collector.bus_end   = 255;
+    collector.segment   = 0;
+}
+
+void CollectEcam(const Node& node, const Property& property, EcamCollector& collector,
+                 EcamSink sink) {
+    // Le nom varie — `pcie@...` sur la machine `virt` d'ARM, `pci@...` sur celle
+    // de RISC-V — et ne peut donc pas servir seul de critère : c'est
+    // `compatible` qui tranche.
+    //
+    // La profondeur varie aussi, et c'est le piège : ARM place ses
+    // périphériques à la racine, RISC-V les range sous un nœud `/soc`. Exiger
+    // la seule profondeur d'enfant direct faisait passer le pont de RISC-V
+    // inaperçu — sans erreur, sans message, simplement aucun périphérique.
+    const bool is_candidate = (node.depth == CHILD_DEPTH ||
+                               node.depth == GRANDCHILD_DEPTH) &&
+                              (NodeNameMatches(node.name, "pcie") ||
+                               NodeNameMatches(node.name, "pci"));
+
+    if (!is_candidate) {
+        if (collector.node != nullptr) {
+            FlushEcam(collector, sink);
+        }
+        return;
+    }
+
+    if (collector.node != node.name) {
+        FlushEcam(collector, sink);
+        collector.node = node.name;
+    }
+
+    if (PropertyNameIs(property, "compatible")) {
+        collector.is_ecam = PropertyValueIs(property, "pci-host-ecam-generic");
+        return;
+    }
+
+    if (PropertyNameIs(property, "reg")) {
+        // `reg` se lit avec les cellules déclarées par le *parent*, ici la
+        // racine. Sur les deux machines visées elle annonce deux cellules
+        // d'adresse et deux de taille : la fenêtre d'ARM commence à
+        // 0x40_10000000, qui ne tiendrait pas sur une seule.
+        const std::uint32_t needed = (node.address_cells + node.size_cells) * 4;
+        if (needed == 0 || property.length < needed) {
+            return;
+        }
+
+        collector.base = ReadCells(property.value, node.address_cells);
+        collector.size = ReadCells(property.value + node.address_cells * 4,
+                                   node.size_cells);
+        collector.has_reg = collector.size != 0;
+        return;
+    }
+
+    if (PropertyNameIs(property, "bus-range") && property.length >= 8) {
+        collector.bus_start = static_cast<std::uint8_t>(ReadBe32(property.value));
+        collector.bus_end   = static_cast<std::uint8_t>(ReadBe32(property.value + 4));
+        return;
+    }
+
+    if (PropertyNameIs(property, "linux,pci-domain") && property.length >= 4) {
+        collector.segment = static_cast<std::uint16_t>(ReadBe32(property.value));
     }
 }
 
@@ -218,15 +294,15 @@ bool Parse(std::uintptr_t address, Visitor visitor, void* user) {
     const auto* end     = cursor + ReadBe32(&header->struct_size);
     const char* strings = reinterpret_cast<const char*>(base + ReadBe32(&header->strings_offset));
 
-    // Pile des noms de noeuds ouverts : elle permet de rapporter au visiteur le
-    // noeud auquel appartient chaque propriete.
+    // Pile des noms de nœuds ouverts : elle permet de rapporter au visiteur le
+    // nœud auquel appartient chaque propriété.
     const char* names[MAX_DEPTH] = {};
-    int         depth            = 0;
+    int depth = 0;
 
-    // Cellules declarees par chaque noeud ouvert. L'indice 0 tient lieu de parent
+    // Cellules déclarées par chaque nœud ouvert. L'indice 0 tient lieu de parent
     // fictif de la racine : 2 mots (soit 64 bits) est la valeur usuelle sur les
-    // architectures 64 bits, et la seule hypothese raisonnable si le blob se
-    // taisait. Un nœud qui ne declare rien herite de son parent.
+    // architectures 64 bits, et la seule hypothèse raisonnable si le blob se
+    // taisait. Un nœud qui ne déclare rien hérite de son parent.
     std::uint32_t address_cells[MAX_DEPTH + 1];
     std::uint32_t size_cells[MAX_DEPTH + 1];
     address_cells[0] = 2;
@@ -252,8 +328,8 @@ bool Parse(std::uintptr_t address, Visitor visitor, void* user) {
             ++depth;
             if (depth <= MAX_DEPTH) {
                 names[depth - 1] = name;
-                // Valeurs heritees par defaut : elles seront ecrasees si le
-                // noeud declare les siennes, ce qu'il fait avant tout enfant.
+                // Valeurs héritées par défaut : elles seront écrasées si le
+                // nœud déclare les siennes, ce qu'il fait avant tout enfant.
                 address_cells[depth] = address_cells[depth - 1];
                 size_cells[depth]    = size_cells[depth - 1];
             }
@@ -268,8 +344,8 @@ bool Parse(std::uintptr_t address, Visitor visitor, void* user) {
         }
 
         if (token != FDT_PROP) {
-            // Jeton inconnu : le blob est corrompu. Mieux vaut s'arreter que de
-            // continuer a interpreter des octets au hasard.
+            // Jeton inconnu : le blob est corrompu. Mieux vaut s'arrêter que de
+            // continuer à interpréter des octets au hasard.
             return false;
         }
 
@@ -287,8 +363,8 @@ bool Parse(std::uintptr_t address, Visitor visitor, void* user) {
         node.parent = (depth > 1 && depth <= MAX_DEPTH) ? names[depth - 2] : "";
         node.depth  = depth;
 
-        // Les proprietes d'un nœud precedent toujours ses enfants : les
-        // compteurs sont donc a jour quand le `reg` d'un enfant les reclame.
+        // Les propriétés d'un nœud précèdent toujours ses enfants : les
+        // compteurs sont donc à jour quand le `reg` d'un enfant les réclame.
         if (depth >= 1 && depth <= MAX_DEPTH) {
             if (PropertyNameIs(property, "#address-cells")) {
                 address_cells[depth] = ReadBe32(property.value);

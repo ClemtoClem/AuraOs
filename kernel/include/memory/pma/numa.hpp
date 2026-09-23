@@ -1,44 +1,38 @@
 #pragma once
 
 /**
- * @brief Topologie de proximite de la memoire.
+ * @brief Topologie de proximité de la mémoire.
  *
- * ## Le probleme
- *
- * Sur une machine a plusieurs sockets, la RAM n'est pas equidistante de tous
+ * ## Le problème
+ * Sur une machine à plusieurs sockets, la RAM n'est pas équidistante de tous
  * les processeurs : chaque banque est proche d'un groupe de cœurs et loin des
- * autres. Un acces distant coute plusieurs fois un acces local. Servir une page
- * prise n'importe ou revient donc a tirer au sort la vitesse du programme.
+ * autres. Un accès distant coûte plusieurs fois un accès local. Servir une page
+ * prise n'importe où revient donc à tirer au sort la vitesse du programme.
  *
  * ## Ce que ce module apporte
+ * Une table qui répond à trois questions, et rien de plus :
+ *   - à quel nœud appartient cette adresse physique ?
+ *   - à quel nœud appartient ce processeur ?
+ *   - quels nœuds essayer, et dans quel ordre, quand le local est plein ?
  *
- * Une table qui répond a trois questions, et rien de plus :
- *
- *   - a quel noeud appartient cette adresse physique ?
- *   - a quel noeud appartient ce processeur ?
- *   - quels noeuds essayer, et dans quel ordre, quand le local est plein ?
- *
- * L'allocation elle-meme reste l'affaire de PhysicalMemoryManager, qui
+ * L'allocation elle-même reste l'affaire de PhysicalMemoryManager, qui
  * l'interroge.
  *
- * ## Le cas à un seul noeud n'est pas un cas particulier
- *
- * Une machine sans NUMA declare un nœud unique couvrant toute la RAM. Tout le
- * reste du noyau suit alors le meme chemin de code que sur une machine a quatre
- * sockets, et la recherche du nœud d'une adresse se resout en une comparaison.
- * Un cas particulier aurait coute un branchement de plus à chaque allocation,
+ * ## Le cas à un seul nœud n'est pas un cas particulier
+ * Une machine sans NUMA déclare un nœud unique couvrant toute la RAM. Tout le
+ * reste du noyau suit alors le même chemin de code que sur une machine à quatre
+ * sockets, et la recherche du nœud d'une adresse se résout en une comparaison.
+ * Un cas particulier aurait coûté un branchement de plus à chaque allocation,
  * et une seconde occasion de se tromper.
  *
- * ## Ou est stocke le nœud d'une trame : nulle part
- *
- * PageMetadata fait seize octets, verifies par un static_assert, et n'a pas de
- * champ libre. Elargir la structure couterait de la RAM proportionnellement a
- * la RAM decrite — 0,4 % de plus pour un octet — alors que le nœud se
- * *recalcule* depuis l'adresse en parcourant une poignee de plages. C'est
- * exactement le compromis deja retenu pour la zone, retrouvee de la meme facon
- * lors d'une liberation.
+ * ## Où est stocké le nœud d'une trame : nulle part
+ * PageMetadata fait seize octets, vérifiés par un static_assert, et n'a pas de
+ * champ libre. Élargir la structure coûterait de la RAM proportionnellement à
+ * la RAM décrite — 0,4 % de plus pour un octet — alors que le nœud se
+ * recalcul de puis l'adresse en parcourant une poignée de plages. C'est
+ * exactement le compromis déjà retenu pour la zone, retrouvée de la même façon
+ * lors d'une libération.
  */
-
 #include <cstddef>
 #include <cstdint>
 
@@ -49,20 +43,20 @@
 
 namespace kernel::memory {
 
-    /// Nombre maximal de noeuds pris en charge par cette compilation.
+    // Nombre maximal de nœuds pris en charge par cette compilation.
     inline constexpr std::size_t MAX_NODES = HAL::MAX_NUMA_NODES;
 
-    /// Nombre maximal de plages rattachees a des nœuds.
+    // Nombre maximal de plages rattachées à des nœuds.
     inline constexpr std::size_t MAX_NODE_RANGES = HAL::MAX_MEMORY_AFFINITIES;
 
     /**
-     * @brief Identifiant logique dense d'un nœud de proximite.
+     * @brief Identifiant logique dense d'un nœud de proximité.
      *
-     * Meme raisonnement que pour CpuId : les identifiants de domaine du firmware
-     * ne sont ni continus ni ordonnes, et n'ont pas vocation a indexer un
+     * Même raisonnement que pour CpuId : les identifiants de domaine du firmware
+     * ne sont ni continus ni ordonnés, et n'ont pas vocation à indexer un
      * tableau. Le type est distinct de CpuId pour que le compilateur refuse de
-     * les confondre — un numero de nœud passe la ou un numero de cœur est
-     * attendu designerait silencieusement autre chose.
+     * les confondre — un numéro de nœud passé là où un numéro de cœur est
+     * attendu désignerait silencieusement autre chose.
      */
     class NodeId {
     public:
@@ -90,108 +84,103 @@ namespace kernel::memory {
         ValueType m_value = INVALID;
     };
 
-    /// Le nœud servi par defaut, et le seul sur une machine sans NUMA.
+    // Le nœud servi par défaut, et le seul sur une machine sans NUMA.
     inline constexpr NodeId FIRST_NODE{0};
 
-    /// Distances conventionnelles de l'ACPI, reprises par le Device Tree.
+    // Distances conventionnelles de l'ACPI, reprises par le Device Tree.
     inline constexpr std::uint8_t LOCAL_DISTANCE  = 10;
     inline constexpr std::uint8_t REMOTE_DISTANCE = 20;
 
     /**
      * @brief Politique de placement d'une allocation.
      *
-     * Les quatre formes du monde POSIX, ramenees à ce dont un allocateur a
-     * besoin. Elles ne changent que l'*ordre* dans lequel les nœuds sont
-     * essayes — jamais le fait qu'une allocation puisse reussir ailleurs, sauf
+     * Les quatre formes du monde POSIX, ramenées à ce dont un allocateur a
+     * besoin. Elles ne changent que l'ordre dans lequel les nœuds sont
+     * essayés — jamais le fait qu'une allocation puisse réussir ailleurs, sauf
      * pour Bind qui l'interdit explicitement.
      */
     enum class MemoryPolicy : std::uint8_t {
-        /// Le nœud local d'abord, puis les autres par distance croissante.
-        Default,
-        /// Le nœud demande, et lui seul. L'echec est prefere a l'eloignement.
-        Bind,
-        /// Les nœuds a tour de role, pour repartir la bande passante.
-        Interleave,
-        /// Le nœud demande d'abord, puis les autres. Le contraire de Bind.
-        Preferred,
+        Default,    ///< Le nœud local d'abord, puis les autres par distance croissante.
+        Bind,       ///< Le nœud demandé, et lui seul. L'échec est préféré à l'éloignement.
+        Interleave, ///< Les nœuds à tour de rôle, pour répartir la bande passante.
+        Preferred,  ///< Le nœud demandé d'abord, puis les autres. Le contraire de Bind.
     };
 
-    /// Contraintes de placement, jointes à une demande d'allocation.
+    // Contraintes de placement, jointes à une demande d'allocation.
     struct NumaConstraints {
         MemoryPolicy policy = MemoryPolicy::Default;
-        /// Nœud vise par Bind et Preferred ; ignore par les deux autres.
-        NodeId       node{};
+        NodeId node{}; ///< Nœud visé par Bind et Preferred ; ignoré par les deux autres.
     };
 
     /**
      * @brief Table des nœuds et de leurs plages.
      *
      * Invariants : les identifiants logiques sont denses (`0..Count()-1`) ; les
-     * plages ne se recouvrent pas ; une machine sans description declare un
-     * noeud unique couvrant toute la memoire utilisable.
+     * plages ne se recouvrent pas ; une machine sans description déclare un
+     * nœud unique couvrant toute la mémoire utilisable.
      *
-     * Propriete : la table est statique et n'est jamais liberee.
+     * Propriété : la table est statique et n'est jamais libérée.
      *
-     * Garanties SMP : construite sur le cœur d'amorçage avant tout demarrage de
-     * cœur secondaire, puis lue seulement. Aucun verrou n'est necessaire.
+     * Garanties SMP : construite sur le cœur d'amorçage avant tout démarrage de
+     * cœur secondaire, puis lue seulement. Aucun verrou n'est nécessaire.
      */
     class NumaTopology {
     public:
-        /// Une plage physique rattachee à un nœud.
+        // Une plage physique rattachée à un nœud.
         struct NodeRange {
             PhysicalRange range{};
-            NodeId        node{};
+            NodeId
+        node{};
         };
 
         /**
-         * @brief Construit la table depuis les affinites declarees par le firmware.
-         *
-         * @param info Informations de demarrage, deja remplies.
-         *
-         * @post Count() >= 1. Sans aucune declaration, un nœud unique couvre
-         *       toute la memoire utilisable — ce qui est la description exacte
+         * @brief Construit la table depuis les affinités déclarées par le firmware.
+         * 
+         * @param info Informations de démarrage, déjà remplies.
+         * 
+         * @post Count() >= 1. Sans aucune déclaration, un nœud unique couvre
+         *       toute la mémoire utilisable — ce qui est la description exacte
          *       d'une machine sans NUMA.
          */
         void Initialise(const HAL::BootInfo& info);
-
         [[nodiscard]] std::size_t Count() const { return m_count; }
         [[nodiscard]] std::size_t RangeCount() const { return m_range_count; }
 
-        /// `true` si le firmware a réellement decrit plusieurs noeuds.
+        // `true` si le firmware a réellement décrit plusieurs nœuds.
         [[nodiscard]] bool IsDistributed() const { return m_count > 1; }
 
         /**
          * @brief Nœud auquel appartient une adresse physique.
-         * @returns NONE si l'adresse ne tombe dans aucune plage declaree.
+         * @returns NONE si l'adresse ne tombe dans aucune plage déclarée.
          */
         [[nodiscard]] lib::Option<NodeId> NodeOf(PhysicalAddress address) const;
 
-        /// Nœud de rattachement d'un processeur, par son identifiant logique.
+        // Nœud de rattachement d'un processeur, par son identifiant logique.
         [[nodiscard]] NodeId NodeOfCpu(std::size_t logical_cpu) const;
 
-        /// Distance entre deux noeuds, en unites ACPI.
+        // Distance entre deux nœuds, en unités ACPI.
         [[nodiscard]] std::uint8_t Distance(NodeId from, NodeId to) const;
 
         /**
-         * @brief Ordre de repli d'un nœud : lui-meme, puis les autres par
+         * @brief Ordre de repli d'un nœud : lui-même, puis les autres par
          *        distance croissante.
-         *
-         * @param from  Nœud de depart.
+         * 
+         * @param from  Nœud de départ.
          * @param order Tableau recevant les identifiants, dans l'ordre d'essai.
-         * @returns Nombre d'entrees ecrites, egal a Count().
-         *
-         * L'ordre est **trie par distance et non par numero** : le nœud le plus
-         * proche n'est pas le suivant dans la numerotation, et l'y supposer
+         * @returns Nombre d'entrées écrites, égal à Count().
+         * 
+         * L'ordre est trié par distance et non par numéro : le nœud le plus
+         * proche n'est pas le suivant dans la numérotation, et l'y supposer
          * ferait choisir la mauvaise banque une fois sur deux.
          */
         std::size_t FallbackOrder(NodeId from, NodeId (&order)[MAX_NODES]) const;
 
-        /// Plage decrite a l'index donne, pour les diagnostics et les tests.
+        // Plage décrite à l'index donné, pour les diagnostics et les tests.
         [[nodiscard]] const NodeRange& RangeAt(std::size_t index) const {
             return m_ranges[index];
         }
 
-        /// Identifiant materiel du nœud logique, tel que le firmware le nomme.
+        // Identifiant matériel du nœud logique, tel que le firmware le nomme.
         [[nodiscard]] std::uint32_t FirmwareId(NodeId node) const {
             return m_firmware_id[node.Index()];
         }
@@ -199,7 +188,7 @@ namespace kernel::memory {
         [[nodiscard]] bool IsInitialised() const { return m_count != 0; }
 
     private:
-        /// Traduit un identifiant de domaine du firmware en NodeId dense.
+        // Traduit un identifiant de domaine du firmware en NodeId dense.
         NodeId Intern(std::uint32_t firmware_id);
         [[nodiscard]] lib::Option<NodeId> Lookup(std::uint32_t firmware_id) const;
 
@@ -209,14 +198,14 @@ namespace kernel::memory {
         std::uint32_t m_firmware_id[MAX_NODES]{};
         std::size_t   m_count = 0;
 
-        /// Nœud de chaque processeur, indexe par identifiant logique.
+        // Nœud de chaque processeur, indexé par identifiant logique.
         NodeId        m_cpu_node[HAL::MAX_PROCESSORS]{};
-
         std::uint8_t  m_distance[MAX_NODES][MAX_NODES]{};
         bool          m_has_distances = false;
     };
 
-    /// Instance unique de la topologie de proximite.
+    // Instance unique de la topologie de proximité.
     [[nodiscard]] NumaTopology& Numa();
 
-} /* namespace kernel::memory */
+}
+ // namespace kernel::memory

@@ -1,28 +1,25 @@
 #pragma once
 
 /**
- * @brief Allocateur de memoire physiquement contigue.
+ * @brief Allocateur de mémoire physiquement contiguë.
  *
- * ## A quoi sert la contiguite
+ * ## À quoi sert la contiguïté
+ * Un contrôleur sans IOMMU parcourt la mémoire linéairement : lui remettre un
+ * tampon dispersé revient à lui faire écrire dans ce qui suit la première page.
+ * Les tables de traduction, les grandes pages et certains tampons vidéo ont le
+ * même besoin.
  *
- * Un controleur sans IOMMU parcourt la memoire lineairement : lui remettre un
- * tampon disperse revient a lui faire ecrire dans ce qui suit la premiere page.
- * Les tables de traduction, les grandes pages et certains tampons video ont le
- * meme besoin.
- *
- * ## Ce que l'allocateur binaire donne deja
- *
- * Tout bloc d'ordre n est contigu *et* aligne sur sa taille. Cette couche s'y
+ * ## Ce que l'allocateur binaire donne déjà
+ * Tout bloc d'ordre n est contigu et aligné sur sa taille. Cette couche s'y
  * appuie et n'ajoute que ce qui lui manque : la traduction des contraintes en
- * ordre, et la memoire de ce qui a ete alloue pour pouvoir le rendre.
+ * ordre, et la mémoire de ce qui a été alloué pour pouvoir le rendre.
  *
  * ## Sa limite
- *
- * L'allocateur binaire plafonne a l'ordre 10, soit quatre megaoctets. Au-dela,
- * la demande echoue — et c'est preferable à une recherche qui parcourrait toute
- * la memoire pour echouer plus lentement. Servir davantage suppose une reserve
- * dediee, mise de cote au demarrage avant toute fragmentation ; elle n'a pas
- * lieu d'etre tant qu'aucun peripherique ne la reclame.
+ * L'allocateur binaire plafonne à l'ordre 10, soit quatre mégaoctets. Au-delà,
+ * la demande échoue — et c'est préférable à une recherche qui parcourrait toute
+ * la mémoire pour échouer plus lentement. Servir davantage suppose une réserve
+ * dédiée, mise de côté au démarrage avant toute fragmentation ; elle n'a pas
+ * lieu d'être tant qu'aucun périphérique ne la réclame.
  */
 
 #include <cstdint>
@@ -36,7 +33,7 @@
 namespace kernel::memory {
 
     /**
-     * @brief Plage physiquement contigue, avec ce qu'il faut pour la rendre.
+     * @brief Plage physiquement contiguë, avec ce qu'il faut pour la rendre.
      */
     struct ContiguousRegion {
         PhysicalAddress physical{};
@@ -52,9 +49,8 @@ namespace kernel::memory {
 
     class ContiguousAllocator {
     public:
-        /// Plus grande allocation servie, en trames.
+        // Plus grande allocation servie, en trames.
         static constexpr std::uint64_t MAX_PAGES = PagesInOrder(BuddyAllocator::MAX_ORDER);
-
         constexpr ContiguousAllocator() = default;
 
         explicit ContiguousAllocator(PhysicalMemoryManager& frames) : m_frames(&frames) {}
@@ -63,11 +59,11 @@ namespace kernel::memory {
         [[nodiscard]] bool IsReady() const { return m_frames != nullptr; }
 
         /**
-         * @brief Alloue `pages` trames consecutives.
-         *
+         * @brief Alloue `pages` trames consécutives.
+         * 
          * @param constraints Zone, alignement et adresse maximale. L'allocateur
-         *                    binaire garantit deja un alignement egal à la taille
-         *                    du bloc ; une exigence superieure fait servir un
+         *                    binaire garantit déjà un alignement égal à la taille
+         *                    du bloc ; une exigence supérieure fait servir un
          *                    bloc plus grand.
          */
         [[nodiscard]] MemoryResult<ContiguousRegion> Allocate(
@@ -79,7 +75,7 @@ namespace kernel::memory {
                 return lib::Err(MemoryError::InvalidRange);
             }
             if (pages > MAX_PAGES) {
-                // Voir la note de l'en-tete : au-dela, il faut une reserve dediee.
+                // Voir la note de l'en-tête : au-delà, il faut une réserve dédiée.
                 return lib::Err(MemoryError::UnsupportedPageSize);
             }
 
@@ -88,9 +84,9 @@ namespace kernel::memory {
                 return lib::Err(frame.Error());
             }
 
-            // L'allocateur binaire a pu servir un bloc plus grand que demande,
-            // pour honorer l'alignement. La region decrit ce qui a ete *demande* ;
-            // la liberation retrouvera la taille reelle dans les metadonnees.
+            // L'allocateur binaire a pu servir un bloc plus grand que demandé,
+            // pour honorer l'alignement. La région décrit ce qui a été demandé ;
+            // la libération retrouvera la taille réelle dans les métadonnées.
             ++m_live;
             return lib::Ok(ContiguousRegion{frame.Value().Address(), pages});
         }
@@ -107,7 +103,9 @@ namespace kernel::memory {
 
     private:
         PhysicalMemoryManager* m_frames = nullptr;
-        std::uint64_t          m_live   = 0;
+        std::uint64_t
+          m_live   = 0;
     };
 
-} /* namespace kernel::memory */
+}
+ // namespace kernel::memory

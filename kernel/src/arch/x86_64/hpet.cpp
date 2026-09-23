@@ -14,9 +14,9 @@ namespace {
     namespace Page = kernel::memory::Page;
 
     // --- Registres, en décalage depuis la base du bloc ---
-    constexpr std::uint64_t REG_CAPABILITIES = 0x000; ///< Identité et période
+    constexpr std::uint64_t REG_CAPABILITIES  = 0x000; ///< Identité et période
     constexpr std::uint64_t REG_CONFIGURATION = 0x010;
-    constexpr std::uint64_t REG_MAIN_COUNTER = 0x0F0;
+    constexpr std::uint64_t REG_MAIN_COUNTER  = 0x0F0;
 
     /// Bit 0 de la configuration : le compteur principal avance.
     constexpr std::uint64_t CONFIG_ENABLE = 1ull << 0;
@@ -77,7 +77,7 @@ bool Init(void) {
     // La période est le seul champ des capacités dont on ait l'usage : elle donne
     // la cadence, et donc la conversion en nanosecondes.
     const std::uint64_t capabilities = HAL::IO::MmioRead64(base + REG_CAPABILITIES);
-    const std::uint64_t period_fs = capabilities >> CAPABILITIES_PERIOD_SHIFT;
+    const std::uint64_t period_fs    = capabilities >> CAPABILITIES_PERIOD_SHIFT;
 
     if (period_fs == 0 || period_fs > MAX_PERIOD_FS) {
         // Matériel absent, mal décrit, ou lecture qui n'a rien donné. Mieux vaut

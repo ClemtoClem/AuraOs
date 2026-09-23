@@ -22,6 +22,7 @@ namespace {
 
     /// Valeur courante, en secondes depuis le 1er janvier 1970.
     constexpr HAL::VirtAddr REG_DR = BASE + 0x00;
+    
     /// Identification : les quatre octets de poids faible valent 0x31, 0x10, 0x14, 0x00.
     constexpr HAL::VirtAddr REG_PERIPH_ID0 = BASE + 0xFE0;
 

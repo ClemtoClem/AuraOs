@@ -13,23 +13,27 @@ namespace {
 
     Handler g_handlers[VECTOR_COUNT] = {};
 
-    /// Libellé lisible d'une cause d'exception, pour les paniques.
+    /**
+     * @brief Retourne le libellé lisible d'une cause d'exception.
+     * @param cause Code de la cause de l'exception.
+     * @return Chaîne de caractères décrivant l'exception.
+     */
     const char* ExceptionName(std::uint64_t cause) {
         switch (cause) {
-        case riscv64::EXCEPTION_INSTRUCTION_MISALIGNED: return "Instruction non alignee";
-        case riscv64::EXCEPTION_INSTRUCTION_FAULT:      return "Acces instruction interdit";
-        case riscv64::EXCEPTION_ILLEGAL_INSTRUCTION:    return "Instruction illegale";
-        case riscv64::EXCEPTION_BREAKPOINT:             return "Point d'arret (ebreak)";
-        case riscv64::EXCEPTION_LOAD_MISALIGNED:        return "Lecture non alignee";
-        case riscv64::EXCEPTION_LOAD_FAULT:             return "Acces en lecture interdit";
-        case riscv64::EXCEPTION_STORE_MISALIGNED:       return "Ecriture non alignee";
-        case riscv64::EXCEPTION_STORE_FAULT:            return "Acces en ecriture interdit";
-        case riscv64::EXCEPTION_ECALL_FROM_USER:        return "Appel systeme depuis le mode U";
-        case riscv64::EXCEPTION_ECALL_FROM_SUPERVISOR:  return "ecall depuis le mode S";
-        case riscv64::EXCEPTION_INSTRUCTION_PAGE_FAULT: return "Faute de page (instruction)";
-        case riscv64::EXCEPTION_LOAD_PAGE_FAULT:        return "Faute de page (lecture)";
-        case riscv64::EXCEPTION_STORE_PAGE_FAULT:       return "Faute de page (ecriture)";
-        default:                                        return "Exception synchrone";
+            case riscv64::EXCEPTION_INSTRUCTION_MISALIGNED: return "Instruction non alignée";
+            case riscv64::EXCEPTION_INSTRUCTION_FAULT:      return "Accès instruction interdit";
+            case riscv64::EXCEPTION_ILLEGAL_INSTRUCTION:    return "Instruction illégale";
+            case riscv64::EXCEPTION_BREAKPOINT:             return "Point d'arrêt (ebreak)";
+            case riscv64::EXCEPTION_LOAD_MISALIGNED:        return "Lecture non alignée";
+            case riscv64::EXCEPTION_LOAD_FAULT:             return "Accès en lecture interdit";
+            case riscv64::EXCEPTION_STORE_MISALIGNED:       return "Écriture non alignée";
+            case riscv64::EXCEPTION_STORE_FAULT:            return "Accès en écriture interdit";
+            case riscv64::EXCEPTION_ECALL_FROM_USER:        return "Appel système depuis le mode U";
+            case riscv64::EXCEPTION_ECALL_FROM_SUPERVISOR:  return "ecall depuis le mode S";
+            case riscv64::EXCEPTION_INSTRUCTION_PAGE_FAULT: return "Faute de page (instruction)";
+            case riscv64::EXCEPTION_LOAD_PAGE_FAULT:        return "Faute de page (lecture)";
+            case riscv64::EXCEPTION_STORE_PAGE_FAULT:       return "Faute de page (écriture)";
+            default:                                        return "Exception synchrone";
         }
     }
 
@@ -83,7 +87,7 @@ bool InitRouting(void) {
 }
 
 const char* ControllerName(void) {
-    // Le PLIC pour les peripheriques ; la minuterie et les IPI, eux, arrivent
+    // Le PLIC pour les périphériques ; la minuterie et les IPI, eux, arrivent
     // directement au hart sous forme de causes locales.
     return "PLIC + causes locales";
 }

@@ -12,9 +12,27 @@ namespace HAL::Timer {
 
 namespace {
 
-    volatile std::uint64_t g_ticks     = 0;
-    std::uint32_t          g_frequency = 0;
-    TickHandler            g_handler   = nullptr;
+    /**
+     * @brief Compteur de battements de l'horloge murale.
+     *
+     * **Atomique, et non `volatile`.** Il est écrit par le cœur d'amorçage et lu
+     * par les autres — la calibration du timer par cœur s'en sert comme étalon,
+     * depuis un cœur secondaire. C'est donc un partage entre cœurs, et le noyau
+     * a une règle pour cela : `memory::Atomic`.
+     *
+     * `volatile` ne dit rien de la cohérence entre processeurs. Il interdit au
+     * compilateur de garder la valeur en registre, ce qui suffit à faire
+     * terminer les boucles d'attente — c'est pourquoi cela fonctionnait — mais
+     * c'est formellement une course, et surtout une exception silencieuse à la
+     * discipline suivie partout ailleurs.
+     *
+     * L'ordre relâché suffit : rien ne dépend de ce compteur pour publier
+     * d'autres écritures, et il se compile vers la même instruction qu'une
+     * lecture ordinaire.
+     */
+    kernel::memory::Atomic<std::uint64_t> g_ticks{0};
+    std::uint32_t                         g_frequency = 0;
+    TickHandler                           g_handler   = nullptr;
 
     /// Rappel de préemption, commun à tous les cœurs (voir la note du .hpp).
     LocalTickHandler g_local_handler = nullptr;
@@ -32,7 +50,7 @@ namespace {
     // registre de division — n'est écrite nulle part : il faut la mesurer. On la
     // mesure une fois, sur le PIT, au premier cœur qui en a besoin, puis chaque
     // cœur arme le sien avec le même décompte.
-
+    //
     // Les décalages des registres vivent dans `lapic.hpp` : le timer intégré
     // n'est qu'une des fonctions du Local APIC, et une seule table de registres
     // vaut mieux que deux copies qui divergeront.
@@ -101,7 +119,7 @@ namespace {
 
         // Se caler sur un front de l'horloge murale avant de lancer le décompte.
         const std::uint64_t edge = Ticks();
-        std::uint64_t guard = 0;
+        std::uint64_t       guard = 0;
         while (Ticks() == edge) {
             HAL::CPU::Relax();
             if (++guard > 50'000'000ull) {
@@ -112,18 +130,47 @@ namespace {
         const std::uint64_t start = Ticks();
         x86_64::LocalApic::Write(REG_TIMER_INITIAL, 0xFFFF'FFFFu);
 
+        // Bornée comme la précédente, et pour la même raison : ce code s'exécute
+        // sur un cœur secondaire, et l'horloge qu'il interroge est tenue par un
+        // *autre* cœur. Si celui-ci cessait de battre, le secondaire tournerait
+        // ici indéfiniment — et le cœur d'amorçage, qui l'attend, finirait par
+        // l'abandonner sans jamais savoir pourquoi.
+        guard = 0;
         while (Ticks() - start < CALIBRATION_TICKS) {
             HAL::CPU::Relax();
+            if (++guard > 50'000'000ull) {
+                return 0;
+            }
         }
 
         const std::uint32_t remaining = x86_64::LocalApic::Read(REG_TIMER_CURRENT);
         x86_64::LocalApic::Write(REG_LVT_TIMER, APIC_LVT_MASKED); // Timer arrêté.
+
+        // **Le décompte a-t-il tenu la fenêtre ?**
+        //
+        // Le timer est en mode un coup : arrivé à zéro, il s'arrête et y reste.
+        // Si la fenêtre de mesure a duré plus longtemps que le décompte, on lit
+        // donc zéro — et l'on en déduirait que le timer a parcouru la totalité de
+        // ses quatre milliards de pas, soit une cadence absurdement haute.
+        //
+        // Le résultat serait un décompte de rechargement énorme : le timer de
+        // chaque cœur secondaire serait armé pour des dizaines de secondes, et
+        // la préemption y disparaîtrait. Sans erreur, sans message — le noyau
+        // aurait simplement l'air lent.
+        //
+        // À 62,5 MHz et vingt millisecondes, la marge est d'un facteur trois
+        // mille. Elle fond dès que le timer bat plus vite ou la fenêtre s'allonge.
+        if (remaining == 0) {
+            return 0;
+        }
 
         const std::uint32_t elapsed = 0xFFFF'FFFFu - remaining;
 
         // `elapsed` couvre CALIBRATION_TICKS battements de l'horloge murale, qui
         // bat à `frequency_hz`. Le tick d'ordonnancement bat à la même cadence :
         // le décompte d'un tick est donc `elapsed / CALIBRATION_TICKS`.
+        // Zéro est rendu tel quel, et l'appelant le refuse : écrire zéro dans le
+        // registre de rechargement **arrête** le compteur au lieu de l'armer.
         return static_cast<std::uint32_t>(elapsed / CALIBRATION_TICKS);
     }
 
@@ -156,10 +203,10 @@ namespace {
      * PIC est acquitté par le répartiteur, ce vecteur étant une ligne matérielle.
      */
     void OnTickPit(const Interrupt::Frame&) {
-        g_ticks = g_ticks + 1;
+        g_ticks.FetchAdd(1, kernel::memory::MemoryOrder::Relaxed);
 
         if (TickHandler handler = g_handler; handler != nullptr) {
-            handler(g_ticks);
+            handler(g_ticks.Load(kernel::memory::MemoryOrder::Relaxed));
         }
         if (LocalTickHandler local = g_local_handler; local != nullptr) {
             local();
@@ -175,7 +222,7 @@ bool Init(std::uint32_t frequency_hz) {
     }
 
     g_frequency = effective;
-    g_ticks     = 0;
+    g_ticks.Store(0, kernel::memory::MemoryOrder::Relaxed);
 
     // Le cœur d'amorçage sur le PIT (IRQ 0)...
     if (!Interrupt::Register(Interrupt::ToVector(Interrupt::IRQ_TIMER), OnTickPit)) {
@@ -202,7 +249,6 @@ bool InitLocal(void) {
     if (g_frequency == 0) {
         return false; // `Init` n'a pas établi la base de temps.
     }
-
     // Le cœur d'amorçage est déjà servi par le PIT : rien à armer pour lui.
     if (IsBootCpu()) {
         return true;
@@ -211,7 +257,6 @@ bool InitLocal(void) {
     if (!x86_64::LocalApic::IsMapped()) {
         return false; // Le réveil multi-cœur n'a pas projeté l'APIC.
     }
-
     // Première mesure, réutilisée ensuite. Les cœurs démarrant un à un, le
     // premier calibre seul, sans concurrence sur le canal 2 du PIT.
     std::uint32_t count = g_apic_count.Load(kernel::memory::MemoryOrder::Acquire);
@@ -238,7 +283,7 @@ void SetLocalHandler(LocalTickHandler handler) {
 }
 
 std::uint64_t Ticks(void) {
-    return g_ticks;
+    return g_ticks.Load(kernel::memory::MemoryOrder::Relaxed);
 }
 
 std::uint32_t Frequency(void) {
@@ -248,7 +293,7 @@ std::uint32_t Frequency(void) {
 std::uint64_t Counter(void) {
     // Le HPET quand il existe ; sinon le compteur de battements, qui a le mérite
     // d'être monotone lui aussi — seulement mille fois plus grossier.
-    return x86_64::Hpet::IsAvailable() ? x86_64::Hpet::Counter() : g_ticks;
+    return x86_64::Hpet::IsAvailable() ? x86_64::Hpet::Counter() : g_ticks.Load(kernel::memory::MemoryOrder::Relaxed);
 }
 
 std::uint64_t CounterFrequency(void) {
@@ -259,7 +304,7 @@ std::uint64_t UptimeMs(void) {
     if (g_frequency == 0) {
         return 0;
     }
-    return (g_ticks * 1000ull) / g_frequency;
+    return (g_ticks.Load(kernel::memory::MemoryOrder::Relaxed) * 1000ull) / g_frequency;
 }
 
 void SleepMs(std::uint64_t milliseconds) {
@@ -268,8 +313,8 @@ void SleepMs(std::uint64_t milliseconds) {
         return;
     }
 
-    const std::uint64_t target = g_ticks + (milliseconds * g_frequency + 999) / 1000;
-    while (g_ticks < target) {
+    const std::uint64_t target = g_ticks.Load(kernel::memory::MemoryOrder::Relaxed) + (milliseconds * g_frequency + 999) / 1000;
+    while (g_ticks.Load(kernel::memory::MemoryOrder::Relaxed) < target) {
         CPU::Halt();
     }
 }

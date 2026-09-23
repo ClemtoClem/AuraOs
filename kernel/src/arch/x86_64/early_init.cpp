@@ -2,6 +2,7 @@
 #include "arch/x86_64/smp.hpp"
 #include "arch/x86_64/multiboot2.hpp"
 #include "hal/hal.hpp"
+#include "kernel/console.hpp"
 
 namespace HAL {
 
@@ -11,7 +12,7 @@ namespace {
 
     MemoryType TranslateMemoryType(std::uint32_t multiboot_type) {
         switch (multiboot_type) {
-        case MEMORY_AVAILABLE:        return MemoryType::Usable;
+        case MEMORY_AVAILABLE:       return MemoryType::Usable;
         case MEMORY_ACPI_RECLAIMABLE: return MemoryType::AcpiReclaimable;
         case MEMORY_NVS:              return MemoryType::AcpiNvs;
         case MEMORY_BADRAM:           return MemoryType::Defective;
@@ -52,10 +53,10 @@ namespace {
     }
 
     /**
-     * @brief Enumerer les processeurs a partir du RSDP recopie par le chargeur.
+     * @brief Énumérer les processeurs à partir du RSDP recopié par le chargeur.
      *
-     * Le tag 15 (ACPI 2.0 et au-dela) prime sur le tag 14 quand les deux sont
-     * presents : lui seul peut designer des tables au-dela de quatre Gio.
+     * Le tag 15 (ACPI 2.0 et au-delà) prime sur le tag 14 quand les deux sont
+     * présents : lui seul peut désigner des tables au-delà de quatre Gio.
      */
     void ParseAcpi(const Tag* old_rsdp, const Tag* new_rsdp) {
         const Tag* candidates[] = {new_rsdp, old_rsdp};
@@ -80,8 +81,8 @@ namespace {
         const auto* cursor = reinterpret_cast<const std::uint8_t*>(address) + sizeof(InfoHeader);
         const auto* end    = reinterpret_cast<const std::uint8_t*>(address) + header->total_size;
 
-        // Les deux tags ACPI sont retenus au passage puis traites ensemble : leur
-        // ordre d'apparition dans la structure n'est pas normalise.
+        // Les deux tags ACPI sont retenus au passage puis traités ensemble : leur
+        // ordre d'apparition dans la structure n'est pas normalisé.
         const Tag* old_rsdp = nullptr;
         const Tag* new_rsdp = nullptr;
 
@@ -133,8 +134,11 @@ namespace {
 bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     // La console vient en premier : sans elle, aucune erreur détectée ensuite ne
     // serait rapportable.
-    Console::Init();
-
+    // `kernel::Console::Init` et non `HAL::Console::Init` : la première ouvre les
+    // périphériques *et* met en service le moteur de terminal, sans lequel
+    // l'écran texte ne recevrait rien. Les appeler séparément laisserait une
+    // fenêtre où la console existe sans savoir décoder ce qu'on lui donne.
+    (void)kernel::Console::Init();
     detail::ResetBootInfo();
     detail::MutableBootInfo().bootloader_name = "GRUB2 (Multiboot2)";
 
@@ -148,7 +152,7 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     detail::MutableBootInfo().boot_protocol_valid = true;
 
     // Sans table ACPI exploitable, le noyau ne saura rien des autres cœurs :
-    // il ne connait avec certitude que celui qui execute ce code.
+    // il ne connaît avec certitude que celui qui exécute ce code.
     if (GetBootInfo().processor_count == 0) {
         detail::AddProcessor(CPU::CoreId(), true);
     }

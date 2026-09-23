@@ -1,3 +1,7 @@
+/**
+ * @file interrupt_2.cpp
+ * @brief Gestion des interruptions matérielles et logicielles pour AArch64.
+ */
 #include "hal/interrupt.hpp"
 
 #include "arch/aarch64/arch_registers.hpp"
@@ -13,21 +17,31 @@ namespace {
 
     Handler g_handlers[VECTOR_COUNT] = {};
 
-    /// Libellé lisible d'une classe d'exception ESR_EL1, pour les paniques.
+    /**
+     * @brief Libellé lisible d'une classe d'exception ESR_EL1, pour les paniques.
+     * @param exception_class Classe d'exception ESR.
+     * @return Description textuelle.
+     */
     const char* ExceptionClassName(std::uint64_t exception_class) {
         switch (exception_class) {
-        case aarch64::EC_UNKNOWN:           return "Cause inconnue (instruction illegale ?)";
-        case aarch64::EC_SVC_A64:           return "Appel systeme (SVC)";
+        case aarch64::EC_UNKNOWN:           return "Cause inconnue (instruction illégale ?)";
+        case aarch64::EC_SVC_A64:           return "Appel système (SVC)";
         case aarch64::EC_INSTRUCTION_ABORT: return "Abort d'instruction (faute de page)";
-        case aarch64::EC_PC_ALIGNMENT:      return "PC non aligne";
-        case aarch64::EC_DATA_ABORT_LOWER:  return "Abort de donnees depuis EL0";
-        case aarch64::EC_DATA_ABORT_SAME:   return "Abort de donnees en EL1";
-        case aarch64::EC_SP_ALIGNMENT:      return "Pile non alignee";
-        case aarch64::EC_BRK_A64:           return "Point d'arret logiciel (BRK)";
+        case aarch64::EC_PC_ALIGNMENT:      return "PC non aligné";
+        case aarch64::EC_DATA_ABORT_LOWER:  return "Abort de données depuis EL0";
+        case aarch64::EC_DATA_ABORT_SAME:   return "Abort de données en EL1";
+        case aarch64::EC_SP_ALIGNMENT:      return "Pile non alignée";
+        case aarch64::EC_BRK_A64:           return "Point d'arrêt logiciel (BRK)";
         default:                            return "Exception synchrone";
         }
     }
 
+    /**
+     * @brief Construit le contexte d'interruption (Frame) à partir des registres.
+     * @param registers Pointeur vers la structure de registres bas niveau.
+     * @param vector Numéro de vecteur ou d'interruption.
+     * @return Structure Frame complétée.
+     */
     Frame BuildFrame(aarch64::Registers* registers, std::uint64_t vector) {
         return Frame{
             .vector        = vector,
@@ -40,6 +54,11 @@ namespace {
         };
     }
 
+    /**
+     * @brief Vérifie si le type d'exception correspond à une IRQ matérielle.
+     * @param kind Type d'exception brut.
+     * @return Vrai s'il s'agit d'une IRQ.
+     */
     bool IsIrqKind(aarch64::ExceptionKind kind) {
         return kind == aarch64::ExceptionKind::CurrentSp0Irq ||
                kind == aarch64::ExceptionKind::CurrentSpxIrq ||
@@ -59,17 +78,17 @@ bool Init(void) {
 
 bool InitLocal(void) {
     // Le distributeur est commun à la machine ; l'interface CPU du GIC est
-    // bancarisee par cœur, et celle d'un cœur reveille est au repos.
+    // bancarisée par cœur, et celle d'un cœur réveillé est au repos.
     aarch64::GIC::InitLocal();
     return true;
 }
 
 bool InitRouting(void) {
-    // Rien a faire. Le GIC de la machine `virt` vit a 0x0800'0000, sous la
-    // limite de la fenetre de peripheriques que l'espace du noyau projette a
-    // l'identique : il est atteignable des `Init`, et le routage etabli alors
-    // est deja le definitif. C'est le x86_64, dont le Local APIC et l'IO-APIC
-    // sont bien au-dela de cette fenetre, qui impose cette seconde phase.
+    // Rien à faire. Le GIC de la machine `virt` vit à 0x0800'0000, sous la
+    // limite de la fenêtre de périphériques que l'espace du noyau projette à
+    // l'identique : il est atteignable dès `Init`, et le routage établi alors
+    // est déjà le définitif. C'est le x86_64, dont le Local APIC et l'IO-APIC
+    // sont bien au-delà de cette fenêtre, qui impose cette seconde phase.
     return true;
 }
 

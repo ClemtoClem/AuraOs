@@ -1,11 +1,12 @@
 #pragma once
 
 /**
+ * @file error.hpp
  * @brief Erreurs du système de fichiers.
  *
- * Distinctes de MemoryError a dessein : « le fichier n'existe pas » et « le tas
- * est epuise » n'ont ni la meme cause ni le meme traitement, et les melanger
- * obligerait chaque appelant a filtrer celles qui ne le concernent pas.
+ * Distinctes de `MemoryError` à dessein : « le fichier n'existe pas » et « le tas
+ * est épuisé » n'ont ni la même cause ni le même traitement, et les mélanger
+ * obligerait chaque appelant à filtrer celles qui ne le concernent pas.
  */
 
 #include <cstdint>
@@ -15,30 +16,18 @@
 namespace kernel::fs {
 
     enum class FsError : std::uint8_t {
-        /// Aucun noeud à ce chemin.
-        NotFound,
-        /// Un nœud existe deja sous ce nom.
-        AlreadyExists,
-        /// L'operation exige un repertoire et a recu autre chose.
-        NotADirectory,
-        /// L'operation exige un fichier et a recu autre chose.
-        IsADirectory,
-        /// Chemin mal forme, trop profond, ou composant trop long.
-        InvalidPath,
-        /// Repertoire non vide, alors que l'operation exige qu'il le soit.
-        NotEmpty,
-        /// Le système de fichiers a atteint son quota, ou le tas est epuise.
-        NoSpace,
-        /// Aucun système de fichiers monte ne couvre ce chemin.
-        NotMounted,
-        /// Un système de fichiers est deja monte a cet endroit.
-        AlreadyMounted,
-        /// L'operation n'est pas permise par le mode d'ouverture ou les droits.
-        PermissionDenied,
-        /// Le pilote ne sait pas faire — un tmpfs n'a pas de liens symboliques.
-        NotSupported,
-        /// Etat incoherent : système de fichiers non initialise, descripteur mort.
-        InvalidState,
+        NotFound,           /// Aucun nœud à ce chemin.
+        AlreadyExists,      /// Un nœud existe déjà sous ce nom.    
+        NotADirectory,      /// L'opération exige un répertoire et a reçu autre chose.   
+        IsADirectory,       /// L'opération exige un fichier et a reçu autre chose.
+        InvalidPath,        /// Chemin mal formé, trop profond, ou composant trop long.
+        NotEmpty,           /// Répertoire non vide, alors que l'opération exige qu'il le soit.
+        NoSpace,            /// Le système de fichiers a atteint son quota, ou le tas est épuisé.
+        NotMounted,         /// Aucun système de fichiers monté ne couvre ce chemin.
+        AlreadyMounted,     /// Un système de fichiers est déjà monté à cet endroit.
+        PermissionDenied,   /// L'opération n'est pas permise par le mode d'ouverture ou les droits.
+        NotSupported,       /// Le pilote ne sait pas faire — un tmpfs n'a pas de liens symboliques.
+        InvalidState,       /// État incohérent : système de fichiers non initialisé, descripteur mort.
     };
 
     /// Message lisible, pour les diagnostics et le shell.
@@ -49,4 +38,5 @@ namespace kernel::fs {
 
     using FsStatus = lib::Result<void, FsError>;
 
-} /* namespace kernel::fs */
+}
+ // namespace kernel::fs

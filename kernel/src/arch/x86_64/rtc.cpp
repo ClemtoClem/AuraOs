@@ -20,12 +20,12 @@ namespace {
     constexpr std::uint8_t NMI_DISABLE = 0x80;
 
     // --- Registres du MC146818 ---
-    constexpr std::uint8_t REG_SECOND  = 0x00;
-    constexpr std::uint8_t REG_MINUTE  = 0x02;
-    constexpr std::uint8_t REG_HOUR    = 0x04;
-    constexpr std::uint8_t REG_DAY     = 0x07;
-    constexpr std::uint8_t REG_MONTH   = 0x08;
-    constexpr std::uint8_t REG_YEAR    = 0x09;
+    constexpr std::uint8_t REG_SECOND   = 0x00;
+    constexpr std::uint8_t REG_MINUTE   = 0x02;
+    constexpr std::uint8_t REG_HOUR     = 0x04;
+    constexpr std::uint8_t REG_DAY      = 0x07;
+    constexpr std::uint8_t REG_MONTH    = 0x08;
+    constexpr std::uint8_t REG_YEAR     = 0x09;
     constexpr std::uint8_t REG_STATUS_A = 0x0A;
     constexpr std::uint8_t REG_STATUS_B = 0x0B;
 
@@ -157,7 +157,7 @@ bool Read(DateTime& out) {
     // L'heure demande un soin particulier : son bit d'après-midi doit être
     // retiré **avant** la conversion BCD, sans quoi il en fausserait le quartet
     // de poids fort.
-    const bool afternoon = !hours_24 && (first.hour & HOUR_PM) != 0;
+    const bool         afternoon  = !hours_24 && (first.hour & HOUR_PM) != 0;
     const std::uint8_t hour_field = static_cast<std::uint8_t>(first.hour & ~HOUR_PM);
 
     auto decode = [binary](std::uint8_t value) {
@@ -187,7 +187,7 @@ bool Read(DateTime& out) {
     // registre de siècle, mais son numéro varie d'une machine à l'autre et la
     // FADT qui le donne n'est pas lue ici. On tranche par convention : un noyau
     // écrit en 2026 ne tournera pas sur une machine réglée en 1970, et une
-    // valeur inférieure à 70 désigne donc le XXI siècle.
+    // valeur inférieure à 70 désigne donc le XXIe siècle.
     const std::uint8_t year_field = decode(first.year);
     out.year = static_cast<std::uint16_t>(year_field + (year_field < 70 ? 2000 : 1900));
 

@@ -32,4 +32,5 @@ namespace kernel::sched {
      */
     void OnInterruptReturn();
 
-} /* namespace kernel::sched */
+}
+ // namespace kernel::sched

@@ -4,6 +4,7 @@
 #include "cpu/topology.hpp"
 #include "hal/cpu.hpp"
 #include "hal/interrupt.hpp"
+#include "memory/sync/atomic.hpp"
 #include "platform.hpp"
 #include "sbi.hpp"
 
@@ -11,9 +12,27 @@ namespace HAL::Timer {
 
 namespace {
 
-    volatile std::uint64_t g_ticks     = 0;
-    std::uint32_t          g_frequency = 0;
-    TickHandler            g_handler   = nullptr;
+    /**
+     * @brief Compteur de battements de l'horloge murale.
+     *
+     * **Atomique, et non `volatile`.** Il est écrit par le cœur d'amorçage et lu
+     * par les autres — la calibration du timer par cœur s'en sert comme étalon,
+     * depuis un cœur secondaire. C'est donc un partage entre cœurs, et le noyau
+     * a une règle pour cela : `memory::Atomic`.
+     *
+     * `volatile` ne dit rien de la cohérence entre processeurs. Il interdit au
+     * compilateur de garder la valeur en registre, ce qui suffit à faire
+     * terminer les boucles d'attente — c'est pourquoi cela fonctionnait — mais
+     * c'est formellement une course, et surtout une exception silencieuse à la
+     * discipline suivie partout ailleurs.
+     *
+     * L'ordre relâché suffit : rien ne dépend de ce compteur pour publier
+     * d'autres écritures, et il se compile vers la même instruction qu'une
+     * lecture ordinaire.
+     */
+    kernel::memory::Atomic<std::uint64_t> g_ticks{0};
+    std::uint32_t g_frequency = 0;
+    TickHandler   g_handler   = nullptr;
 
     /// Rappel de préemption, commun à tous les harts (voir la note du .hpp).
     LocalTickHandler g_local_handler = nullptr;
@@ -33,12 +52,18 @@ namespace {
      */
     std::uint64_t g_deadline[kernel::MAX_CPUS] = {};
 
-    /// Index logique dense du hart courant.
+    /**
+     * @brief Retourne l'index logique dense du hart courant.
+     * @return L'index du hart courant.
+     */
     [[nodiscard]] std::size_t CurrentIndex() {
         return kernel::Topology().Current().Id().Index();
     }
 
-    /// @returns `true` si le hart courant est celui qui a exécuté `Init`.
+    /**
+     * @brief Vérifie si le hart courant est celui qui a exécuté `Init`.
+     * @return `true` si le hart courant est le cœur d'amorçage, `false` sinon.
+     */
     [[nodiscard]] bool IsBootHart() {
         return kernel::Topology().Current().IsBootCpu();
     }
@@ -71,16 +96,19 @@ namespace {
         Interrupt::Unmask(Interrupt::IRQ_TIMER);
     }
 
+    /**
+     * @brief Gestionnaire de l'interruption de la minuterie.
+     * @param frame Contexte d'interruption.
+     */
     void OnTick(const Interrupt::Frame&) {
         // Réarmer efface du même coup le bit STIP en attente : c'est la seule
         // façon d'acquitter une interruption de minuterie sur RISC-V.
         ScheduleNextTick();
-
         // L'horloge murale n'est tenue que par le hart d'amorçage.
         if (IsBootHart()) {
-            g_ticks = g_ticks + 1;
+            g_ticks.FetchAdd(1, kernel::memory::MemoryOrder::Relaxed);
             if (TickHandler handler = g_handler; handler != nullptr) {
-                handler(g_ticks);
+                handler(g_ticks.Load(kernel::memory::MemoryOrder::Relaxed));
             }
         }
 
@@ -107,7 +135,7 @@ bool Init(std::uint32_t frequency_hz) {
 
     g_interval  = counter_frequency / frequency_hz;
     g_frequency = static_cast<std::uint32_t>(counter_frequency / g_interval);
-    g_ticks     = 0;
+    g_ticks.Store(0, kernel::memory::MemoryOrder::Relaxed);
 
     const std::uint32_t vector = Interrupt::ToVector(Interrupt::IRQ_TIMER);
     if (!Interrupt::Register(vector, OnTick)) {
@@ -139,7 +167,7 @@ void SetLocalHandler(LocalTickHandler handler) {
 }
 
 std::uint64_t Ticks(void) {
-    return g_ticks;
+    return g_ticks.Load(kernel::memory::MemoryOrder::Relaxed);
 }
 
 std::uint32_t Frequency(void) {
@@ -161,7 +189,7 @@ std::uint64_t UptimeMs(void) {
     if (g_frequency == 0) {
         return 0;
     }
-    return (g_ticks * 1000ull) / g_frequency;
+    return (g_ticks.Load(kernel::memory::MemoryOrder::Relaxed) * 1000ull) / g_frequency;
 }
 
 void SleepMs(std::uint64_t milliseconds) {
@@ -169,8 +197,8 @@ void SleepMs(std::uint64_t milliseconds) {
         return;
     }
 
-    const std::uint64_t target = g_ticks + (milliseconds * g_frequency + 999) / 1000;
-    while (g_ticks < target) {
+    const std::uint64_t target = g_ticks.Load(kernel::memory::MemoryOrder::Relaxed) + (milliseconds * g_frequency + 999) / 1000;
+    while (g_ticks.Load(kernel::memory::MemoryOrder::Relaxed) < target) {
         CPU::Halt();
     }
 }

@@ -16,13 +16,14 @@ namespace {
     namespace Page = kernel::memory::Page;
 
     // --- Les deux seuls registres projetés ---
-    constexpr std::uint64_t REG_SELECT = 0x00; ///< Numéro du registre visé
-    constexpr std::uint64_t REG_WINDOW = 0x10; ///< Sa valeur
-
+    constexpr std::uint64_t REG_SELECT = 0x00;
+    ///< Numéro du registre visé
+    constexpr std::uint64_t REG_WINDOW = 0x10;
+    ///< Sa valeur
     // --- Registres atteints par cette fenêtre ---
     constexpr std::uint32_t INDEX_VERSION     = 0x01;
-    constexpr std::uint32_t INDEX_REDIRECTION = 0x10; ///< Deux mots par ligne
-
+    constexpr std::uint32_t INDEX_REDIRECTION = 0x10;
+    ///< Deux mots par ligne
     /// Bits 16..23 du registre de version : numéro de la dernière ligne.
     constexpr std::uint32_t VERSION_MAX_ENTRY_SHIFT = 16;
     constexpr std::uint32_t VERSION_MAX_ENTRY_MASK  = 0xFF;
@@ -34,9 +35,12 @@ namespace {
 
     /// Un IO-APIC projeté.
     struct Controller {
-        std::uint64_t base     = 0;  ///< Base virtuelle du couple sélecteur/fenêtre
-        std::uint32_t gsi_base = 0;  ///< Premier numéro global couvert
-        std::uint32_t lines    = 0;  ///< Nombre de lignes couvertes
+        std::uint64_t base     = 0;
+        ///< Base virtuelle du couple sélecteur/fenêtre
+        std::uint32_t gsi_base = 0;
+        ///< Premier numéro global couvert
+        std::uint32_t lines    = 0;
+        ///< Nombre de lignes couvertes
         std::uint8_t  id       = 0;
     };
 
@@ -62,7 +66,6 @@ namespace {
      * d'interruption — un verrou ordinaire s'y bloquerait lui-même.
      */
     kernel::memory::IrqSpinlock g_lock;
-
     [[nodiscard]] std::uint32_t ReadLocked(const Controller& controller,
                                            std::uint32_t index) {
         HAL::IO::MmioWrite32(controller.base + REG_SELECT, index);
@@ -135,6 +138,13 @@ bool Init(void) {
             kernel::memory::MmioRegion(
                 static_cast<kernel::memory::MmioRegion&&>(region.Value()));
 
+        // Le verrou est pris ici aussi. Aucun autre cœur ne tourne encore — la
+        // bascule du PIC vers l'IO-APIC précède leur réveil — mais les fonctions
+        // s'appellent `...Locked` et promettent donc une précondition. La
+        // respecter coûte une prise de verrou non contendue, une fois par
+        // contrôleur, et évite qu'un lecteur ait à redécouvrir que l'exception
+        // était sans conséquence.
+        const kernel::memory::LockGuard guard(g_lock);
         Controller controller{};
         controller.base     = mapped->Base().Value();
         controller.gsi_base = description.gsi_base;
@@ -183,16 +193,16 @@ bool Route(std::uint32_t gsi, std::uint8_t vector, std::uint32_t destination,
     const std::uint32_t entry =
         INDEX_REDIRECTION + 2u * (gsi - controller->gsi_base);
 
-    std::uint32_t low = vector;   // mode de livraison « fixe », destination
-                                  // physique : les deux valent zéro.
+    std::uint32_t low = vector;
+    // mode de livraison « fixe », destination physique : les deux valent zéro.
     if (active_low) {
         low |= ENTRY_ACTIVE_LOW;
     }
     if (level) {
         low |= ENTRY_LEVEL;
     }
-    low |= ENTRY_MASKED;          // Router n'est pas autoriser.
-
+    low |= ENTRY_MASKED;
+    // Router n'est pas autorisé.
     // Le destinataire d'abord, la moitié basse ensuite : c'est elle qui porte le
     // masque, et l'ordre inverse ouvrirait brièvement la ligne vers l'ancien.
     WriteLocked(*controller, entry + 1u, destination << 24);

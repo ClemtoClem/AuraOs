@@ -41,10 +41,10 @@ namespace kernel::sched {
      */
     [[noreturn]] void EnterIdle();
 
-    /// L'ordonnanceur du cœur courant.
+    // L'ordonnanceur du cœur courant.
     [[nodiscard]] Scheduler& CurrentScheduler();
 
-    /// L'ordonnanceur d'un cœur désigné, pour l'observation et l'équilibrage.
+    // L'ordonnanceur d'un cœur désigné, pour l'observation et l'équilibrage.
     [[nodiscard]] Scheduler& SchedulerOf(CpuId cpu);
 
     /**
@@ -59,7 +59,9 @@ namespace kernel::sched {
      *          noyau et vit jusqu'à ce que `Reap` le reprenne.
      */
     [[nodiscard]] lib::Option<lib::RefMut<Thread>> Spawn(
-        Thread::Entry entry, void* argument, const char* name,
+        Thread::Entry entry,
+        void* argument,
+        const char* name,
         Priority priority = PRIORITY_NORMAL);
 
     /**
@@ -76,7 +78,10 @@ namespace kernel::sched {
      *       donné du travail, et resterait endormi jusqu'au prochain tick.
      */
     [[nodiscard]] lib::Option<lib::RefMut<Thread>> SpawnOn(
-        CpuId cpu, Thread::Entry entry, void* argument, const char* name,
+        CpuId cpu,
+        Thread::Entry entry,
+        void* argument,
+        const char* name,
         Priority priority = PRIORITY_NORMAL);
 
     /**
@@ -88,10 +93,10 @@ namespace kernel::sched {
      */
     void RequestReschedule(CpuId cpu);
 
-    /// Rend la main volontairement. @returns `true` si un autre fil a pris le relais.
+    // Rend la main volontairement. @returns `true` si un autre fil a pris le relais.
     bool Yield();
 
-    /// Termine le fil courant. Ne revient jamais.
+    // Termine le fil courant. Ne revient jamais.
     [[noreturn]] void Exit();
 
     /**
@@ -104,13 +109,14 @@ namespace kernel::sched {
      */
     std::size_t Reap();
 
-    /// Nombre de fils vivants, tous états confondus.
+    // Nombre de fils vivants, tous états confondus.
     [[nodiscard]] std::size_t ThreadCount();
 
-    /// Le fil en cours d'exécution sur ce cœur.
+    // Le fil en cours d'exécution sur ce cœur.
     [[nodiscard]] Thread* CurrentThread();
 
-    /// Nombre maximal de fils que cette compilation sait décrire.
+    // Nombre maximal de fils que cette compilation sait décrire.
     inline constexpr std::size_t MAX_THREADS = 32;
 
-} /* namespace kernel::sched */
+}
+ // namespace kernel::sched

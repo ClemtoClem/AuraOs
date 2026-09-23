@@ -1,3 +1,7 @@
+/**
+ * @file gic.cpp
+ * @brief Gestionnaire d'interruptions générique ARM (GIC v2 / v3).
+ */
 #include "gic.hpp"
 
 #include "arch/aarch64/arch_registers.hpp"
@@ -48,7 +52,10 @@ namespace {
     Version       g_version         = Version::None;
     std::uint32_t g_interrupt_count = 32;
 
-    /// Index dense du cœur courant, ou 0 avant que la topologie n'existe.
+    /**
+     * @brief Index dense du cœur courant, ou 0 avant que la topologie n'existe.
+     * @return Indice du cœur courant.
+     */
     [[nodiscard]] std::size_t CurrentSlot() {
         if (!kernel::Topology().IsInitialised()) {
             return 0;
@@ -152,6 +159,7 @@ namespace {
         // --- Bits de GICD_CTLR en v3 ---
         /// Affinity Routing Enable : sans lui, `GICD_IROUTER` est ignoré.
         constexpr std::uint32_t CTLR_ARE_NS      = 1u << 4;
+        
         /// Autorise le groupe 1 non sécurisé, celui où vit tout ce que le noyau voit.
         constexpr std::uint32_t CTLR_ENABLE_GRP1 = 1u << 1;
 
@@ -161,6 +169,7 @@ namespace {
 
         /// Le second cadre de 64 Kio d'un redistributeur porte SGI et PPI.
         constexpr std::uint64_t GICR_SGI_OFFSET = 0x1'0000;
+        
         /// Pas entre deux redistributeurs : deux cadres de 64 Kio.
         constexpr std::uint64_t GICR_STRIDE = 0x2'0000;
 
@@ -184,7 +193,10 @@ namespace {
          */
         HAL::VirtAddr g_redistributor[kernel::MAX_CPUS] = {};
 
-        /// Affinité du cœur courant, recollée depuis MPIDR_EL1.
+        /**
+         * @brief Affinité du cœur courant, recollée depuis MPIDR_EL1.
+         * @return Valeur d'affinité sur 32 bits.
+         */
         [[nodiscard]] std::uint32_t CurrentAffinity() {
             const std::uint64_t mpidr = AARCH64_READ_SYSREG("mpidr_el1");
 
@@ -418,8 +430,8 @@ Version DetectedVersion(void) {
 
 const char* VersionName(void) {
     switch (g_version) {
-    case Version::V2: return "GICv2 (interface CPU projetee)";
-    case Version::V3: return "GICv3 (registres systeme)";
+    case Version::V2: return "GICv2 (interface CPU projetée)";
+    case Version::V3: return "GICv3 (registres système)";
     default:          return "aucun";
     }
 }

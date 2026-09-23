@@ -39,10 +39,8 @@ namespace kernel::lib {
      */
     template <typename T>
     class Ref {
-        static_assert(!std::is_pointer_v<T>,
-                      "Ref<T*> est ambigu : employer Ref<T> sur la valeur pointee.");
-        static_assert(!std::is_reference_v<T>,
-                      "Ref<T&> est redondant : employer Ref<T>.");
+        static_assert(!std::is_pointer_v<T>,   "Ref<T*> est ambigu : employer Ref<T> sur la valeur pointée.");
+        static_assert(!std::is_reference_v<T>, "Ref<T&> est redondant : employer Ref<T>.");
 
     public:
         /// Construit depuis une lvalue.
@@ -89,12 +87,9 @@ namespace kernel::lib {
      */
     template <typename T>
     class RefMut {
-        static_assert(!std::is_const_v<T>,
-                      "RefMut<const T> n'a pas de sens : employer Ref<T>.");
-        static_assert(!std::is_pointer_v<T>,
-                      "RefMut<T*> est ambigu : employer RefMut<T> sur la valeur pointee.");
-        static_assert(!std::is_reference_v<T>,
-                      "RefMut<T&> est redondant : employer RefMut<T>.");
+        static_assert(!std::is_const_v<T>,     "RefMut<const T> n'a pas de sens : employer Ref<T>.");
+        static_assert(!std::is_pointer_v<T>,   "RefMut<T*> est ambigu : employer RefMut<T> sur la valeur pointée.");
+        static_assert(!std::is_reference_v<T>, "RefMut<T&> est redondant : employer RefMut<T>.");
 
     public:
         constexpr explicit RefMut(T& resource) noexcept : m_pointer(&resource) {}

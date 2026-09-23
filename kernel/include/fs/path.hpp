@@ -1,19 +1,19 @@
 #pragma once
 
 /**
- * @brief Chemins, decoupes sans jamais allouer.
+ * @file path.hpp
+ * @brief Chemins, découpés sans jamais allouer.
  *
  * ## Pourquoi l'allocation est interdite ici
+ * Une résolution de chemin a lieu à chaque ouverture, et le système de fichiers
+ * doit pouvoir rapporter « plus de place » plutôt que de mourir. Or les
+ * conteneurs de `lib/` sont infaillibles : ils arrêtent le noyau quand le tas est
+ * épuisé (voir `lib/storage.hpp`). Ils sont donc précisément ce qu'il ne faut pas
+ * employer ici — c'est la limite de leur contrat, pas un défaut.
  *
- * Une resolution de chemin a lieu à chaque ouverture, et le système de fichiers
- * doit pouvoir rapporter « plus de place » plutot que de mourir. Or les
- * conteneurs de lib/ sont infaillibles : ils arretent le noyau quand le tas est
- * epuise (voir lib/storage.hpp). Ils sont donc precisement ce qu'il ne faut pas
- * employer ici — c'est la limite de leur contrat, pas un defaut.
- *
- * Tout ce fichier travaille donc sur des vues de la chaine d'origine, et sur des
- * tableaux de taille fixe. La profondeur et la longueur d'un nom sont bornees,
- * et le depassement est une erreur rapportee, jamais un debordement.
+ * Tout ce fichier travaille donc sur des vues de la chaîne d'origine, et sur des
+ * tableaux de taille fixe. La profondeur et la longueur d'un nom sont bornées,
+ * et le dépassement est une erreur rapportée, jamais un débordement.
  */
 
 #include <cstddef>
@@ -23,10 +23,10 @@
 
 namespace kernel::fs {
 
-    /// Separateur, unique et non configurable.
+    /// Séparateur, unique et non configurable.
     inline constexpr char SEPARATOR = '/';
 
-    /// Profondeur maximale d'un chemin, une fois normalise.
+    /// Profondeur maximale d'un chemin, une fois normalisé.
     inline constexpr std::size_t MAX_DEPTH = 16;
 
     /// Longueur maximale d'un composant.
@@ -36,21 +36,21 @@ namespace kernel::fs {
     inline constexpr std::size_t MAX_PATH = 256;
 
     /**
-     * @brief Nombre maximal de liens symboliques traverses pour un seul chemin.
+     * @brief Nombre maximal de liens symboliques traversés pour un seul chemin.
      *
-     * Sans plafond, deux liens qui se designent l'un l'autre — `/a` vers `/b` et
-     * `/b` vers `/a` — feraient tourner la resolution indéfiniment, dans le
-     * noyau, verrou tenu. Ce n'est pas une precaution theorique : c'est la
-     * premiere chose qu'un lien symbolique rend possible.
+     * Sans plafond, deux liens qui se désignent l'un l'autre — `/a` vers `/b` et
+     * `/b` vers `/a` — feraient tourner la résolution indéfiniment, dans le
+     * noyau, verrou tenu. Ce n'est pas une précaution théorique : c'est la
+     * première chose qu'un lien symbolique rend possible.
      */
     inline constexpr std::size_t MAX_SYMLINK_HOPS = 8;
 
     /**
      * @brief Vue sur un chemin, avec parcours de ses composants.
      *
-     * Ne possede rien : la chaine visee doit vivre plus longtemps que la vue.
-     * Les composants vides et les `.` sont ignores par le parcours ; les `..`
-     * sont rendus tels quels, car seule la normalisation sait les resoudre.
+     * Ne possède rien : la chaîne visée doit vivre plus longtemps que la vue.
+     * Les composants vides et les `.` sont ignorés par le parcours ; les `..`
+     * sont rendus tels quels, car seule la normalisation sait les résoudre.
      */
     class PathView {
     public:
@@ -59,15 +59,16 @@ namespace kernel::fs {
         constexpr PathView(const char* text) : m_text(text) {}
 
         [[nodiscard]] constexpr lib::StringView Text() const { return m_text; }
-        [[nodiscard]] constexpr bool IsEmpty() const { return m_text.IsEmpty(); }
+        [[nodiscard]] constexpr bool
+            IsEmpty() const { return m_text.IsEmpty(); }
 
-        /// Un chemin absolu part de la racine ; un chemin relatif du repertoire
+        /// Un chemin absolu part de la racine ; un chemin relatif du répertoire
         /// courant, notion que le noyau n'a pas encore.
         [[nodiscard]] constexpr bool IsAbsolute() const {
             return !m_text.IsEmpty() && m_text[0] == SEPARATOR;
         }
 
-        /// Parcours des composants, `.` et separateurs vides exclus.
+        /// Parcours des composants, `.` et séparateurs vides exclus.
         class Iterator {
         public:
             constexpr Iterator(lib::StringView text, std::size_t position)
@@ -104,9 +105,9 @@ namespace kernel::fs {
                         ++m_end;
                     }
 
-                    // « . » designe le repertoire courant : le traverser ne mene
+                    // « . » désigne le répertoire courant : le traverser ne mène
                     // nulle part, et le rendre obligerait chaque appelant à le
-                    // filtrer lui-meme.
+                    // filtrer lui-même.
                     const bool point = (m_end - m_start) == 1 && m_text[m_start] == '.';
                     if (!point || m_start >= length) {
                         return;
@@ -116,8 +117,10 @@ namespace kernel::fs {
             }
 
             lib::StringView m_text;
-            std::size_t     m_start = 0;
-            std::size_t     m_end   = 0;
+            std::size_t
+     m_start = 0;
+            std::size_t
+     m_end   = 0;
         };
 
         [[nodiscard]] constexpr Iterator begin() const { return Iterator{m_text, 0}; }
@@ -135,7 +138,7 @@ namespace kernel::fs {
             return count;
         }
 
-        /// Dernier composant : le nom du fichier ou du repertoire vise.
+        /// Dernier composant : le nom du fichier ou du répertoire visé.
         [[nodiscard]] constexpr lib::StringView Name() const {
             lib::StringView last{};
             for (auto component : *this) {
@@ -149,15 +152,16 @@ namespace kernel::fs {
     };
 
     /**
-     * @brief Chemin normalise : une suite de composants, sans `.` ni `..`.
+     * @brief Chemin normalisé : une suite de composants, sans `.` ni `..`.
      *
-     * Capacite fixe : un chemin plus profond que MAX_DEPTH est refuse, jamais
-     * tronque en silence.
+     * Capacité fixe : un chemin plus profond que `MAX_DEPTH` est refusé, jamais
+     * tronqué en silence.
      */
     class NormalisedPath {
     public:
         [[nodiscard]] std::size_t Count() const { return m_count; }
-        [[nodiscard]] bool IsEmpty() const { return m_count == 0; }
+        [[nodiscard]] bool
+        IsEmpty() const { return m_count == 0; }
 
         [[nodiscard]] lib::StringView operator[](std::size_t index) const {
             KERNEL_REQUIRE(index < m_count, "NormalisedPath : index hors bornes");
@@ -168,7 +172,7 @@ namespace kernel::fs {
             return m_count == 0 ? lib::StringView{} : m_components[m_count - 1];
         }
 
-        /// Le chemin prive de son dernier composant : le repertoire parent.
+        /// Le chemin privé de son dernier composant : le répertoire parent.
         [[nodiscard]] NormalisedPath Parent() const {
             NormalisedPath parent;
             for (std::size_t index = 0; index + 1 < m_count; ++index) {
@@ -184,19 +188,21 @@ namespace kernel::fs {
 
     private:
         lib::StringView m_components[MAX_DEPTH]{};
-        std::size_t     m_count = 0;
+        std::size_t
+     m_count = 0;
     };
 
     /**
-     * @brief Resout les `..` et supprime les `.` d'un chemin.
+     * @brief Résout les `..` et supprime les `.` d'un chemin.
      *
-     * @returns InvalidPath si le chemin depasse MAX_DEPTH composants ou si l'un
-     *          d'eux depasse MAX_NAME caracteres.
+     * @returns `InvalidPath` si le chemin dépasse `MAX_DEPTH` composants ou si l'un
+     *          d'eux dépasse `MAX_NAME` caractères.
      *
      * @note Un `..` à la racine reste à la racine, comme sur tout système Unix.
-     *       Sans cela, un chemin fabrique — `/../../etc` — permettrait de sortir
-     *       du montage, ce qui est exactement l'attaque que cette regle ferme.
+     *       Sans cela, un chemin fabriqué — `/../../etc` — permettrait de sortir
+     *       du montage, ce qui est exactement l'attaque que cette règle ferme.
      */
     FsStatus Normalise(PathView path, NormalisedPath& result);
 
-} /* namespace kernel::fs */
+}
+ // namespace kernel::fs

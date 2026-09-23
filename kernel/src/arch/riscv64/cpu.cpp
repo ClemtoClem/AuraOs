@@ -112,9 +112,14 @@ std::uint64_t CoreId(void) {
     return riscv64_boot_hart;
 }
 
-// Le registre `tp` est reserve par l'ABI au stockage local d'un fil. Le noyau
-// n'ayant pas de TLS, il se l'approprie pour son pointeur per-CPU — c'est ce que
-// fait Linux, et pour la meme raison : aucune instruction ne l'ecrase.
+/**
+ * @brief Définit le pointeur local (per-CPU).
+ * @param pointer Pointeur vers la structure locale.
+ *
+ * Le registre `tp` est réservé par l'ABI au stockage local d'un fil. Le noyau
+ * n'ayant pas de TLS, il se l'approprie pour son pointeur per-CPU — c'est ce que
+ * fait Linux, et pour la même raison : aucune instruction ne l'écrase.
+ */
 void SetLocal(void* pointer) {
     asm volatile("mv tp, %0" : : "r"(pointer));
 }

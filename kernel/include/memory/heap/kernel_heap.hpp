@@ -4,33 +4,29 @@
  * @brief Tas du noyau.
  *
  * ## Deux chemins
- *
  * Sous 2 Kio, la demande passe par le cache de slabs de sa classe de taille :
- * allocation et liberation en temps constant, sans recherche.
+ * allocation et libération en temps constant, sans recherche.
  *
- * Au-delà — ou si l'alignement demande dépassé celui d'un objet — elle
+ * Au-delà — ou si l'alignement demandé dépasse celui d'un objet — elle
  * court-circuite le tas et va droit au gestionnaire de pages. Loger trois
  * kilooctets dans un slab d'une page n'aurait aucun intérêt, et le gestionnaire
- * binaire sait deja servir des blocs contigus alignes.
+ * binaire sait déjà servir des blocs contigus alignés.
  *
- * ## Retrouver la taille à la liberation
- *
+ * ## Retrouver la taille à la libération
  * `operator delete(void*)` existe sans taille : le tas doit pouvoir libérer
  * sans qu'on la lui rappelle. Plutôt qu'un en-tête devant chaque bloc — seize
  * octets perdus par allocation, et une occasion de corruption de plus — le tas
  * consulte les métadonnées de la trame :
+ *   - drapeau Slab posé : la page est un slab, son en-tête donne le cache ;
+ *   - sinon : grande allocation, et l'ordre du bloc est déjà celui qu'a
+ *     enregistré l'allocateur binaire.
  *
- *   - drapeau Slab pose : la page est un slab, son en-tête donne le cache ;
- *   - sinon : grande allocation, et l'ordre du bloc est deja celui qu'a
- *     enregistre l'allocateur binaire.
- *
- * Les métadonnées existent de toute façon, et cette information y était deja.
+ * Les métadonnées existent de toute façon, et cette information y était déjà.
  *
  * ## Composition
- *
  * La source de pages et la politique de verrouillage sont des paramètres de
  * type. Un cache par cœur (jalon 5) se substituera à la source globale sans
- * que ni les slabs ni le tas n'aient a changer.
+ * que ni les slabs ni le tas n'aient à changer.
  */
 
 #include <cstddef>
@@ -74,7 +70,7 @@ namespace kernel::memory {
         [[nodiscard]] bool IsReady() const { return m_source != nullptr; }
 
         /**
-         * @brief Alloue `size` octets alignes sur au moins `alignment`.
+         * @brief Alloue `size` octets alignés sur au moins `alignment`.
          * @returns nullptr si la mémoire manque.
          */
         [[nodiscard]] void* Allocate(std::size_t size,
@@ -82,7 +78,8 @@ namespace kernel::memory {
             if (m_source == nullptr) {
                 return nullptr;
             }
-            // Une demande nulle doit tout de meme rendre une adresse unique : la
+
+            // Une demande nulle doit tout de même rendre une adresse unique : la
             // norme interdit que deux allocations vivantes se confondent.
             if (size == 0) {
                 size = 1;
@@ -115,12 +112,12 @@ namespace kernel::memory {
             auto& metadata = m_source->Frames().Metadata();
 
             KERNEL_REQUIRE(metadata.Covers(page),
-                           "KernelHeap : liberation d'un pointeur hors du tas");
+                           "KernelHeap : libération d'un pointeur hors du tas");
 
             if (metadata.HasFlag(page, PageFlag::Slab)) {
                 SlabHeader* slab = Cache::HeaderOf(pointer);
                 KERNEL_REQUIRE(slab->magic == SlabHeader::MAGIC,
-                               "KernelHeap : page marquee slab sans en-tete valide");
+                               "KernelHeap : page marquée slab sans en-tête valide");
 
                 m_small_bytes -= slab->object_size;
                 static_cast<Cache*>(slab->owner)->Free(pointer);
@@ -131,7 +128,6 @@ namespace kernel::memory {
         }
 
         // --- État, pour le diagnostic et les tests ---
-
         [[nodiscard]] const Cache& CacheFor(std::size_t index) const {
             return m_caches[index];
         }
@@ -140,7 +136,7 @@ namespace kernel::memory {
         [[nodiscard]] std::size_t LargeBytes() const { return m_large_bytes; }
         [[nodiscard]] std::size_t LargeCount() const { return m_large_count; }
 
-        /// Rend à la source les slabs entièrement vides de tous les caches.
+        // Rend à la source les slabs entièrement vides de tous les caches.
         void Trim() {
             for (auto& cache : m_caches) {
                 cache.Trim();
@@ -159,8 +155,8 @@ namespace kernel::memory {
                 return nullptr;
             }
 
-            // Aucun drapeau Slab n'est pose : c'est précisément ce qui permettra
-            // a Deallocate de reconnaître une grande allocation.
+            // Aucun drapeau Slab n'est posé : c'est précisément ce qui permettra
+            // à Deallocate de reconnaître une grande allocation.
             m_large_bytes += pages * Page::SIZE;
             ++m_large_count;
 
@@ -171,10 +167,9 @@ namespace kernel::memory {
             auto& frames = m_source->Frames();
             const PhysicalPage page = Source::PointerToPage(pointer);
 
-            // L'ordre reel a ete enregistre par l'allocateur binaire : le
-            // redemander a l'appelant serait une occasion d'erreur de plus.
-            const std::uint64_t pages =
-                PagesInOrder(frames.Metadata().At(page).order);
+            // L'ordre réel a été enregistré par l'allocateur binaire : le
+            // redemander à l'appelant serait une occasion d'erreur de plus.
+            const std::uint64_t pages = PagesInOrder(frames.Metadata().At(page).order);
 
             m_large_bytes -= pages * Page::SIZE;
             --m_large_count;
@@ -182,25 +177,27 @@ namespace kernel::memory {
             frames.FreeOrder(page, 0);
         }
 
-        Source*     m_source = nullptr;
-        Cache       m_caches[SIZE_CLASS_COUNT];
+        Source*
+     m_source = nullptr;
+        Cache
+       m_caches[SIZE_CLASS_COUNT];
 
         std::size_t m_small_bytes = 0;
         std::size_t m_large_bytes = 0;
         std::size_t m_large_count = 0;
     };
 
-    /// Tas du noyau : source physique, verrou masquant les interruptions.
+    // Tas du noyau : source physique, verrou masquant les interruptions.
     using SystemHeap = KernelHeap<PhysicalPageSource>;
 
     /**
-     * @brief Met le tas en service. A appeler une fois, apres le VMM.
+     * @brief Met le tas en service. À appeler une fois, après le VMM.
      */
     MemoryStatus InitialiseHeap(PhysicalMemoryManager& frames);
 
-    /// Instance unique du noyau. Valide apres InitialiseHeap.
+    // Instance unique du noyau. Valide après InitialiseHeap.
     [[nodiscard]] SystemHeap& Heap();
-
     [[nodiscard]] bool IsHeapReady();
 
-} /* namespace kernel::memory */
+}
+ // namespace kernel::memory

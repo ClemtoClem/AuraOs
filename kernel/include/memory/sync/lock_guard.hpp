@@ -1,11 +1,11 @@
 #pragma once
 
 /**
- * @brief Prise de verrou a duree de vie liee à la portee.
+ * @brief Prise de verrou à durée de vie liée à la portée.
  *
- * Un `Unlock()` oublie sur un chemin d'erreur fige le cœur, et c'est le genre
+ * Un `Unlock()` oublié sur un chemin d'erreur fige le cœur, et c'est le genre
  * d'oubli qui ne se voit qu'en production. Le garde s'en charge : le verrou est
- * rendu à la sortie de la portee, quel qu'en soit le chemin.
+ * rendu à la sortie de la portée, quel qu'en soit le chemin.
  */
 
 #include <type_traits>
@@ -14,11 +14,11 @@
 namespace kernel::memory {
 
     /**
-     * @brief Tient un verrou pour la duree d'une portee.
+     * @brief Tient un verrou pour la durée d'une portée.
      *
      * Fonctionne avec tout type offrant Lock() et Unlock() : Spinlock,
      * IrqSpinlock, NullLock. C'est du polymorphisme statique — aucun appel
-     * indirect, et le garde disparait entierement a l'optimisation.
+     * indirect, et le garde disparaît entièrement à l'optimisation.
      */
     template <typename Lockable>
     class LockGuard {
@@ -29,8 +29,8 @@ namespace kernel::memory {
 
         ~LockGuard() { m_lockable.Unlock(); }
 
-        // Ni copie ni deplacement : deux gardes pour une seule prise
-        // relacheraient le verrou deux fois.
+        // Ni copie ni déplacement : deux gardes pour une seule prise
+        // relâcheraient le verrou deux fois.
         LockGuard(const LockGuard&)            = delete;
         LockGuard& operator=(const LockGuard&) = delete;
         LockGuard(LockGuard&&)                 = delete;
@@ -40,15 +40,15 @@ namespace kernel::memory {
         Lockable& m_lockable;
     };
 
-    /// Deduction : LockGuard garde(verrou);
+    // Déduction : LockGuard garde(verrou);
     template <typename Lockable>
     LockGuard(Lockable&) -> LockGuard<Lockable>;
 
     /**
-     * @brief Garde n'ayant pris le verrou que si celui-ci etait libre.
+     * @brief Garde n'ayant pris le verrou que si celui-ci était libre.
      *
-     * Utile la ou l'echec doit se traduire par un autre chemin plutot que par
-     * une attente : un allocateur qui bascule sur sa reserve globale quand son
+     * Utile là où l'échec doit se traduire par un autre chemin plutôt que par
+     * une attente : un allocateur qui bascule sur sa réserve globale quand son
      * cache local est en cours de remplissage, par exemple.
      */
     template <typename Lockable>
@@ -66,13 +66,14 @@ namespace kernel::memory {
         TryLockGuard(const TryLockGuard&)            = delete;
         TryLockGuard& operator=(const TryLockGuard&) = delete;
 
-        /// `true` si le verrou a effectivement ete pris.
+        // `true` si le verrou a effectivement été pris.
         [[nodiscard]] bool Owns() const { return m_owned; }
         explicit operator bool() const { return m_owned; }
 
     private:
         Lockable& m_lockable;
-        bool      m_owned;
+        bool
+      m_owned;
     };
 
     template <typename Lockable>
