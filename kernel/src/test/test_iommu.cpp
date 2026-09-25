@@ -51,7 +51,12 @@ namespace {
         return true;
     }
 
-    auto& bus = kernel::pci::Pci();
+    // Sans pont hôte lié, il n'y a pas d'énumérateur à interroger.
+    const auto trouve = kernel::pci::Pci();
+    if (trouve.IsNone()) {
+        return false;
+    }
+    auto& bus = *trouve.Value();
     if (!bus.IsReady()) {
         return false;
     }

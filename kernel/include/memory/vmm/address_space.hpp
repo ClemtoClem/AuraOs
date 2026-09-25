@@ -978,22 +978,36 @@ namespace kernel::memory {
          * retourner à l'allocateur qu'avec son dernier détenteur.
          */
         void UnmapPages(VirtualAddress start, std::uint64_t pages, bool release_frames) {
-            for (std::uint64_t index = 0; index < pages; ++index) {
-                const VirtualAddress address = start + index * Page::SIZE;
+            if (pages == 0) {
+                return;
+            }
 
-                if (release_frames) {
-                    const auto physical = Paging::Translate(m_root, address);
+            if (release_frames) {
+                for (std::uint64_t index = 0; index < pages; ++index) {
+                    const auto physical = Paging::Translate(m_root, start + index * Page::SIZE);
                     if (physical.IsSome()) {
                         m_frames->ReleaseReference(
                             PhysicalPage::Containing(physical.Unwrap()));
                     }
                 }
-                (void)Paging::Unmap(m_root, address, Page::SIZE);
             }
 
-            if (pages > 0) {
-                Tlb::Shootdown(VirtualRange::FromLength(start, pages * Page::SIZE));
-            }
+            // Un seul démappage pour toute la plage, et non page par page : une
+            // zone à support physique est projetée en blocs de 2 Mio ou 1 Gio
+            // dès que l'alignement le permet, et le parcoureur refuse — à juste
+            // titre — de retirer un bloc entier pour une demande de 4 Kio. Page
+            // par page, chaque refus passait inaperçu, et la zone quittait la
+            // table en laissant ses traductions actives derrière elle.
+            //
+            // Les appelants démappent toujours depuis le début d'une zone, sur
+            // sa longueur ou sur un préfixe peuplé page à page : aucun bloc ne
+            // peut déborder la plage. Si cela arrivait, continuer laisserait une
+            // traduction périmée — mieux vaut s'arrêter là.
+            const auto unmapped = Paging::Unmap(m_root, start, pages * Page::SIZE);
+            KERNEL_REQUIRE(unmapped.IsOk(),
+                           "AddressSpace : démappage incomplet, des traductions resteraient actives");
+
+            Tlb::Shootdown(VirtualRange::FromLength(start, pages * Page::SIZE));
         }
 
         // Une page déclarée mais absente, dont le contenu est chez le backend.

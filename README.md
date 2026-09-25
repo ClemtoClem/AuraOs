@@ -517,7 +517,7 @@ Deux branches du sous-système mémoire refusaient explicitement, faute de syst�
 
 **Suspendu à d'autres jalons**- [ ] **15.** Table de descripteurs par tâche — exige les fils du
   [§3.4](#ch-smp).
-- [ ] **16.** `devfs`, pour les commandes `device.*` et `driver.*` du userland.
+- [x] **16.** `devfs`, pour les commandes `device.*` et `driver.*` du userland — voir le [jalon 8](#todo-jalon8).
 - [ ] **17.** Un pilote sur support persistant, quand il y aura un pilote de bloc.
 
 <a id="todo-smp"></a>
@@ -651,42 +651,49 @@ Deux jalons, et l'ordre entre eux n'est pas négociable — voir [§3.7](#ch-dev
 
 Aucune machinerie de privilège n'est nécessaire : ce jalon est réalisable
 immédiatement, et il débloque à lui seul le support persistant et les commandes
-`device.*` du shell.
+`device.*` du shell. Le modèle vit dans `dev/`, à côté de l'énumérateur PCI, et
+`dev/dev.hpp` en est le point d'entrée unique.
 
-- [ ] **1.** `Device` (`device/device.hpp`) — l'instance détectée et ses
-  ressources brutes : plages MMIO, lignes d'interruption, ports, identité.
-- [ ] **2.** `Driver` (`device/driver.hpp`) — `Match(Device&)` et `Bind(Device&)`,
-  virtuels : l'ensemble des pilotes chargés se constitue à l'exécution.
-- [ ] **3.** `Bus` (`device/bus.hpp`) — `Scan()`, et la déclaration au registre
-  de ce qu'il a trouvé.
-- [ ] **4.** `DriverManager` (`device/manager.hpp`) — le registre, l'appariement,
-  et l'arborescence des périphériques.
-- [ ] **5.** `PlatformBus` depuis le Device Tree — le parcours existe déjà
-  (`kernel::DeviceTree`) ; il ne lui manque qu'un visiteur qui fabrique un
-  `Device` par nœud, à partir de `compatible`, `reg` et `interrupts`.
-- [ ] **6.** `PlatformBus` depuis l'ACPI sur x86_64 — le lecteur de tables
-  existe (`arch/x86_64/acpi.cpp`, écrit pour la MADT).
-- [ ] **7.** `PciBus` — espace de configuration par ports 0xCF8/0xCFC, puis
-  MMCONFIG. C'est le premier bus réellement énumérable, et celui qui justifie
-  tout le reste.
-- [ ] **8.** `lib::Span<T>` — préalable aux deux interfaces suivantes :
-  `Ref<T>` ne s'applique pas à un tableau, et `lib::Buffer` est un tampon de
-  pool, pas une vue. Voir [§3.7.4](#dev-interfaces).
-- [ ] **9.** `DeviceError` — un domaine, un type d'erreur : un secteur illisible
-  n'est pas une erreur de mémoire.
-- [ ] **10.** `BlockDevice` — `ReadBlocks` / `WriteBlocks` sur des vues mémoire,
-  numéro de secteur en `std::uint64_t`, sans imposer de `DmaBuffer`. C'est ce
-  qu'attend un système de fichiers persistant, donc l'échange sur fichier du
-  [jalon 7](#todo-fs).
-- [ ] **11.** `CharDevice` — flux d'octets, pour la console et les ports série.
-- [ ] **12.** `DevFs` monté sur `/dev` — un `FileSystem` de plus, rien d'autre :
-  `Inode` est déjà virtuel, `NodeKind::Device` existe déjà, et un nœud de
-  périphérique n'est qu'un inode dont `Read` et `Write` appellent le pilote.
-  Les accès non alignés d'un périphérique de bloc sont **refusés franchement** —
-  les aligner exigerait un cache de pages, qui n'existe pas.
-- [ ] **13.** Noms conviviaux — `/dev/disk0` est un **lien symbolique** vers le
-  nœud brut. Le mécanisme est écrit depuis le [jalon 7](#todo-fs) : une seule
-  instance de `Device`, autant de noms qu'on veut. Voir [§3.6.5](#fs-kinds).
+- [x] **1.** `Device` (`dev/device.hpp`) — l'instance détectée et ses
+  ressources brutes : plages MMIO, ports, lignes d'interruption, spécificateur
+  d'interruption Device Tree **brut** (non interprété, faute de domaine d'IRQ),
+  identité `compatible` ou PCI. Objet plat, noms copiés, adresse stable.
+- [x] **2.** `Driver` (`dev/driver.hpp`) — `Match(Device&)` et `Bind(Device&)`,
+  virtuels ; tables d'appariement `MatchCompatible` et `MatchPci` (jokers
+  `PCI_ANY`), sur le modèle de `of_device_id` et `pci_device_id`.
+- [x] **3.** `Bus` (`dev/bus.hpp`) — `Scan()`, et la déclaration au registre
+  de ce qu'il a trouvé ; chaque bus a une racine dans l'arborescence.
+- [x] **4.** `DriverManager` (`dev/manager.hpp`) — registre, appariement dans
+  les deux ordres d'arrivée, **liaison reportée** (`ProbeDeferred`, le
+  `-EPROBE_DEFER` de Linux) rejouée après chaque liaison réussie, `Bind`
+  appelé hors verrou (état `Probing`), retrait en cascade des descendants.
+- [x] **5.** `PlatformBus` depuis le Device Tree (`dev/buses/platform_bus.hpp`)
+  — un `Device` par nœud `compatible` non désactivé : enfants de la racine et
+  d'un `simple-bus` à `ranges` vide. Les nœuds sous une traduction non
+  identitaire sont comptés « hors de portée », jamais déclarés avec de fausses
+  adresses. Correction associée : le blob Device Tree est désormais **réservé**
+  dans la carte mémoire (il ne l'était sur aucune architecture).
+- [ ] **6.** `PlatformBus` depuis l'ACPI sur x86_64 — les périphériques ACPI se
+  décrivent en AML, qu'il faudrait interpréter ; seules les tables statiques
+  (MADT, HPET) sont lisibles aujourd'hui.
+- [x] **7.** `PciBus` (`dev/buses/pci_bus.hpp`) — traduit l'énumération
+  existante sans la refaire ; l'arbre suit les ponts ; un BAR mémoire non placé
+  (base nulle) n'est pas déclaré.
+- [x] **8.** `lib::Span<T>` (`lib/span.hpp`), et `lib::FixedString<N>`
+  (`lib/fixed_string.hpp`) pour fabriquer des noms sans allouer.
+- [x] **9.** `DeviceError` (`dev/error.hpp`), traduit vers `FsError` par le seul
+  devfs — qui gagne `NoDevice`, `IoError` et `InvalidArgument`.
+- [x] **10.** `BlockDevice` (`dev/block_device.hpp`) — interface non virtuelle :
+  alignement, bornes (sans débordement de `first + count`) et lecture seule
+  vérifiés une fois, le pilote ne fournit que `DoRead` / `DoWrite`.
+- [x] **11.** `CharDevice` (`dev/char_device.hpp`) — flux d'octets.
+- [x] **12.** `DevFs` monté sur `/dev` (`fs/devfs.hpp`) — nœuds publiés par les
+  pilotes seuls (`Create` refusé), accès bloc non alignés refusés, lecture
+  au-delà de la fin à zéro. `Withdraw` **attend** les opérations en cours : un
+  fichier ouvert sur un périphérique retiré rend `NoDevice`, sans jamais
+  toucher un pilote détruit.
+- [x] **13.** Noms conviviaux — `/dev/disk0` est un lien symbolique vers
+  `/dev/ram0`, posé par le pilote au premier `diskN` libre.
 - [ ] **14.** Projection d'un périphérique — un framebuffer qui implémente
   `PageProvider` se projette par le chemin écrit au [jalon 7](#todo-fs), sans
   une ligne de plus dans le sous-système mémoire, et sans exposer de `Read` ni
@@ -695,9 +702,62 @@ immédiatement, et il débloque à lui seul le support persistant et les command
   répertoires. C'est de l'introspection, pas du fonctionnement : après le reste.
 - [ ] **16.** Reprise des pilotes existants — GIC, PLIC, PIC, minuterie et
   consoles passent sous le modèle **sauf** ce dont l'amorçage a besoin avant
-  lui : voir la note du [§3.7.5](#dev-noyau-minimal).
-- [ ] **17.** Tests — énumération, appariement, `/dev` traversé par le VFS,
-  lecture-écriture d'un périphérique de bloc fictif.
+  lui : voir la note du [§3.7.5](#dev-noyau-minimal). *(partiel)* : la console
+  est **exposée** en `/dev/console` sans être reprise.
+- [x] **17.** Tests — 18 : `Span` et `FixedString` en phase `Core` ; 16 dans la
+  nouvelle phase `Device` (appariement sur un gestionnaire isolé, liaison
+  reportée, retrait en cascade, contrôles de bloc, `/dev` traversé par le VFS,
+  retrait sous un fichier ouvert, traduction PCI et Device Tree). 284 au total
+  sur x86_64, 259 sur AArch64 et RISC-V.
+
+- [x] **18.** Motif commun à tous les pilotes (`dev/driver.hpp`) — un pilote
+  n'écrit ni `Bind` ni `Unbind` : il écrit une `DriverInstance` (tables
+  `COMPATIBLE` ou `PCI_IDS`, fabrique `Create` faillible, destructeur qui rend
+  tout), et `InstanceDriver<T>` fait le reste ; le concept
+  `DriverInstanceType` refuse à la compilation un pilote qui s'en écarte.
+  Deux briques RAII l'accompagnent : `lib::Box<T>` (propriétaire unique,
+  allocation faillible) et `fs::Publication` (un nœud `/dev` retiré à sa
+  destruction).
+- [x] **19.** Le PCI devient un pilote comme les autres — `PciHostBridge`
+  (`dev/drivers/pci_host.hpp`) énumère à la liaison et déclare les fonctions ;
+  au détachement il les retire, puis ses fenêtres ECAM sont démappées par le
+  destructeur de leur `MmioRegion` (elles étaient jusqu'ici « jamais
+  détruites »). `pci::Pci()` rend désormais une `Option`, et le modèle de
+  périphériques est mis en service avant l'IOMMU.
+- [x] **20.** Correction mise au jour par le point 19 :
+  `AddressSpace::UnmapPages` démappait page par page une zone à support
+  physique projetée en blocs de 2 Mio, et ignorait le refus du parcoureur —
+  la zone quittait la table en laissant ses traductions actives. 286 tests
+  sur x86_64, 261 sur AArch64 et RISC-V.
+
+- [x] **21.** Pilotes essentiels, identiques sur les trois architectures
+  (`dev/virtio/`, `dev/drivers/`) :
+  - **cœur virtio 1.x** — contrat `virtio::Transport`, file « split » tenue dans
+    une page DMA, négociation de §3.1.1 ; RAII `DmaAccess` (maître de bus,
+    domaine IOMMU) et `Activation` (réinitialisation à la destruction) ;
+  - **transport virtio-mmio** (fenêtres `virtio,mmio` du Device Tree, AArch64
+    et RISC-V) et **transport virtio-pci moderne** (capacités vendor, x86_64).
+    Chacun déclare un `Device` `virtio,device<ID>` — le binding officiel — que
+    les pilotes de périphérique apparient par leur table `COMPATIBLE` ;
+  - **virtio-blk** → `/dev/vda`, `/dev/disk1` : le premier stockage persistant ;
+  - **virtio-rng** → `/dev/hwrng` : l'entropie de l'hôte ;
+  - **rtc** → `/dev/rtc` : l'horloge murale de la HAL, en texte ISO 8601.
+
+  Les pilotes virtio ont besoin de l'allocateur DMA, mis en service après le
+  modèle : leur liaison rend `ProbeDeferred`, et `kmain` appelle
+  `RetryDeferred` une fois le DMA prêt. Limites assumées : interface legacy
+  refusée (d'où `-global virtio-mmio.force-legacy=false`), files par
+  scrutation faute de domaines d'interruptions et de MSI-X. Le Makefile
+  branche un disque d'un mébioctet signé `AURAOS-DISK-v1` (recréé à chaque
+  `make test`, conservé par `make run`) et une source d'entropie. 291 tests
+  sur x86_64, 266 sur AArch64 et RISC-V.
+
+Pilotes intégrés, tous tirés d'une `DriverInstance` : `mem` (`null`, `zero`,
+`full`), `console`, `ramdisk` (disque en RAM d'un mégaoctet, trames non
+contiguës), `rtc`, `pci-host`, `virtio-mmio`, `virtio-pci`, `virtio-blk`,
+`virtio-rng`. Prochaine étape
+naturelle : un système de fichiers persistant au-dessus de `/dev/vda`, puis
+l'échange sur fichier du jalon 6.
 
 <a id="todo-jalon9"></a>
 

@@ -28,6 +28,9 @@ namespace kernel::fs {
         PermissionDenied,   /// L'opération n'est pas permise par le mode d'ouverture ou les droits.
         NotSupported,       /// Le pilote ne sait pas faire — un tmpfs n'a pas de liens symboliques.
         InvalidState,       /// État incohérent : système de fichiers non initialisé, descripteur mort.
+        NoDevice,           /// Le nœud désigne un périphérique absent : retiré, ou son pilote détaché.
+        IoError,            /// Le périphérique a échoué pendant le transfert.
+        InvalidArgument,    /// Paramètre refusé : accès non aligné à un périphérique de bloc.
     };
 
     /// Message lisible, pour les diagnostics et le shell.

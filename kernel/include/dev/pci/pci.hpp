@@ -17,11 +17,12 @@
  * profondeur est bornée. Sans eux, une boucle dans les numéros de bus fait
  * tourner l'amorçage indéfiniment, sans le moindre message.
  *
- * ## Pas d'allocation
- * Les fonctions trouvées vont dans un tableau statique. C'est volontaire :
- * l'énumération a lieu avant l'IOMMU, qui est elle-même un sous-système
- * mémoire, et faire dépendre la découverte du tas créerait exactement le genre
- * de cycle que la conception cherche à éviter.
+ * ## Un objet du pilote, pas un global
+ * L'énumérateur appartient à l'instance du pilote de pont hôte
+ * (`dev/drivers/pci_host.hpp`), qui le crée à la liaison et le détruit au
+ * détachement — fenêtres ECAM démappées comprises. Les fonctions trouvées
+ * restent dans un tableau de taille fixe, **dans** l'objet : l'énumération
+ * n'alloue rien au-delà de l'instance elle-même.
  */
 
 #include <cstddef>
@@ -146,13 +147,17 @@ namespace kernel::pci {
 
         // Un bit par bus et par segment, pour ne jamais redescendre deux fois.
         std::uint8_t m_visited[MAX_SEGMENTS][256 / 8]{};
-        bool
-         m_ready = false;
+        bool         m_ready = false;
     };
 
-    // Instance unique du noyau. Valide après InitialisePci.
-    [[nodiscard]] PciBus& Pci();
-    memory::MemoryStatus InitialisePci();
+    /**
+     * @brief L'énumérateur du pont hôte lié.
+     *
+     * @returns `NONE` tant qu'aucun pilote ne s'est saisi du pont hôte — une
+     *          machine sans PCI, ou un modèle de périphériques pas encore en
+     *          service. Le pointeur cesse d'être valide au détachement.
+     */
+    [[nodiscard]] lib::Option<PciBus*> Pci();
 
 }
  // namespace kernel::pci

@@ -32,7 +32,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <new>
 
 #include "dev/pci/pci_address.hpp"
 #include "lib/option.hpp"
@@ -43,12 +42,9 @@ namespace kernel::pci {
 
     // Comment l'espace de configuration est atteint.
     enum class ConfigMechanism : std::uint8_t {
-        None,
-   ///< Aucun accès : la machine n'a pas de bus PCI.
-        PortIo,
- ///< Ports 0xCF8 / 0xCFC. x86_64 uniquement, 256 octets.
-        Ecam,
-   ///< Fenêtre projetée en mémoire. 4096 octets.
+        None,   ///< Aucun accès : la machine n'a pas de bus PCI.
+        PortIo, ///< Ports 0xCF8 / 0xCFC. x86_64 uniquement, 256 octets.
+        Ecam,   ///< Fenêtre projetée en mémoire. 4096 octets.
     };
 
     [[nodiscard]] const char* Describe(ConfigMechanism mechanism);
@@ -57,7 +53,7 @@ namespace kernel::pci {
      * @brief Fenêtre de configuration d'un segment PCI.
      *
      * Propriété : la fenêtre possède sa projection MMIO, jamais les trames —
-     * celles-ci appartiennent au pont hôte.
+     * celles-ci appartiennent au pont hôte. Sa destruction démappe.
      */
     class ConfigSpace {
     public:
@@ -129,26 +125,18 @@ namespace kernel::pci {
                                                          std::uint16_t offset) const;
 
         /**
-         * @brief Projection de la fenêtre, bâtie par placement new et **jamais détruite**.
-         * 
-         * Un `MmioRegion` porte un destructeur qui démappe. Un objet global qui
-         * en contiendrait un ferait réclamer `__cxa_atexit` à l'édition de
-         * liens, que le noyau ne fournit pas — et n'a aucune raison de fournir,
-         * puisqu'il n'exécute aucun constructeur statique.
-         * 
-         * Le démappage n'aurait de toute façon pas de sens : la fenêtre de
-         * configuration vit aussi longtemps que la machine. Le même procédé sert
-         * déjà aux registres du Local APIC.
+         * @brief Projection de la fenêtre, possédée par la fenêtre elle-même.
+         *
+         * Un membre ordinaire, démappé par son destructeur : la fenêtre vit
+         * dans l'instance du pilote de pont hôte, et disparaît avec elle
+         * quand le pilote se détache. Invalide sur un accès par ports.
          */
-        alignas(memory::MmioRegion) std::uint8_t m_storage[sizeof(memory::MmioRegion)]{};
-        memory::MmioRegion* m_window = nullptr;
+        memory::MmioRegion m_window{};
 
         ConfigMechanism m_mechanism = ConfigMechanism::None;
         std::uint16_t   m_segment   = 0;
-        std::uint8_t
-    m_bus_start = 0;
-        std::uint8_t
-    m_bus_end   = 0;
+        std::uint8_t    m_bus_start = 0;
+        std::uint8_t    m_bus_end   = 0;
     };
 
 }

@@ -65,3 +65,10 @@ ARCH_QEMU_MACHINE := -machine virt,gic-version=$(GIC) -cpu cortex-a72 -m 128
 ARCH_QEMU_DISPLAY := -display sdl
 ARCH_QEMU_I2C     :=
 ARCH_QEMU_TEST    := -no-reboot
+
+# Périphériques virtio sur les fenêtres MMIO de la machine `virt`. QEMU les
+# présente par défaut en interface legacy (version 1 des registres), que le
+# noyau ne prend pas en charge : on exige la version moderne.
+ARCH_VIRTIO_BLK     := virtio-blk-device
+ARCH_VIRTIO_RNG     := virtio-rng-device
+ARCH_VIRTIO_GLOBALS := -global virtio-mmio.force-legacy=false

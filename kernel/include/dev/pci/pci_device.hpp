@@ -92,8 +92,7 @@ namespace kernel::pci {
          * une machine sans IOMMU, reste vrai pour tout le monde.
          */
         static constexpr std::uint8_t HAS_NO_UNIT = 0xFF;
-        std::uint8_t
-                  iommu_unit  = HAS_NO_UNIT;
+        std::uint8_t                  iommu_unit  = HAS_NO_UNIT;
 
         [[nodiscard]] bool IsValid() const { return vendor != INVALID_VENDOR; }
 

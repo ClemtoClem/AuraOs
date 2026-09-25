@@ -28,6 +28,7 @@ const char* PhaseName(Phase phase) {
        return "Pci";
     case Phase::Iommu:
      return "Iommu";
+    case Phase::Device: return "Device";
     case Phase::Smp:
        return "Smp";
     case Phase::Late:

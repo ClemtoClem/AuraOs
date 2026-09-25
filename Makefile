@@ -205,8 +205,33 @@ else
 QEMU_NUMA :=
 endif
 
+# ----------------------------------------------------------------------------
+# Périphériques virtio : un disque et une source d'entropie
+# ----------------------------------------------------------------------------
+# Les mêmes sur les trois architectures ; seul le transport change, et chaque
+# arch.mk le nomme (`virtio-blk-pci` sur PC, `virtio-blk-device` sur `virt`).
+#
+# Le disque est une image brute d'un mébioctet, dont le premier secteur porte
+# une signature que les tests relisent. `make run` la garde d'une session à
+# l'autre — c'est un disque —, `make test` la recrée à chaque passage pour que
+# les tests partent toujours du même contenu.
+DISK_IMG       := $(BUILDDIR)/disk-$(ARCH).img
+DISK_SIGNATURE := AURAOS-DISK-v1
+
+define make-disk-image
+	@mkdir -p $(dir $(DISK_IMG))
+	@rm -f $(DISK_IMG)
+	@truncate -s 1M $(DISK_IMG)
+	@printf '$(DISK_SIGNATURE)' | dd of=$(DISK_IMG) conv=notrunc status=none
+endef
+
+QEMU_VIRTIO := $(ARCH_VIRTIO_GLOBALS) \
+			   -drive file=$(DISK_IMG),if=none,format=raw,id=disk0 \
+			   -device $(ARCH_VIRTIO_BLK),drive=disk0 \
+			   -device $(ARCH_VIRTIO_RNG)
+
 # QEMU_OPTS reste surchargeable en ligne de commande pour une session ponctuelle.
-QEMU_OPTS ?= $(ARCH_QEMU_MACHINE) $(ARCH_QEMU_DISPLAY) $(ARCH_QEMU_I2C)
+QEMU_OPTS ?= $(ARCH_QEMU_MACHINE) $(ARCH_QEMU_DISPLAY) $(ARCH_QEMU_I2C) $(QEMU_VIRTIO)
 
 # L'accélération matérielle n'à de sens que si la machine émulée est celle de
 # l’hôte : elle est donc réservée au x86_64 sur un hôte x86_64.
@@ -247,7 +272,7 @@ ONLINE_MARKER := \[SMP\] cœurs en ligne : $(CPUS)/$(CPUS)
 TEST_TIMEOUT  ?= $(or $(ARCH_TEST_TIMEOUT),30)
 TEST_LOG       = $(LOGDIR)/$(ARCH)-serial.log
 
-.PHONY: all world kernel image run test test-all clean re help archs \
+.PHONY: all world kernel image run test test-all clean re help archs disk-image \
 		$(addprefix run-,$(ARCHS)) $(addprefix test-,$(ARCHS)) \
 		$(addprefix build-,$(ARCHS))
 
@@ -352,9 +377,15 @@ $(ISO): $(KERNEL_BIN) $(GRUBCFG)
 # Execution interactive
 # ----------------------------------------------------------------------------
 run: $(BOOT_ARTIFACT)
+	@if [ ! -f $(DISK_IMG) ]; then $(MAKE) --no-print-directory ARCH=$(ARCH) disk-image; fi
 	@echo "== Démarrage de $(ARCH) sous $(QEMU) =="
 	env -u GTK_PATH -u GTK_IM_MODULE_FILE \
 		$(QEMU) $(QEMU_BOOT) $(QEMU_SMP) $(QEMU_NUMA) $(QEMU_CPU_OPTS) $(QEMU_OPTS)
+
+# Recrée l'image disque vierge, signature comprise.
+disk-image:
+	$(make-disk-image)
+	@echo "[DISK]   $(DISK_IMG)"
 
 # Raccourcis : make run-aarch64, make run-riscv64, ...
 $(addprefix run-,$(ARCHS)):
@@ -366,9 +397,10 @@ $(addprefix run-,$(ARCHS)):
 test: $(BOOT_ARTIFACT)
 	@mkdir -p $(LOGDIR)
 	@rm -f $(TEST_LOG)
+	$(make-disk-image)
 	@printf '[TEST]   %-8s %s cœur(s), %s nœud(s), %ss max... ' '$(ARCH)' '$(CPUS)' '$(NODES)' '$(TEST_TIMEOUT)'
 	@timeout $(TEST_TIMEOUT) $(QEMU) $(QEMU_BOOT) $(ARCH_QEMU_MACHINE) $(QEMU_SMP) \
-		$(QEMU_NUMA) \
+		$(QEMU_NUMA) $(QEMU_VIRTIO) \
 		$(ARCH_QEMU_TEST) -display none -serial file:$(TEST_LOG) \
 		>/dev/null 2>&1 || true
 	@if ! grep -aq '$(TEST_MARKER)' $(TEST_LOG) 2>/dev/null; then \
@@ -454,7 +486,8 @@ help:
 	@echo "  make ARCH=riscv64 SV=48   Bâtitt la pagination Sv48 (4 niveaux) au lieu de Sv39"
 	@echo ""
 	@echo "Exécution :"
-	@echo "  make run ARCH=<arch> Démarre QEMU sur l'image choisie"
+	@echo "  make run ARCH=<arch> Démarre QEMU sur l'image choisie (disque virtio conservé)"
+	@echo "  make disk-image      Recrée le disque virtio vierge de l'architecture"
 	@echo "  make run-<arch>      Idem, en raccourci"
 	@echo ""
 	@echo "Tests :"

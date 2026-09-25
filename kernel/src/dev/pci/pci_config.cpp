@@ -73,8 +73,7 @@ memory::MemoryStatus ConfigSpace::Initialise(std::uint16_t segment,
         if (window.IsError()) {
             return lib::Err(window.Error());
         }
-        m_window = new (static_cast<void*>(m_storage))
-            memory::MmioRegion(static_cast<memory::MmioRegion&&>(window.Value()));
+        m_window    = std::move(window.Value());
         m_mechanism = ConfigMechanism::Ecam;
         return {};
     }
@@ -115,7 +114,7 @@ memory::VirtualAddress ConfigSpace::EcamAddress(const PciAddress& address,
     const std::uint64_t function_offset =
         static_cast<std::uint64_t>(address.DeviceFunction()) << 12;
 
-    return m_window->Base() + bus_offset + function_offset + offset;
+    return m_window.Base() + bus_offset + function_offset + offset;
 }
 
 // ============================================================================
@@ -185,7 +184,7 @@ memory::MemoryStatus ConfigSpace::Write32(const PciAddress& address,
 
     if (m_mechanism == ConfigMechanism::Ecam) {
         memory::Register<std::uint32_t>{EcamAddress(address, offset)}.Write(value);
-        m_window->Barrier();
+        m_window.Barrier();
         return {};
     }
 
@@ -204,7 +203,7 @@ memory::MemoryStatus ConfigSpace::Write16(const PciAddress& address,
 
     if (m_mechanism == ConfigMechanism::Ecam) {
         memory::Register<std::uint16_t>{EcamAddress(address, offset)}.Write(value);
-        m_window->Barrier();
+        m_window.Barrier();
         return {};
     }
 
@@ -224,7 +223,7 @@ memory::MemoryStatus ConfigSpace::Write8(const PciAddress& address,
 
     if (m_mechanism == ConfigMechanism::Ecam) {
         memory::Register<std::uint8_t>{EcamAddress(address, offset)}.Write(value);
-        m_window->Barrier();
+        m_window.Barrier();
         return {};
     }
 

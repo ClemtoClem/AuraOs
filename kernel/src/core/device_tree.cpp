@@ -58,6 +58,17 @@ std::uint64_t ReadCells(const std::uint8_t* source, std::uint32_t cells) {
     return (cells >= 2) ? ReadBe64(source) : ReadBe32(source);
 }
 
+std::uint32_t BlobSize(std::uintptr_t address) {
+    if (address == 0) {
+        return 0;
+    }
+    const auto* header = reinterpret_cast<const Header*>(address);
+    if (ReadBe32(&header->magic) != MAGIC) {
+        return 0;
+    }
+    return ReadBe32(&header->total_size);
+}
+
 bool NodeNameMatches(const char* name, const char* prefix) {
     while (*prefix != '\0') {
         if (*name != *prefix) {

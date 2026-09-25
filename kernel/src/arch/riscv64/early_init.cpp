@@ -211,6 +211,11 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     detail::AddMemoryRegion(info.kernel_start, info.kernel_end - info.kernel_start,
                             MemoryType::KernelImage);
 
+    // Le blob lui-même, que OpenSBI place en haut de la RAM : le bus de
+    // plateforme le relit après la mise en service du gestionnaire physique.
+    detail::AddMemoryRegion(arg1, kernel::DeviceTree::BlobSize(static_cast<std::uintptr_t>(arg1)),
+                            MemoryType::Reserved);
+
     return true;
 }
 

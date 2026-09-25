@@ -48,6 +48,7 @@ namespace kernel::test {
         Pci,        ///< Énumération du bus PCI.
         Dma,        ///< DMA et MMIO.
         Iommu,      ///< IOMMU.
+        Device,     ///< Modèle de périphériques, devfs.
         Smp,        ///< Caches per-CPU, contention.
         Late,       ///< COW, allocation paresseuse, mmap.
         Count       ///< Sentinelle : nombre de phases.

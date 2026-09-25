@@ -53,6 +53,14 @@ namespace kernel::DeviceTree {
      * @returns `false` si le blob est absent, de magic invalide ou corrompu.
      */
     bool Parse(std::uintptr_t address, Visitor visitor, void* user);
+
+    /**
+     * @brief Taille totale du blob, en-tête compris.
+     * @returns 0 si aucun blob valide ne se trouve à cette adresse — c'est
+     *          aussi ce qui distingue une machine décrite par Device Tree
+     *          d'une autre.
+     */
+    std::uint32_t BlobSize(std::uintptr_t address);
     // --- Lecture des entiers gros-boutistes du blob ---
     std::uint32_t ReadBe32(const void* source);
     std::uint64_t ReadBe64(const void* source);

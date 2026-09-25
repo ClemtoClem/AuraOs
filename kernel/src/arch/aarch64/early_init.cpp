@@ -234,6 +234,13 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     detail::AddMemoryRegion(info.kernel_start, info.kernel_end - info.kernel_start,
                             MemoryType::KernelImage);
 
+    // Le blob lui-même : QEMU le dépose en RAM utilisable, et rien ne
+    // l'annonçait jusqu'ici. Il ne servait qu'à l'amorçage ; le bus de
+    // plateforme le relit après la mise en service du gestionnaire physique,
+    // qui l'aurait distribué entre-temps.
+    detail::AddMemoryRegion(arg1, kernel::DeviceTree::BlobSize(static_cast<std::uintptr_t>(arg1)),
+                            MemoryType::Reserved);
+
     return true;
 }
 

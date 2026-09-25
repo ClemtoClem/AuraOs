@@ -16,6 +16,9 @@ const char* Describe(FsError error) {
     case FsError::PermissionDenied: return "operation interdite";
     case FsError::NotSupported:     return "operation non prise en charge";
     case FsError::InvalidState:     return "etat incoherent";
+    case FsError::NoDevice:         return "peripherique absent";
+    case FsError::IoError:          return "erreur d'entree-sortie";
+    case FsError::InvalidArgument:  return "argument invalide";
     }
     return "?";
 }

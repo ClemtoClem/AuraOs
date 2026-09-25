@@ -67,7 +67,12 @@ REGISTER_TEST(pci, l_identite_iommu_suit_l_adresse, kernel::test::Phase::Pci, 1)
 // État du bus
 // ============================================================================
 REGISTER_TEST(pci, le_bus_est_dans_un_etat_coherent, kernel::test::Phase::Pci, 10) {
-    auto& bus = kernel::pci::Pci();
+    // Sans pont hôte lié, il n'y a pas d'énumérateur à interroger.
+    const auto trouve = kernel::pci::Pci();
+    if (trouve.IsNone()) {
+        return;
+    }
+    auto& bus = *trouve.Value();
 
     if (!bus.IsReady()) {
         // Une machine sans PCI est une machine valide. Elle ne doit simplement
@@ -89,7 +94,12 @@ REGISTER_TEST(pci, le_bus_est_dans_un_etat_coherent, kernel::test::Phase::Pci, 1
 }
 
 REGISTER_TEST(pci, aucun_fantome_n_est_retenu, kernel::test::Phase::Pci, 11) {
-    auto& bus = kernel::pci::Pci();
+    // Sans pont hôte lié, il n'y a pas d'énumérateur à interroger.
+    const auto trouve = kernel::pci::Pci();
+    if (trouve.IsNone()) {
+        return;
+    }
+    auto& bus = *trouve.Value();
     if (!bus.IsReady()) {
         return;
     }
@@ -105,7 +115,12 @@ REGISTER_TEST(pci, aucun_fantome_n_est_retenu, kernel::test::Phase::Pci, 11) {
 }
 
 REGISTER_TEST(pci, chaque_fonction_est_unique, kernel::test::Phase::Pci, 12) {
-    auto& bus = kernel::pci::Pci();
+    // Sans pont hôte lié, il n'y a pas d'énumérateur à interroger.
+    const auto trouve = kernel::pci::Pci();
+    if (trouve.IsNone()) {
+        return;
+    }
+    auto& bus = *trouve.Value();
     if (!bus.IsReady()) {
         return;
     }
@@ -121,7 +136,12 @@ REGISTER_TEST(pci, chaque_fonction_est_unique, kernel::test::Phase::Pci, 12) {
 }
 
 REGISTER_TEST(pci, le_pont_hote_repond, kernel::test::Phase::Pci, 13) {
-    auto& bus = kernel::pci::Pci();
+    // Sans pont hôte lié, il n'y a pas d'énumérateur à interroger.
+    const auto trouve = kernel::pci::Pci();
+    if (trouve.IsNone()) {
+        return;
+    }
+    auto& bus = *trouve.Value();
     if (!bus.IsReady() || bus.DeviceCount() == 0) {
         return;
     }
@@ -142,7 +162,12 @@ REGISTER_TEST(pci, le_pont_hote_repond, kernel::test::Phase::Pci, 13) {
 // Registres d'adresse de base
 // ============================================================================
 REGISTER_TEST(pci, les_fenetres_sont_bien_formees, kernel::test::Phase::Pci, 20) {
-    auto& bus = kernel::pci::Pci();
+    // Sans pont hôte lié, il n'y a pas d'énumérateur à interroger.
+    const auto trouve = kernel::pci::Pci();
+    if (trouve.IsNone()) {
+        return;
+    }
+    auto& bus = *trouve.Value();
     if (!bus.IsReady()) {
         return;
     }
@@ -169,7 +194,12 @@ REGISTER_TEST(pci, les_fenetres_sont_bien_formees, kernel::test::Phase::Pci, 20)
 }
 
 REGISTER_TEST(pci, le_sondage_ne_laisse_pas_de_trace, kernel::test::Phase::Pci, 21) {
-    auto& bus = kernel::pci::Pci();
+    // Sans pont hôte lié, il n'y a pas d'énumérateur à interroger.
+    const auto trouve = kernel::pci::Pci();
+    if (trouve.IsNone()) {
+        return;
+    }
+    auto& bus = *trouve.Value();
     if (!bus.IsReady()) {
         return;
     }
@@ -203,7 +233,12 @@ REGISTER_TEST(pci, le_sondage_ne_laisse_pas_de_trace, kernel::test::Phase::Pci, 
 // Accès à l'espace de configuration
 // ============================================================================
 REGISTER_TEST(pci, les_acces_mal_formes_sont_refuses, kernel::test::Phase::Pci, 30) {
-    auto& bus = kernel::pci::Pci();
+    // Sans pont hôte lié, il n'y a pas d'énumérateur à interroger.
+    const auto trouve = kernel::pci::Pci();
+    if (trouve.IsNone()) {
+        return;
+    }
+    auto& bus = *trouve.Value();
     if (!bus.IsReady() || bus.DeviceCount() == 0) {
         return;
     }
@@ -232,7 +267,12 @@ REGISTER_TEST(pci, les_acces_mal_formes_sont_refuses, kernel::test::Phase::Pci, 
 }
 
 REGISTER_TEST(pci, l_etendue_suit_le_mecanisme, kernel::test::Phase::Pci, 31) {
-    auto& bus = kernel::pci::Pci();
+    // Sans pont hôte lié, il n'y a pas d'énumérateur à interroger.
+    const auto trouve = kernel::pci::Pci();
+    if (trouve.IsNone()) {
+        return;
+    }
+    auto& bus = *trouve.Value();
     if (!bus.IsReady()) {
         return;
     }
@@ -249,7 +289,12 @@ REGISTER_TEST(pci, l_etendue_suit_le_mecanisme, kernel::test::Phase::Pci, 31) {
 }
 
 REGISTER_TEST(pci, la_maitrise_du_bus_se_demande, kernel::test::Phase::Pci, 32) {
-    auto& bus = kernel::pci::Pci();
+    // Sans pont hôte lié, il n'y a pas d'énumérateur à interroger.
+    const auto trouve = kernel::pci::Pci();
+    if (trouve.IsNone()) {
+        return;
+    }
+    auto& bus = *trouve.Value();
     if (!bus.IsReady() || bus.DeviceCount() == 0) {
         return;
     }
@@ -277,14 +322,14 @@ REGISTER_TEST(pci, la_maitrise_du_bus_se_demande, kernel::test::Phase::Pci, 32) 
 // Découverte matérielle
 // ============================================================================
 REGISTER_TEST(pci, la_decouverte_materielle, kernel::test::Phase::Pci, 90) {
-    auto& bus = kernel::pci::Pci();
-
     kernel::Console::Printf("\n  --- Périphériques PCI ---\n");
 
-    if (!bus.IsReady()) {
+    const auto trouve = kernel::pci::Pci();
+    if (trouve.IsNone() || !trouve.Value()->IsReady()) {
         kernel::Console::Printf("  Aucun bus PCI sur cette machine.\n");
         return;
     }
+    auto& bus = *trouve.Value();
 
     for (std::size_t index = 0; index < bus.SegmentCount(); ++index) {
         const auto& config = bus.SegmentAt(index);

@@ -75,4 +75,11 @@ ARCH_QEMU_I2C     :=
 # OpenSBI affiche sa propre banniere avant de nous passer la main : le demarrage
 # automatise a besoin de plus de temps que sur les autres architectures.
 ARCH_QEMU_TEST    := -no-reboot
+
+# Périphériques virtio sur les fenêtres MMIO de la machine `virt`. QEMU les
+# présente par défaut en interface legacy (version 1 des registres), que le
+# noyau ne prend pas en charge : on exige la version moderne.
+ARCH_VIRTIO_BLK     := virtio-blk-device
+ARCH_VIRTIO_RNG     := virtio-rng-device
+ARCH_VIRTIO_GLOBALS := -global virtio-mmio.force-legacy=false
 ARCH_TEST_TIMEOUT := 30

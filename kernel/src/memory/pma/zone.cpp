@@ -12,27 +12,24 @@ namespace {
 
 const char* Describe(PhysicalZone zone) {
     switch (zone) {
-    case PhysicalZone::DMA:    return "DMA";
-    case PhysicalZone::DMA32:  return "DMA32";
-    case PhysicalZone::Normal: return "Normal";
-    case PhysicalZone::Count:  break;
+        case PhysicalZone::DMA:    return "DMA";
+        case PhysicalZone::DMA32:  return "DMA32";
+        case PhysicalZone::Normal: return "Normal";
+        case PhysicalZone::Count:  break;
     }
     return "?";
 }
 
 PhysicalRange PhysicalMemoryManager::ZoneRange(PhysicalZone zone) {
     switch (zone) {
-    case PhysicalZone::DMA:
-        return PhysicalRange::FromBounds(PhysicalAddress{0},
-                                         PhysicalAddress{arch::Memory::DMA_LIMIT});
-    case PhysicalZone::DMA32:
-        return PhysicalRange::FromBounds(PhysicalAddress{arch::Memory::DMA_LIMIT},
-                                         PhysicalAddress{arch::Memory::DMA32_LIMIT});
-    case PhysicalZone::Normal:
-        return PhysicalRange::FromBounds(PhysicalAddress{arch::Memory::DMA32_LIMIT},
-                                         PhysicalAddress{PhysicalAddress::MAXIMUM});
-    case PhysicalZone::Count:
-        break;
+        case PhysicalZone::DMA:
+            return PhysicalRange::FromBounds(PhysicalAddress{0}, PhysicalAddress{arch::Memory::DMA_LIMIT});
+        case PhysicalZone::DMA32:
+            return PhysicalRange::FromBounds(PhysicalAddress{arch::Memory::DMA_LIMIT}, PhysicalAddress{arch::Memory::DMA32_LIMIT});
+        case PhysicalZone::Normal:
+            return PhysicalRange::FromBounds(PhysicalAddress{arch::Memory::DMA32_LIMIT}, PhysicalAddress{PhysicalAddress::MAXIMUM});
+        case PhysicalZone::Count:
+            break;
     }
     return PhysicalRange{};
 }

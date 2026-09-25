@@ -27,14 +27,14 @@ MemoryStatus PageMetadataTable::Initialise(PhysicalRange covered,
     auto* entries = reinterpret_cast<PageMetadata*>(
         static_cast<std::uintptr_t>(storage.Value().Value()));
 
-    // Construction explicite : la memoire rendue par l'allocateur d'amorçage est
-    // nulle, mais NO_FRAME ne l'est pas — un chainage laisse a zero designerait
+    // Construction explicite : la mémoire rendue par l'allocateur d'amorçage est
+    // nulle, mais NO_FRAME ne l'est pas — un chaînage laisse a zero désignerait
     // la trame zero au lieu de « aucune ».
     for (std::uint64_t index = 0; index < count; ++index) {
         PageMetadata* entry = new (static_cast<void*>(&entries[index])) PageMetadata{};
-        // Reservee par defaut : une trame ne devient distribuable que lorsque
-        // l'allocateur la recoit explicitement. L'oubli inverse — tout libre par
-        // defaut — distribuerait l'image du noyau.
+        // Réservée par défaut : une trame ne devient distribuable que lorsque
+        // l'allocateur la reçoit explicitement. L'oubli inverse — tout libre par
+        // défaut — distribuerait l'image du noyau.
         entry->flags = static_cast<std::uint16_t>(PageFlag::Reserved);
     }
 

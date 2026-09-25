@@ -55,6 +55,12 @@ ARCH_QEMU_I2C     := -device i2c-echo,address=0x48
 # relancerait la machine en boucle au lieu de faire échouer le test.
 ARCH_QEMU_TEST    := -no-reboot
 
+# Périphériques virtio sur le bus PCI. QEMU les expose en fonctions
+# « transitionnelles » : le pilote n'en emploie que l'interface moderne.
+ARCH_VIRTIO_BLK     := virtio-blk-pci
+ARCH_VIRTIO_RNG     := virtio-rng-pci
+ARCH_VIRTIO_GLOBALS :=
+
 # --- Contrôle apres edition de liens ---
 # GRUB ne cherche l'en-tête Multiboot2 que dans les 32768 premiers octets de
 # l'image. Il suffit d'un objet sur-aligne — un `alignas` de 128 Kio sur un

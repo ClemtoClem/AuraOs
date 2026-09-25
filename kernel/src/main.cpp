@@ -26,7 +26,7 @@
 #include "fs/vfs.hpp"
 #include "memory/pma/numa.hpp"
 #include "memory/pma/zone.hpp"
-#include "dev/pci/pci.hpp"
+#include "dev/dev.hpp"
 #include "memory/dma/dma_allocator.hpp"
 #include "memory/dma/iommu.hpp"
 #include "memory/heap/kernel_heap.hpp"
@@ -340,21 +340,38 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
         }
     }
 
-    // --- 4 bis quater. Énumération du bus PCI ---
+    // --- 4 bis quater. Modèle de périphériques, et énumération du bus PCI ---
     // Après l'espace d'adressage du noyau, dont la projection d'une fenêtre
     // ECAM dépend ; avant l'IOMMU, qui a besoin de savoir quels périphériques
-    // existent pour décider lesquels isoler.
+    // existent pour décider lesquels isoler. L'énumération PCI est désormais
+    // le travail d'un pilote comme les autres : celui du pont hôte, lié ici.
     {
-        const auto pci = kernel::pci::InitialisePci();
-        kernel::Console::Status(pci.IsOk() || pci.Error() ==
-                                                  kernel::memory::MemoryError::NotPresent,
-                                "Énumération du bus PCI");
-        if (pci.IsOk()) {
+        const auto devices = kernel::dev::InitialiseDevices();
+        kernel::Console::Status(devices.IsOk(), "Modèle de périphériques (/dev)");
+        if (devices.IsError()) {
+            kernel::Console::Printf("  Erreur                    : %s\n",
+                                    kernel::dev::Describe(devices.Error()));
+        }
+        const auto summary = kernel::dev::Summarise();
+        kernel::Console::Printf(
+            "  Périphériques             : %u déclarés, %u liés, %u en attente (%u bus, %u pilotes)\n",
+            static_cast<unsigned>(summary.devices), static_cast<unsigned>(summary.bound),
+            static_cast<unsigned>(summary.deferred), static_cast<unsigned>(summary.buses),
+            static_cast<unsigned>(summary.drivers));
+        if (summary.rejected != 0 || summary.platform_skipped != 0) {
+            kernel::Console::Printf(
+                "  Non déclarés              : %u faute de place, %u hors de portée\n",
+                static_cast<unsigned>(summary.rejected),
+                static_cast<unsigned>(summary.platform_skipped));
+        }
+
+        const auto pci = kernel::pci::Pci();
+        if (pci.IsSome()) {
             kernel::Console::Printf(
                 "  Bus PCI                   : %u fonction(s) sur %u segment(s) (%s)\n",
-                static_cast<unsigned>(kernel::pci::Pci().DeviceCount()),
-                static_cast<unsigned>(kernel::pci::Pci().SegmentCount()),
-                kernel::pci::Describe(kernel::pci::Pci().SegmentAt(0).Mechanism()));
+                static_cast<unsigned>(pci.Value()->DeviceCount()),
+                static_cast<unsigned>(pci.Value()->SegmentCount()),
+                kernel::pci::Describe(pci.Value()->SegmentAt(0).Mechanism()));
         }
     }
     kernel::test::Runner::RunPhase(kernel::test::Phase::Pci);
@@ -385,6 +402,19 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::Console::Status(
         kernel::memory::InitialiseDma(kernel::memory::PhysicalMemory()).IsOk(),
         "Allocateur DMA");
+
+    // --- 4 quater bis. Liaisons reportées faute de DMA ---
+    // Les pilotes virtio ont été proposés à leurs périphériques avant que
+    // l'allocateur DMA n'existe, et ont répondu « plus tard ». C'est
+    // maintenant : leurs files et leurs tampons peuvent être alloués.
+    {
+        kernel::dev::Devices().RetryDeferred();
+        const auto summary = kernel::dev::Summarise();
+        kernel::Console::Printf(
+            "  Liaisons reportées        : relancées, %u lié(s), %u en attente\n",
+            static_cast<unsigned>(summary.bound), static_cast<unsigned>(summary.deferred));
+    }
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Device);
     kernel::test::Runner::RunPhase(kernel::test::Phase::Dma);
     kernel::test::Runner::RunPhase(kernel::test::Phase::Iommu);
 

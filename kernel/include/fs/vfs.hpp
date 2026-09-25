@@ -150,6 +150,20 @@ namespace kernel::fs {
 
         [[nodiscard]] bool IsReady() const { return MountCount() != 0; }
 
+        /**
+         * @brief Verrou que le VFS tient pendant toute résolution.
+         *
+         * Il couvre la recherche d'un nom **et** la prise de référence sur le
+         * nœud trouvé. Un système de fichiers dont l'espace de noms change hors
+         * des appels du VFS — le devfs, où les pilotes publient et retirent
+         * leurs nœuds — doit le prendre pour ce faire : sans lui, un nœud
+         * pourrait être détruit entre le moment où `Lookup` le rend et celui où
+         * le VFS en prend une référence.
+         *
+         * Jamais depuis une opération d'inode : le VFS le tient déjà.
+         */
+        [[nodiscard]] memory::IrqSpinlock& NamespaceLock() const { return m_lock; }
+
     private:
         /**
          * @brief Montage le plus spécifique couvrant ce chemin.

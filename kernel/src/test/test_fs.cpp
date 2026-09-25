@@ -106,7 +106,8 @@ REGISTER_TEST(path, bornes_respectees, kernel::test::Phase::Core, 83) {
 
 REGISTER_TEST(vfs, racine_montee, kernel::test::Phase::Late, 60) {
     KTEST_ASSERT_TRUE(Vfs().IsReady());
-    KTEST_EXPECT_EQ(Vfs().MountCount(), std::size_t{1});
+    // « / » en tmpfs, et « /dev » en devfs depuis le modèle de périphériques.
+    KTEST_EXPECT_EQ(Vfs().MountCount(), std::size_t{2});
 
     const auto racine = Vfs().Stat("/");
     KTEST_ASSERT_TRUE(racine.IsOk());

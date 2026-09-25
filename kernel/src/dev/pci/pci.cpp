@@ -17,8 +17,6 @@ namespace kernel::pci {
 
 namespace {
 
-    PciBus g_pci;
-
     /// Bits bas d'un BAR : ils portent le type, jamais l'adresse.
     constexpr std::uint32_t BAR_IO_SPACE     = 1u << 0;
     constexpr std::uint32_t BAR_TYPE_MASK    = 0x6u;
@@ -441,14 +439,6 @@ memory::MemoryStatus PciBus::Quiesce(const PciDevice& device) const {
         command.Unwrap() & ~(Command::DECODE | Command::BUS_MASTER));
 
     return config->Write16(device.address, Register::COMMAND, quiet);
-}
-
-PciBus& Pci() {
-    return g_pci;
-}
-
-memory::MemoryStatus InitialisePci() {
-    return g_pci.Initialise();
 }
 
 } /* namespace kernel::pci */
