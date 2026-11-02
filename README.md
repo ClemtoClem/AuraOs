@@ -6074,6 +6074,21 @@ make CPUS=1              # nombre de cœurs émulés (4 par défaut)
 make clean / re / help
 ```
 
+**Librairies Linux à installer**
+
+```sh
+sudo apt install nasm
+sudo apt install grub-common xorriso
+sudo apt install clang
+
+# Pour aarch64 bare metal
+sudo apt install gcc-arm-none-eabi g++-arm-none-eabi
+
+# Pour riscv64 bare metal
+sudo apt install gcc-riscv64-unknown-elf
+
+```
+
 L'architecture par défaut est celle de l'hôte quand elle est supportée : c'est la seule qui puisse bénéficier de l'accélération matérielle (`-enable-kvm`), et celle qu'on relance le plus souvent. Préciser `ARCH=` en ligne de commande exprime une intention : seule cette architecture est alors construite.
 
 
