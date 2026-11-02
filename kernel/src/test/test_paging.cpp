@@ -7,7 +7,7 @@
  * test errone ne peut pas rendre la machine inutilisable.
  *
  * Un dernier test fait exception et interroge les tables *reelles*, celles que
- * le code d'amorcage a baties en assembleur. C'est la seule facon de verifier
+ * le code d'amorçage a baties en assembleur. C'est la seule facon de verifier
  * que le backend lit correctement un format qu'il n'a pas ecrit lui-meme.
  */
 
@@ -47,7 +47,7 @@ namespace {
 } /* namespace */
 
 REGISTER_TEST(paging, capacites, kernel::test::Phase::Vmm, 0) {
-    // Le concept est verifie a la compilation par arch/current_paging.hpp ; ce
+    // Le concept est verifie à la compilation par arch/current_paging.hpp ; ce
     // test constate que le backend est bien celui de l'architecture courante.
     KTEST_EXPECT_GE(Paging::LEVELS, 3u);
     KTEST_EXPECT_LE(Paging::LEVELS, 4u);
@@ -268,7 +268,7 @@ REGISTER_TEST(paging, arguments_invalides, kernel::test::Phase::Vmm, 6) {
 }
 
 REGISTER_TEST(paging, tables_reelles, kernel::test::Phase::Vmm, 10) {
-    // Les tables actives ont ete baties par le code d'amorcage en assembleur,
+    // Les tables actives ont ete baties par le code d'amorçage en assembleur,
     // puis par l'ancienne MMU de la HAL — jamais par ce backend. Les lire
     // correctement prouve que le decodage du format est juste, et pas seulement
     // symetrique de l'encodage.

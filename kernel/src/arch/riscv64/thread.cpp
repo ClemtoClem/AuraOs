@@ -6,9 +6,13 @@
 /// Adresse de retour amorcée par CreateContext (voir boot/context.S).
 extern "C" void ThreadTrampoline(void);
 
-/// Voir les mêmes fonctions côté x86_64 et AArch64 : un fil qui revient de son
-/// point d'entrée n'a plus de pile valide et ne peut pas être recyclé sans
-/// ordonnanceur.
+/**
+ * @brief Point de sortie en cas de retour d'un fil d'exécution.
+ * 
+ * Voir les mêmes fonctions côté x86_64 et AArch64 : un fil qui revient de son
+ * point d'entrée n'a plus de pile valide et ne peut pas être recyclé sans
+ * ordonnanceur.
+ */
 extern "C" [[noreturn]] void HalThreadExit(void) {
     HAL::CPU::HaltForever();
 }

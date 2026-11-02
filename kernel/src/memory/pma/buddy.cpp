@@ -64,7 +64,7 @@ void BuddyAllocator::RemoveLocked(PhysicalPage page, Order order) {
     PageMetadata& entry = m_metadata->At(page);
 
     // Le chainage double n'existe que pour cette operation : retirer un
-    // compagnon situe au milieu d'une liste. Une liste simple obligerait a la
+    // compagnon situe au milieu d'une liste. Une liste simple obligerait à la
     // parcourir, ce qui ruinerait le temps constant de la fusion.
     if (entry.prev != NO_FRAME) {
         m_metadata->At(PhysicalPage{entry.prev}).next = entry.next;
@@ -129,7 +129,7 @@ MemoryStatus BuddyAllocator::Release(PhysicalRange range) {
             return lib::Err(MemoryError::InvalidAddress);
         }
 
-        // Plus grand ordre compatible a la fois avec l'alignement de la trame
+        // Plus grand ordre compatible à la fois avec l'alignement de la trame
         // courante et avec ce qui reste de la plage. L'alignement seul ne
         // suffit pas : un bloc trop grand deborderait.
         Order order = 0;
@@ -240,7 +240,7 @@ void BuddyAllocator::FreeOrder(PhysicalPage page, Order order) {
 
         RemoveLocked(buddy, level);
 
-        // Le bloc fusionne commence a la plus basse des deux trames.
+        // Le bloc fusionne commence à la plus basse des deux trames.
         frame = ParentFrame(frame, level);
         ++level;
     }

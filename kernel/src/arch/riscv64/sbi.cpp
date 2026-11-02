@@ -61,14 +61,14 @@ std::uint64_t ImplementationId(void) {
 
 const char* ImplementationName(void) {
     switch (ImplementationId()) {
-    case 0:  return "Berkeley Boot Loader";
-    case 1:  return "OpenSBI";
-    case 2:  return "Xvisor";
-    case 3:  return "KVM";
-    case 4:  return "RustSBI";
-    case 5:  return "Diosix";
-    case 6:  return "Coffer";
-    default: return "firmware SBI";
+        case 0:  return "Berkeley Boot Loader";
+        case 1:  return "OpenSBI";
+        case 2:  return "Xvisor";
+        case 3:  return "KVM";
+        case 4:  return "RustSBI";
+        case 5:  return "Diosix";
+        case 6:  return "Coffer";
+        default: return "firmware SBI";
     }
 }
 

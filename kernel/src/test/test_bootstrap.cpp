@@ -1,6 +1,6 @@
 /**
  * @file test_bootstrap.cpp
- * @brief Tests de l'allocateur d'amorcage.
+ * @brief Tests de l'allocateur d'amorçage.
  *
  * Deux familles de tests, pour deux risques distincts :
  *   - la logique du curseur, verifiee sur une reserve statique, donc

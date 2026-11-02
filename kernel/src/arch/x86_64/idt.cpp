@@ -49,9 +49,14 @@ bool Init(void) {
     g_pointer.limit = static_cast<std::uint16_t>(sizeof(g_entries) - 1);
     g_pointer.base  = reinterpret_cast<std::uint64_t>(g_entries);
 
-    asm volatile("lidt %0" : : "m"(g_pointer) : "memory");
-
+    Load();
     return true;
+}
+
+void Load(void) {
+    // La table est unique ; le registre qui la designe est propre à chaque
+    // cœur, et celui d'un cœur fraichement reveille ne designe rien.
+    asm volatile("lidt %0" : : "m"(g_pointer) : "memory");
 }
 
 } /* namespace x86_64::IDT */

@@ -16,7 +16,7 @@
  * donc a des barrieres.
  *
  * Ce n'est pas une equivalence avec le x86 : le x86 *garantit* la coherence par
- * son protocole de bus, la ou RISC-V la laisse a la discretion de la plateforme.
+ * son protocole de bus, la ou RISC-V la laisse à la discretion de la plateforme.
  * Un portage vers un materiel non coherent devra fournir Zicbom ou son
  * equivalent, et ce fichier est le seul endroit a changer.
  */

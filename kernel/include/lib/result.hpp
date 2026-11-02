@@ -1,26 +1,26 @@
 #pragma once
 
 /**
- * @brief Result<T, E> — un succes ou une erreur, jamais rien d'autre.
+ * @brief Result<T, E> — un succès ou une erreur, jamais rien d'autre.
  *
  * ## Pourquoi
  *
- * Le noyau est compile en -fno-exceptions : une operation qui echoue doit le
- * dire par sa valeur de retour. Les conventions habituelles — un booleen plus un
- * parametre de sortie, ou une valeur sentinelle — laissent toutes la porte
- * ouverte a l'oubli : rien n'empeche de lire la sortie sans avoir teste le
- * booleen.
+ * Le noyau est compile en -fno-exceptions : une operation qui échoué doit le
+ * dire par sa valeur de retour. Les conventions habituelles — un booléen plus un
+ * paramètre de sortie, ou une valeur sentinelle — laissent toutes la porte
+ * ouverte a l'oubli : rien n'empêche de lire la sortie sans avoir teste le
+ * booléen.
  *
  * Result rend l'erreur inevitable. La valeur n'est accessible qu'apres IsOk(),
  * Match() ou UnwrapOr(), et la marque [[nodiscard]] fait signaler par le
- * compilateur tout resultat ignore.
+ * compilateur tout résultat ignore.
  *
  * ## Adaptation au noyau
  *
  * L'implementation de reference repose sur std::variant, absent d'un
  * environnement freestanding. Le stockage est ici une union anonyme dont le
- * cycle de vie est gere a la main. Le comportement observable est le meme, a
- * ceci pres qu'un acces invalide interrompt le noyau au lieu d'appeler abort().
+ * cycle de vie est gère à la main. Le comportement observable est le meme, a
+ * ceci pres qu'un accès invalide interrompt le noyau au lieu d'appeler abort().
  *
  * @code
  * Result<PhysicalPage, MemoryError> Allocate(std::size_t count);
@@ -46,7 +46,7 @@ namespace kernel::lib {
     // Ok et Err
     // ------------------------------------------------------------------------
 
-    /// Enveloppe une valeur de succes.
+    /// Enveloppe une valeur de succès.
     template <typename T>
     struct Ok {
         T value;
@@ -58,7 +58,7 @@ namespace kernel::lib {
             : value(std::forward<Arguments>(arguments)...) {}
     };
 
-    /// Succes sans valeur, pour Result<void, E>.
+    /// Succès sans valeur, pour Result<void, E>.
     template <>
     struct Ok<void> {
         constexpr Ok() = default;
@@ -104,7 +104,7 @@ namespace kernel::lib {
             : m_value(std::move(ok.value)), m_is_ok(true) {}
         constexpr Result(Err<E> err) : m_error(std::move(err.error)), m_is_ok(false) {}
 
-        /// Construit la valeur de succes sur place.
+        /// Construit la valeur de succès sur place.
         template <typename... Arguments>
         [[nodiscard]] static Result Success(Arguments&&... arguments) {
             return Result(::kernel::lib::Ok<T>(
@@ -177,7 +177,7 @@ namespace kernel::lib {
             return !m_is_ok && std::invoke(std::forward<Predicate>(predicate), m_error);
         }
 
-        // --- Acces ---
+        // --- Accès ---
 
         [[nodiscard]] const T& Value() const {
             KERNEL_REQUIRE(m_is_ok, "Result::Value sur une erreur");
@@ -190,12 +190,12 @@ namespace kernel::lib {
         }
 
         [[nodiscard]] const E& Error() const {
-            KERNEL_REQUIRE(!m_is_ok, "Result::Error sur un succes");
+            KERNEL_REQUIRE(!m_is_ok, "Result::Error sur un succès");
             return m_error;
         }
 
         [[nodiscard]] E& Error() {
-            KERNEL_REQUIRE(!m_is_ok, "Result::Error sur un succes");
+            KERNEL_REQUIRE(!m_is_ok, "Result::Error sur un succès");
             return m_error;
         }
 
@@ -216,7 +216,7 @@ namespace kernel::lib {
         [[nodiscard]] E UnwrapError() const& { return Error(); }
 
         [[nodiscard]] E UnwrapError() && {
-            KERNEL_REQUIRE(!m_is_ok, "Result::UnwrapError sur un succes");
+            KERNEL_REQUIRE(!m_is_ok, "Result::UnwrapError sur un succès");
             return std::move(m_error);
         }
 
@@ -251,7 +251,7 @@ namespace kernel::lib {
 
         // --- Transformations ---
 
-        /// Applique `function` a la valeur ; propage l'erreur inchangee.
+        /// Applique `function` à la valeur ; propage l'erreur inchangée.
         template <typename Function>
         [[nodiscard]] auto Map(Function&& function) const&
             -> Result<std::invoke_result_t<Function, const T&>, E> {
@@ -263,7 +263,7 @@ namespace kernel::lib {
             return Mapped(Err<E>(m_error));
         }
 
-        /// Applique `function` a l'erreur ; propage la valeur inchangee.
+        /// Applique `function` a l'erreur ; propage la valeur inchangée.
         template <typename Function>
         [[nodiscard]] auto MapError(Function&& function) const&
             -> Result<T, std::invoke_result_t<Function, const E&>> {
@@ -333,11 +333,11 @@ namespace kernel::lib {
     };
 
     // ------------------------------------------------------------------------
-    // Result<void, E> — une operation qui reussit ou echoue, sans valeur
+    // Result<void, E> — une operation qui réussit ou échoué, sans valeur
     // ------------------------------------------------------------------------
     //
-    // Le cas est frequent : mapper une plage, liberer une trame, initialiser un
-    // peripherique. Sans cette specialisation, il faudrait inventer un type de
+    // Le cas est frequent : mapper une plage, libérer une trame, initialiser un
+    // périphérique. Sans cette spécialisation, il faudrait inventer un type de
     // retour factice.
 
     template <typename E>
@@ -355,7 +355,7 @@ namespace kernel::lib {
         using ValueType = void;
         using ErrorType = E;
 
-        /// Succes. Permet d'ecrire simplement `return {};`.
+        /// Succès. Permet d'écrire simplement `return {};`.
         constexpr Result() noexcept : m_empty{}, m_is_ok(true) {}
         constexpr Result(::kernel::lib::Ok<void>) noexcept : m_empty{}, m_is_ok(true) {}
         constexpr Result(Err<E> err) : m_error(std::move(err.error)), m_is_ok(false) {}
@@ -408,7 +408,7 @@ namespace kernel::lib {
         [[nodiscard]] explicit constexpr operator bool() const noexcept { return m_is_ok; }
 
         [[nodiscard]] const E& Error() const {
-            KERNEL_REQUIRE(!m_is_ok, "Result<void>::Error sur un succes");
+            KERNEL_REQUIRE(!m_is_ok, "Result<void>::Error sur un succès");
             return m_error;
         }
 
@@ -431,7 +431,7 @@ namespace kernel::lib {
             return Mapped{};
         }
 
-        /// Enchaine une operation qui n'a lieu qu'en cas de succes.
+        /// Enchaîne une operation qui n'a lieu qu'en cas de succès.
         template <typename Function>
         [[nodiscard]] auto AndThen(Function&& function) const&
             -> std::invoke_result_t<Function> {
@@ -467,7 +467,7 @@ namespace kernel::lib {
     // Conversions Option -> Result
     // ------------------------------------------------------------------------
     //
-    // Definies ici, ou les deux types sont complets.
+    // Définies ici, ou les deux types sont complets.
 
     template <typename T>
     template <typename E>

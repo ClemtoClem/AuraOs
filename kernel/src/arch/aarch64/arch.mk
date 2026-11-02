@@ -54,9 +54,21 @@ ARCH_LINKER  := $(KERNEL_ARCH_DIR)/linker.ld
 ARCH_BOOT_MEDIA := raw
 ARCH_QEMU       := qemu-system-aarch64
 
+# Version du Generic Interrupt Controller emule. La machine `virt` sait produire
+# les deux, et le noyau reconnait celle qu'il trouve : `make ARCH=aarch64 GIC=3`
+# exerce le backend a registres systeme, `GIC=2` celui a interface projetee.
+GIC ?= 2
+
 # Options communes a `make run` et `make test`.
-ARCH_QEMU_MACHINE := -machine virt -cpu cortex-a72 -m 128
+ARCH_QEMU_MACHINE := -machine virt,gic-version=$(GIC) -cpu cortex-a72 -m 128
 # La machine `virt` n'a pas de sortie graphique : la console est le port serie.
 ARCH_QEMU_DISPLAY := -display sdl
 ARCH_QEMU_I2C     :=
 ARCH_QEMU_TEST    := -no-reboot
+
+# Périphériques virtio sur les fenêtres MMIO de la machine `virt`. QEMU les
+# présente par défaut en interface legacy (version 1 des registres), que le
+# noyau ne prend pas en charge : on exige la version moderne.
+ARCH_VIRTIO_BLK     := virtio-blk-device
+ARCH_VIRTIO_RNG     := virtio-rng-device
+ARCH_VIRTIO_GLOBALS := -global virtio-mmio.force-legacy=false

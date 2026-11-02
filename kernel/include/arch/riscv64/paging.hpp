@@ -1,7 +1,7 @@
 #pragma once
 
 /**
- * @brief Backend de pagination RISC-V 64 : Sv39, trois niveaux.
+ * @brief Backend de pagination RISC-V 64 : Sv39 ou Sv48.
  *
  * ## Particularites du format
  *
@@ -16,13 +16,32 @@
  * - Aucun attribut de cache dans l'entree : le type de memoire est fixe par le
  *   plan d'adressage physique de la plateforme. FLAG_DEVICE n'a donc pas
  *   d'equivalent ici, et c'est une difference de fond avec les deux autres.
- * - Trois niveaux et non quatre : l'espace virtuel n'a que 39 bits.
+ * - Trois niveaux et non quatre : l'espace virtuel n'a que 39 bits en Sv39.
+ *
+ * ## Sv39 ou Sv48
+ *
+ * RISC-V definit plusieurs formats emboites : Sv39 (trois niveaux, 39 bits de
+ * virtuel), Sv48 (quatre niveaux, 48 bits), Sv57 (cinq niveaux). Passer de l'un
+ * a l'autre ne change **que** le nombre de niveaux et le champ MODE de `satp` :
+ * l'encodage d'une entree, les permissions et les tailles de page sont
+ * identiques. C'est ce qui rend le portage si court.
+ *
+ * Le choix se fait **a la compilation**, comme celui du backend lui-meme : le
+ * nombre de niveaux est un parametre de type du parcoureur de tables, pas une
+ * variable. `make ARCH=riscv64 SV=48` batit la variante a quatre niveaux ; sans
+ * cela, Sv39 — le seul format que toute implementation RV64 doit fournir.
+ *
+ * Un noyau bati pour Sv48 ne demarrera pas sur un processeur qui l'ignore : le
+ * champ MODE de `satp` est WARL, une valeur non reconnue y est silencieusement
+ * ecartee, et la traduction resterait desactivee sans que rien ne le signale.
+ * `Activate` relit donc `satp` et panique plutot que de laisser courir.
  */
 
 #include <cstdint>
 
 #include "arch/riscv64/arch_registers.hpp"
 #include "hal/interrupt.hpp"
+#include "kernel/panic.hpp"
 #include "memory/core/memory_attributes.hpp"
 #include "memory/vmm/page_table.hpp"
 #include "memory/vmm/page_table_walker.hpp"
@@ -32,8 +51,17 @@ namespace riscv64 {
     struct PagingFormat {
         using Entry = std::uint64_t;
 
-        /// Sv39. Sv48 en ajouterait un quatrieme, sans rien changer d'autre.
-        static constexpr unsigned LEVELS = 3;
+#if defined(RISCV_SV48)
+        /// Sv48 : quatre niveaux, 48 bits de virtuel.
+        static constexpr unsigned      LEVELS    = 4;
+        static constexpr std::uint64_t SATP_MODE = SATP_MODE_SV48;
+        static constexpr const char*   MODE_NAME = "Sv48";
+#else
+        /// Sv39 : trois niveaux, 39 bits de virtuel. Le format de base du RV64.
+        static constexpr unsigned      LEVELS    = 3;
+        static constexpr std::uint64_t SATP_MODE = SATP_MODE_SV39;
+        static constexpr const char*   MODE_NAME = "Sv39";
+#endif
 
         static constexpr Entry VALID    = 1ull << 0;
         static constexpr Entry READ     = 1ull << 1;
@@ -57,9 +85,22 @@ namespace riscv64 {
         }
 
         /// Megapages de 2 Mio au niveau 1, gigapages de 1 Gio au niveau 0.
-        static constexpr bool SupportsLeafAt(unsigned level) {
-            return level == 0 || level == 1;
-        }
+        /**
+         * @brief Une feuille est permise à **tout** niveau.
+         *
+         * C'est la lettre de la spécification : « any level of PTE may be a leaf
+         * PTE ». Une entrée portant au moins une permission est une feuille, où
+         * qu'elle se trouve, et couvre alors toute la plage de son niveau — 4 Kio,
+         * 2 Mio, 1 Gio, et 512 Gio en Sv48.
+         *
+         * La première rédaction énumérait `level == 0 || level == 1`, ce qui
+         * était juste **en Sv39 seulement** : les niveaux y sont numérotés depuis
+         * la racine, et ajouter un quatrième niveau décale tout d'un cran. En
+         * Sv48, les pages de 2 Mio tombaient au niveau 2 et se retrouvaient
+         * refusées — un format de traduction plus large qui savait faire *moins*
+         * de choses que l'étroit.
+         */
+        static constexpr bool SupportsLeafAt(unsigned) { return true; }
 
         static constexpr kernel::memory::PhysicalAddress AddressOf(Entry entry, unsigned) {
             return kernel::memory::PhysicalAddress{
@@ -182,9 +223,27 @@ namespace riscv64 {
                 kernel::memory::PhysicalAddress{(satp & SATP_PPN_MASK) << 12}, 0};
         }
 
+        /// Nom du format de traduction bati dans cette image.
+        static constexpr const char* ModeName() { return PagingFormat::MODE_NAME; }
+
         static void Activate(kernel::memory::PageTableRoot root) {
-            RISCV_WRITE_CSR("satp", MakeSatp(SATP_MODE_SV39, root.physical.Value()));
+            RISCV_WRITE_CSR("satp",
+                            MakeSatp(PagingFormat::SATP_MODE, root.physical.Value()));
             InvalidateAll();
+
+            // Le champ MODE de `satp` est WARL : une valeur que le processeur
+            // ignore n'est pas refusee, elle est **ecartee en silence**. La
+            // traduction resterait alors desactivee, et le noyau — identite
+            // oblige — continuerait de tourner comme si de rien n'etait, jusqu'a
+            // la premiere page qui ne serait pas a son adresse physique.
+            //
+            // Une relecture coute un acces CSR, a l'activation seulement.
+            const std::uint64_t effectif =
+                RISCV_READ_CSR("satp") & (0xFull << SATP_MODE_SHIFT);
+            if (effectif != PagingFormat::SATP_MODE) {
+                kernel::Panic("Le processeur n'accepte pas le format de traduction %s.",
+                              PagingFormat::MODE_NAME);
+            }
         }
 
         static kernel::memory::MemoryStatus Map(

@@ -31,7 +31,7 @@ namespace detail {
  *
  * Formes reconnues : objet appelable (lambda, foncteur, pointeur de fonction),
  * pointeur sur fonction membre, et pointeur sur donnee membre — ces deux
- * derniers appliques a une reference ou a un pointeur d'objet.
+ * derniers appliques à une reference ou à un pointeur d'objet.
  */
 template <typename Callable, typename... Arguments>
 constexpr decltype(auto) invoke(Callable&& callable, Arguments&&... arguments) {

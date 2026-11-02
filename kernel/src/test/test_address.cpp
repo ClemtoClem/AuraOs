@@ -5,7 +5,7 @@
  * Ces tests sont deliberement ecrits contre les constantes d'architecture et
  * non contre des valeurs en dur : c'est precisement ce qu'on veut verifier, le
  * fait que rien ne suppose 48 bits d'adresse virtuelle ni 4 Kio de page. Sur
- * RISC-V en Sv39, les memes tests s'executent avec 39 bits.
+ * RISC-V en Sv39, les memes tests s'exécutent avec 39 bits.
  */
 
 #include "memory/core/address.hpp"
@@ -99,7 +99,7 @@ REGISTER_TEST(address, forme_canonique, kernel::test::Phase::Core, 53) {
     KTEST_EXPECT_TRUE(VirtualAddress{~std::uint64_t{0}}.IsCanonical());
     KTEST_EXPECT_TRUE(VirtualAddress{VirtualAddress::HIGH_MINIMUM}.IsKernelSpace());
 
-    // Le trou entre les deux ne l'est pas. Sur x86_64 un acces a une telle
+    // Le trou entre les deux ne l'est pas. Sur x86_64 un acces à une telle
     // adresse leve #GP et non une faute de page : mieux vaut le detecter avant.
     const VirtualAddress trou{VirtualAddress::LOW_MAXIMUM + 1};
     KTEST_EXPECT_FALSE(trou.IsCanonical());
@@ -146,7 +146,7 @@ REGISTER_TEST(page, numeros_de_trame, kernel::test::Phase::Core, 55) {
     KTEST_EXPECT_EQ(trame.Index(), 5u);
     KTEST_EXPECT_EQ(trame.Address().Value(), adresse.Value());
 
-    // Une adresse au milieu d'une page appartient a la meme trame que son debut.
+    // Une adresse au milieu d'une page appartient à la meme trame que son debut.
     KTEST_EXPECT_EQ(PhysicalPage::Containing(adresse + 1).Index(), 5u);
     KTEST_EXPECT_EQ(PhysicalPage::Containing(adresse + Page::SIZE - 1).Index(), 5u);
     KTEST_EXPECT_EQ(PhysicalPage::Containing(adresse + Page::SIZE).Index(), 6u);

@@ -8,7 +8,7 @@ ARCH_SUPPORTED := yes
 # --- Jeu d'instructions ---
 #   i        entiers de base          m  multiplication et division
 #   a        operations atomiques     c  instructions compressees (16 bits)
-#   zicsr    acces aux CSR — indispensable a tout code systeme, et separe du
+#   zicsr    acces aux CSR — indispensable a tout code système, et separe du
 #            jeu de base depuis la version 2.2 de la specification
 #   zifencei fence.i, synchronisation du cache d'instructions
 # Le flottant (f/d) est volontairement exclu : le noyau ne sauvegarde pas l'etat
@@ -58,6 +58,13 @@ ARCH_LINKER  := $(KERNEL_ARCH_DIR)/linker.ld
 # Contrairement a AArch64, l'ELF convient : c'est le firmware, et non QEMU, qui
 # transmet le Device Tree, ce qu'il fait dans tous les cas.
 ARCH_BOOT_MEDIA := elf
+# Format de traduction : Sv39 (defaut, obligatoire sur tout RV64) ou Sv48.
+# `make ARCH=riscv64 SV=48` batit la variante a quatre niveaux.
+SV ?= 39
+ifeq ($(SV),48)
+  ARCH_CXXFLAGS += -DRISCV_SV48
+endif
+
 ARCH_QEMU       := qemu-system-riscv64
 
 # Options communes a `make run` et `make test`. -bios default charge OpenSBI,
@@ -68,4 +75,11 @@ ARCH_QEMU_I2C     :=
 # OpenSBI affiche sa propre banniere avant de nous passer la main : le demarrage
 # automatise a besoin de plus de temps que sur les autres architectures.
 ARCH_QEMU_TEST    := -no-reboot
+
+# Périphériques virtio sur les fenêtres MMIO de la machine `virt`. QEMU les
+# présente par défaut en interface legacy (version 1 des registres), que le
+# noyau ne prend pas en charge : on exige la version moderne.
+ARCH_VIRTIO_BLK     := virtio-blk-device
+ARCH_VIRTIO_RNG     := virtio-rng-device
+ARCH_VIRTIO_GLOBALS := -global virtio-mmio.force-legacy=false
 ARCH_TEST_TIMEOUT := 30

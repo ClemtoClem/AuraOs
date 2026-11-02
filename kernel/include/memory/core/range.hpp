@@ -3,13 +3,13 @@
 /**
  * @brief Plage d'adresses semi-ouverte [start, end).
  *
- * La convention semi-ouverte est celle de toutes les couches du sous-systeme :
- * elle rend la longueur egale a `end - start`, permet de representer une plage
- * vide sans cas particulier, et evite le classique debordement d'une unite quand
+ * La convention semi-ouverte est celle de toutes les couches du sous-système :
+ * elle rend la longueur égale à `end - start`, permet de représenter une plage
+ * vide sans cas particulier, et évite le classique débordement d'une unité quand
  * une plage touche le sommet de l'espace d'adressage.
  *
- * Le type est parametre par la famille d'adresses : une PhysicalRange et une
- * VirtualRange ne peuvent pas etre confondues, pas plus que les adresses qui les
+ * Le type est paramétré par la famille d'adresses : une PhysicalRange et une
+ * VirtualRange ne peuvent pas être confondues, pas plus que les adresses qui les
  * composent.
  */
 
@@ -28,12 +28,12 @@ namespace kernel::memory {
 
         constexpr Range() = default;
 
-        /// Construit a partir du debut et de la longueur.
+        // Construit à partir du début et de la longueur.
         [[nodiscard]] static constexpr Range FromLength(Address start, Raw length) {
             return Range{start, start + length};
         }
 
-        /// Construit a partir des deux bornes. `end` est exclue.
+        // Construit à partir des deux bornes. `end` est exclue.
         [[nodiscard]] static constexpr Range FromBounds(Address start, Address end) {
             return Range{start, end};
         }
@@ -49,11 +49,10 @@ namespace kernel::memory {
             return m_end.Value() <= m_start.Value();
         }
 
-        /// Adresse du dernier octet. N'a de sens que sur une plage non vide.
+        // Adresse du dernier octet. N'a de sens que sur une plage non vide.
         [[nodiscard]] constexpr Address Last() const { return m_end - 1; }
 
         // --- Appartenance ---
-
         [[nodiscard]] constexpr bool Contains(Address address) const {
             return address >= m_start && address < m_end;
         }
@@ -64,10 +63,10 @@ namespace kernel::memory {
 
         /**
          * @brief Deux plages se recouvrent-elles ?
-         *
+         * 
          * Une plage vide ne recouvre rien : sans ce cas particulier, la
-         * comparaison de bornes conclurait a tort a un recouvrement des qu'une
-         * plage vide se trouve a l'interieur d'une autre.
+         * comparaison de bornes conclurait à tort à un recouvrement dès qu'une
+         * plage vide se trouve à l'intérieur d'une autre.
          */
         [[nodiscard]] constexpr bool Overlaps(const Range& other) const {
             if (IsEmpty() || other.IsEmpty()) {
@@ -76,7 +75,7 @@ namespace kernel::memory {
             return m_start < other.m_end && other.m_start < m_end;
         }
 
-        /// Partie commune aux deux plages, vide s'il n'y en a pas.
+        // Partie commune aux deux plages, vide s'il n'y en a pas.
         [[nodiscard]] constexpr Range Intersection(const Range& other) const {
             const Address start = (m_start > other.m_start) ? m_start : other.m_start;
             const Address end   = (m_end   < other.m_end)   ? m_end   : other.m_end;
@@ -84,22 +83,21 @@ namespace kernel::memory {
         }
 
         // --- Alignement ---
-
         /**
-         * @brief Plage alignee *vers l'exterieur* : elle contient l'originale.
-         *
-         * C'est ce qu'il faut pour reserver de la memoire — une region partielle
-         * doit condamner les pages entieres qu'elle occupe.
+         * @brief Plage alignée *vers l'extérieur* : elle contient l'originale.
+         * 
+         * C'est ce qu'il faut pour réserver de la mémoire — une région partielle
+         * doit condamner les pages entières qu'elle occupe.
          */
         [[nodiscard]] constexpr Range AlignedOutward(Raw alignment) const {
             return Range{m_start.AlignDown(alignment), m_end.AlignUp(alignment)};
         }
 
         /**
-         * @brief Plage alignee *vers l'interieur* : elle est contenue dans l'originale.
-         *
-         * C'est ce qu'il faut pour distribuer de la memoire — on ne cede que les
-         * pages entierement comprises dans la region utilisable.
+         * @brief Plage alignée *vers l'intérieur* : elle est contenue dans l'originale.
+         * 
+         * C'est ce qu'il faut pour distribuer de la mémoire — on ne cède que les
+         * pages entièrement comprises dans la région utilisable.
          */
         [[nodiscard]] constexpr Range AlignedInward(Raw alignment) const {
             const Address start = m_start.AlignUp(alignment);
@@ -111,7 +109,7 @@ namespace kernel::memory {
             return m_start.IsAlignedTo(alignment) && m_end.IsAlignedTo(alignment);
         }
 
-        /// Nombre de pages de base entierement couvertes par la plage.
+        // Nombre de pages de base entièrement couvertes par la plage.
         [[nodiscard]] constexpr Raw PageCount() const {
             return IsEmpty() ? 0 : (Length() >> Page::SHIFT);
         }
@@ -130,4 +128,8 @@ namespace kernel::memory {
     using PhysicalRange = Range<PhysicalAddress>;
     using VirtualRange  = Range<VirtualAddress>;
 
-} /* namespace kernel::memory */
+    // Plage telle qu'un périphérique la voit, derrière l'IOMMU s'il y en a une.
+    using DeviceRange = Range<DeviceAddress>;
+
+}
+ // namespace kernel::memory

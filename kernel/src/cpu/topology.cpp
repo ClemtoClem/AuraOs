@@ -7,7 +7,7 @@ namespace kernel {
 
 namespace {
 
-    // En .bss, a la maniere des autres singletons du noyau : aucun constructeur
+    // En .bss, à la maniere des autres singletons du noyau : aucun constructeur
     // statique n'est execute ici, et un objet tout a zero est deja dans un etat
     // valide — non initialise, mais coherent.
     CpuTopology g_topology;
@@ -32,7 +32,7 @@ bool CpuTopology::Initialise(const HAL::BootInfo& info, HardwareCpuId boot_hardw
 
     m_count = 0;
 
-    // Le coeur d'amorcage prend le CpuId 0, ou qu'il figure dans l'enumeration
+    // Le cœur d'amorçage prend le CpuId 0, ou qu'il figure dans l'enumeration
     // du firmware — et meme s'il n'y figure pas : c'est lui qui execute ce code,
     // son existence n'est donc pas discutable.
     m_cpus[m_count].Describe(CpuId{0}, boot_hardware_id, true);
@@ -55,6 +55,11 @@ bool CpuTopology::Initialise(const HAL::BootInfo& info, HardwareCpuId boot_hardw
         m_cpus[m_count].SetStatus(CpuStatus::Offline);
         ++m_count;
     }
+
+    // Le cœur d'amorçage arme son propre registre per-CPU : les secondaires le
+    // font a leur réveil, mais personne ne le ferait pour celui-ci. Sans cela,
+    // `Current()` retomberait indéfiniment sur le parcours de la table.
+    HAL::CPU::SetLocal(&m_cpus[BOOT_CPU.Index()]);
 
     return true;
 }
@@ -102,12 +107,20 @@ lib::Option<CpuId> CpuTopology::Lookup(HardwareCpuId hardware_id) const {
 }
 
 CpuLocal& CpuTopology::Current() {
+    // Chemin normal : le registre per-CPU répond en une lecture. C'est ce que
+    // promettait la premiere redaction de cette fonction, et ce que le
+    // demarrage des cœurs secondaires a rendu possible.
+    if (auto* local = static_cast<CpuLocal*>(HAL::CPU::GetLocal()); local != nullptr) {
+        return *local;
+    }
+
+    // Repli, avant que le registre ne soit arme : la table fait foi.
     const HardwareCpuId hardware_id{HAL::CPU::CoreId()};
 
     const lib::Option<CpuId> id = Lookup(hardware_id);
     if (id.IsNone()) {
-        // Un coeur qui execute du code du noyau sans figurer dans la table est
-        // un coeur que personne ne pilote : continuer reviendrait a lui preter
+        // Un cœur qui execute du code du noyau sans figurer dans la table est
+        // un cœur que personne ne pilote : continuer reviendrait a lui preter
         // l'etat d'un autre.
         Panic("Coeur materiel 0x%lx absent de la table de topologie.",
               static_cast<unsigned long>(hardware_id.Value()));

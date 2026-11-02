@@ -55,11 +55,11 @@ namespace x86_64 {
 
         static constexpr bool IsLeaf(Entry entry, unsigned level) {
             // Au dernier niveau il n'y a plus de table possible : toute entree
-            // valide est une page, et le bit HUGE y a un autre sens (PAT).
+            // valide est une page, et le bit HUGE y à un autre sens (PAT).
             return (level + 1 == LEVELS) || (entry & HUGE) != 0;
         }
 
-        /// Les blocs existent aux niveaux 2 (2 Mio) et 1 (1 Gio), pas a la racine.
+        /// Les blocs existent aux niveaux 2 (2 Mio) et 1 (1 Gio), pas à la racine.
         static constexpr bool SupportsLeafAt(unsigned level) {
             return level == 1 || level == 2;
         }

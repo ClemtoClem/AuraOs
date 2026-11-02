@@ -37,6 +37,9 @@ namespace x86_64 {
          */
         bool Init(void);
 
+    /// Charge l'IDTR du cœur courant sur la table deja batie par Init.
+    void Load(void);
+
     } // namespace IDT
 
 } // namespace x86_64

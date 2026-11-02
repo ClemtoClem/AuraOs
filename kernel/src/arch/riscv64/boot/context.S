@@ -83,6 +83,12 @@ StartContext:
     .global ThreadTrampoline
     .type   ThreadTrampoline, @function
 ThreadTrampoline:
+    // Un fil neuf démarre les interruptions ouvertes, quelle que soit l'origine
+    // du basculement. Sans cela, un fil élu depuis le répartiteur de trappe —
+    // donc sstatus.SIE effacé — s'exécuterait masqué et ne pourrait jamais être
+    // préempté : une boucle sans point de cession y figerait le hart.
+    csrsi   sstatus, 2                  // sstatus.SIE = 1
+
     mv      a0, s1                      // Argument 1 : argument du fil
     jalr    s0                          // entry(argument)
     call    HalThreadExit               // Ne revient jamais

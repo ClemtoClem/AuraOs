@@ -1,152 +1,323 @@
 #pragma once
+
+/**
+ * @brief Chaines du noyau : une vue non proprietaire, et une chaine possedante.
+ *
+ * ## Contrat : infaillible
+ *
+ * `String` ne rapporte aucun echec. L'epuisement du tas arrete le noyau plutot
+ * que de rendre un pointeur nul. Voir lib/storage.hpp pour ce que ce choix
+ * implique.
+ *
+ * ## Toujours lisible comme une chaine C
+ *
+ * `ToCStr()` ne rend jamais `nullptr` : une chaine vide rend un litteral vide,
+ * et non le pointeur nul. Un appelant peut donc la passer telle quelle a
+ * n'importe quelle fonction attendant un `const char*`, sans test prealable —
+ * c'est tout l'interet d'une chaine du noyau, ou le moindre oubli de test se
+ * paie par une faute de page dans un gestionnaire de diagnostic.
+ *
+ * ## Une chaine vide n'alloue pas
+ *
+ * `String s;` ne touche pas au tas. C'est ce qui permet d'en declarer une comme
+ * membre d'une structure, ou avant que le tas n'existe, sans consequence. La
+ * version precedente allouait un octet des la construction par defaut.
+ */
+
 #include <cstddef>
+
+#include "lib/contract.hpp"
+#include "lib/storage.hpp"
 
 namespace kernel::lib {
 
 /**
- * @brief A non-owning, lightweight reference to a string.
- * 
- * Ideal for passing strings to functions without copying or allocating memory.
+ * @brief Reference non proprietaire sur une suite de caracteres.
+ *
+ * Ne copie rien, n'alloue rien, ne possede rien. La chaine visee doit vivre
+ * plus longtemps que la vue — comme pour Ref<T>, c'est l'appelant qui le
+ * garantit.
  */
 class StringView {
-private:
-    const char* m_data; /**< Pointer to the character array */
-    size_t m_length;    /**< Length of the string */
+public:
+    constexpr StringView() = default;
 
-    /**
-     * @brief Internal helper to calculate string length.
-     */
-    static size_t internal_strlen(const char* str) {
-        size_t len = 0;
-        while (str && str[len] != '\0') len++;
-        return len;
+    /// Depuis une chaine C. Un pointeur nul donne une vue vide, pas un plantage.
+    constexpr StringView(const char* text)
+        : m_data(text), m_length(Measure(text)) {}
+
+    constexpr StringView(const char* text, std::size_t length)
+        : m_data(text), m_length(length) {}
+
+    [[nodiscard]] constexpr const char* GetData() const { return m_data; }
+    [[nodiscard]] constexpr std::size_t GetLength() const { return m_length; }
+    [[nodiscard]] constexpr bool        IsEmpty() const { return m_length == 0; }
+
+    [[nodiscard]] constexpr char operator[](std::size_t index) const {
+        KERNEL_REQUIRE(index < m_length, "StringView : index hors bornes");
+        return m_data[index];
     }
 
-public:
-    /**
-     * @brief Constructs an empty StringView.
-     */
-    StringView() : m_data(nullptr), m_length(0) {}
+    [[nodiscard]] constexpr const char* begin() const { return m_data; }
+    [[nodiscard]] constexpr const char* end() const { return m_data + m_length; }
 
-    /**
-     * @brief Constructs a StringView from a C-style string.
-     * @param str Null-terminated string.
-     */
-    StringView(const char* str) : m_data(str), m_length(internal_strlen(str)) {}
+    friend constexpr bool operator==(StringView left, StringView right) {
+        if (left.m_length != right.m_length) {
+            return false;
+        }
+        for (std::size_t index = 0; index < left.m_length; ++index) {
+            if (left.m_data[index] != right.m_data[index]) {
+                return false;
+            }
+        }
+        return true;
+    }
 
-    /**
-     * @brief Constructs a StringView with an explicit length.
-     * @param str Character array.
-     * @param len Number of characters.
-     */
-    StringView(const char* str, size_t len) : m_data(str), m_length(len) {}
+    friend constexpr bool operator!=(StringView left, StringView right) {
+        return !(left == right);
+    }
 
-    /**
-     * @brief Gets the length of the string view.
-     * @return size_t Length of the string.
-     */
-    size_t length() const { return m_length; }
+private:
+    static constexpr std::size_t Measure(const char* text) {
+        std::size_t length = 0;
+        while (text != nullptr && text[length] != '\0') {
+            ++length;
+        }
+        return length;
+    }
 
-    /**
-     * @brief Gets the raw character pointer.
-     * @return const char* Pointer to the string.
-     */
-    const char* data() const { return m_data; }
+    const char* m_data   = nullptr;
+    std::size_t m_length = 0;
 };
 
-
 /**
- * @brief Dynamically allocated string for the kernel.
- * 
- * Manages its own memory and guarantees null-termination for C-compatibility.
+ * @brief Chaine possedante, terminee par un zero.
+ *
+ * Invariants : `m_length < m_capacity` des qu'une allocation existe — la place
+ * du zero final est toujours reservee, et jamais comptee dans la longueur.
  */
 class String {
-private:
-    char* m_data;       /**< Dynamically allocated null-terminated string */
-    size_t m_length;    /**< Length of the string (excluding null terminator) */
-    size_t m_capacity;  /**< Size of the allocated buffer */
-
-    /**
-     * @brief Reallocates the internal buffer.
-     * @param new_capacity The new capacity to allocate.
-     */
-    void reallocate(size_t new_capacity) {
-        char* new_data = new char[new_capacity];
-        
-        for (size_t i = 0; i < m_length; i++) {
-            new_data[i] = m_data[i]; // In a real kernel, prefer move semantics here
-        }
-
-        delete[] m_data;
-        m_data = new_data;
-        m_capacity = new_capacity;
-    }
-
-    /**
-     * @brief Internal helper to calculate string length.
-     */
-    static size_t internal_strlen(const char* str) {
-        size_t len = 0;
-        while (str && str[len] != '\0') len++;
-        return len;
-    }
-
 public:
-    /**
-     * @brief Constructs an empty String.
-     */
-    String() : m_data(new char[1]), m_length(0), m_capacity(1) {
-        m_data[0] = '\0';
+    constexpr String() = default;
+
+    String(const char* text) { Assign(StringView{text}); }
+    String(StringView text) { Assign(text); }
+
+    ~String() { storage::Release(m_data, alignof(char)); }
+
+    // --- Copie profonde des deux cotes ---
+    //
+    // La version precedente declarait un constructeur de copie sans operateur
+    // d'affectation : le compilateur en fabriquait un qui recopiait le pointeur,
+    // et `a = b` menait a deux liberations du meme bloc.
+
+    String(const String& other) { Assign(other.View()); }
+
+    String& operator=(const String& other) {
+        if (this != &other) {
+            Assign(other.View());
+        }
+        return *this;
     }
 
-    /**
-     * @brief Constructs a String from a C-style string.
-     * @param str Null-terminated string to copy.
-     */
-    String(const char* str) {
-        m_length = internal_strlen(str);
-        m_capacity = m_length + 1;
-        m_data = new char[m_capacity];
-        
-        for (size_t i = 0; i < m_length; i++) {
-            m_data[i] = str[i];
+    String& operator=(const char* text) {
+        Assign(StringView{text});
+        return *this;
+    }
+
+    // --- Deplacement ---
+
+    String(String&& other) noexcept
+        : m_data(other.m_data), m_length(other.m_length), m_capacity(other.m_capacity) {
+        other.m_data     = nullptr;
+        other.m_length   = 0;
+        other.m_capacity = 0;
+    }
+
+    String& operator=(String&& other) noexcept {
+        if (this == &other) {
+            return *this;
         }
+
+        storage::Release(m_data, alignof(char));
+        m_data     = other.m_data;
+        m_length   = other.m_length;
+        m_capacity = other.m_capacity;
+
+        other.m_data     = nullptr;
+        other.m_length   = 0;
+        other.m_capacity = 0;
+        return *this;
+    }
+
+    // --- Lecture ---
+
+    /// Jamais nullptr, meme sur une chaine vide qui n'a rien alloue.
+    [[nodiscard]] const char* ToCStr() const { return m_data != nullptr ? m_data : ""; }
+
+    [[nodiscard]] std::size_t GetLength() const { return m_length; }
+    [[nodiscard]] bool        IsEmpty() const { return m_length == 0; }
+    [[nodiscard]] std::size_t GetCapacity() const { return m_capacity; }
+
+    [[nodiscard]] StringView View() const { return StringView{ToCStr(), m_length}; }
+    operator StringView() const { return View(); }
+
+    [[nodiscard]] char operator[](std::size_t index) const {
+        KERNEL_REQUIRE(index < m_length, "String : index hors bornes");
+        return m_data[index];
+    }
+
+    [[nodiscard]] char& operator[](std::size_t index) {
+        KERNEL_REQUIRE(index < m_length, "String : index hors bornes");
+        return m_data[index];
+    }
+
+    // --- Ecriture ---
+
+    void Append(StringView text) {
+        if (text.IsEmpty()) {
+            return;
+        }
+
+        // La vue peut designer une partie de notre propre tampon — `s.Append(s)`
+        // est legitime. La reallocation le ferait disparaitre sous nos pieds, on
+        // retient donc de quoi le retrouver.
+        const bool interne = m_data != nullptr && text.GetData() >= m_data &&
+                             text.GetData() < m_data + m_length;
+        const std::size_t decalage = interne
+                                         ? static_cast<std::size_t>(text.GetData() - m_data)
+                                         : 0;
+        const std::size_t ajoute = text.GetLength();
+
+        Reserve(m_length + ajoute);
+
+        const char* source = interne ? (m_data + decalage) : text.GetData();
+        storage::Copy(m_data + m_length, source, ajoute);
+
+        m_length += ajoute;
         m_data[m_length] = '\0';
     }
 
-    /**
-     * @brief Destroys the String and frees memory.
-     */
-    ~String() {
-        delete[] m_data;
+    void Append(const char* text) { Append(StringView{text}); }
+
+    void PushBack(char character) {
+        Reserve(m_length + 1);
+        m_data[m_length] = character;
+        ++m_length;
+        m_data[m_length] = '\0';
+    }
+
+    String& operator+=(StringView text) {
+        Append(text);
+        return *this;
+    }
+
+    String& operator+=(const char* text) {
+        Append(StringView{text});
+        return *this;
+    }
+
+    String& operator+=(char character) {
+        PushBack(character);
+        return *this;
     }
 
     /**
-     * @brief Copy constructor.
-     * @param other The String to copy from.
+     * @brief Garantit la place pour `length` caracteres, zero final compris.
+     *
+     * Ne reduit jamais.
      */
-    String(const String& other) : m_length(other.m_length), m_capacity(other.m_capacity) {
-        m_data = new char[m_capacity];
-        for (size_t i = 0; i <= m_length; i++) { // Include null terminator
-            m_data[i] = other.m_data[i];
+    void Reserve(std::size_t length) {
+        KERNEL_REQUIRE(length < ~std::size_t{0}, "String : longueur au-dela du representable");
+        const std::size_t needed = length + 1;   // le zero final
+        if (needed <= m_capacity) {
+            return;
+        }
+
+        // Doublement, comme pour Vector : sans lui, une construction caractere
+        // par caractere serait quadratique.
+        std::size_t capacity = (m_capacity == 0) ? INITIAL_CAPACITY : m_capacity;
+        while (capacity < needed) {
+            KERNEL_REQUIRE(capacity <= (~std::size_t{0}) / 2,
+                           "String : capacite au-dela du representable");
+            capacity *= 2;
+        }
+
+        char* fresh = static_cast<char*>(
+            storage::Allocate(capacity, alignof(char), "String : tas epuise"));
+
+        storage::Copy(fresh, ToCStr(), m_length);
+        fresh[m_length] = '\0';
+
+        storage::Release(m_data, alignof(char));
+        m_data     = fresh;
+        m_capacity = capacity;
+    }
+
+    /// Vide la chaine sans rendre son tampon : le prochain remplissage n'aura
+    /// rien a reallouer.
+    void Clear() {
+        m_length = 0;
+        if (m_data != nullptr) {
+            m_data[0] = '\0';
         }
     }
 
-    /**
-     * @brief Accesses the C-style null-terminated string.
-     * @return const char* Pointer to the string.
-     */
-    const char* c_str() const {
-        return m_data;
+    // --- Comparaison ---
+
+    friend bool operator==(const String& left, const String& right) {
+        return left.View() == right.View();
+    }
+    friend bool operator!=(const String& left, const String& right) {
+        return !(left == right);
+    }
+    friend bool operator==(const String& left, const char* right) {
+        return left.View() == StringView{right};
+    }
+    friend bool operator!=(const String& left, const char* right) {
+        return !(left == right);
     }
 
+private:
+    /// Capacite du premier tampon, zero final compris.
+    static constexpr std::size_t INITIAL_CAPACITY = 16;
+
     /**
-     * @brief Gets the length of the string.
-     * @return size_t Length excluding the null terminator.
+     * @brief Remplace le contenu par `text`.
+     *
+     * Le texte peut designer notre propre tampon — `s = s.ToCStr()` est une
+     * ecriture plausible, et une reallocation le ferait disparaitre sous nos
+     * pieds. Ce cas est donc traite a part : le texte tient deja dans le
+     * tampon, il suffit de le ramener au debut.
      */
-    size_t length() const {
-        return m_length;
+    void Assign(StringView text) {
+        if (text.IsEmpty()) {
+            Clear();
+            return;
+        }
+
+        if (m_data != nullptr && text.GetData() >= m_data &&
+            text.GetData() < m_data + m_capacity) {
+            const auto offset = static_cast<std::size_t>(text.GetData() - m_data);
+            const std::size_t length = text.GetLength();
+
+            // Les deux plages se recouvrent des que le texte commence au debut.
+            storage::Move(m_data, m_data + offset, length);
+            m_length         = length;
+            m_data[m_length] = '\0';
+            return;
+        }
+
+        Clear();
+        Reserve(text.GetLength());
+        storage::Copy(m_data, text.GetData(), text.GetLength());
+        m_length         = text.GetLength();
+        m_data[m_length] = '\0';
     }
+
+    char*       m_data     = nullptr;
+    std::size_t m_length   = 0;
+    std::size_t m_capacity = 0;
 };
 
 } /* namespace kernel::lib */

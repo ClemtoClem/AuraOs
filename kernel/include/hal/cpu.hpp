@@ -5,7 +5,7 @@
 namespace HAL::CPU {
 
     /**
-     * @brief Initialiser le coeur d'execution courant.
+     * @brief Initialiser le cœur d'execution courant.
      *
      * x86_64 : construit et charge la GDT 64 bits ainsi que la TSS.
      * AArch64 : verifie le niveau d'exception (EL1 attendu) et configure SCTLR_EL1.
@@ -31,7 +31,7 @@ namespace HAL::CPU {
     void Relax(void);
 
     /**
-     * @brief Identifiant materiel du coeur courant (APIC ID / MPIDR_EL1.Aff0).
+     * @brief Identifiant materiel du cœur courant (APIC ID / MPIDR_EL1.Aff0).
      */
     std::uint64_t CoreId(void);
 
@@ -39,6 +39,30 @@ namespace HAL::CPU {
      * @brief Chaine d'identification du processeur (marque CPUID / MIDR_EL1).
      */
     const char* VendorName(void);
+
+    // ====================================================
+    // DONNEES LOCALES AU COEUR
+    // ====================================================
+
+    /**
+     * @brief Retient un pointeur propre au cœur courant.
+     *
+     * Chaque architecture dispose d'un registre reserve a cet usage :
+     *
+     *   x86_64  : IA32_GS_BASE
+     *   AArch64 : TPIDR_EL1
+     *   RISC-V  : tp
+     *
+     * C'est ce qui permet a `Cpu::Current()` de repondre en une lecture de
+     * registre plutot qu'en parcourant la table de topologie. Le code generique
+     * ne connait aucun de ces trois noms.
+     *
+     * @pre Appèle une fois par cœur, tot dans son initialisation.
+     */
+    void  SetLocal(void* pointer);
+
+    /// Le pointeur retenu par SetLocal sur ce cœur. Nul avant le premier appel.
+    void* GetLocal(void);
 
     /**
      * @brief Compteur de cycles monotone (TSC / CNTPCT_EL0).
@@ -72,8 +96,8 @@ namespace HAL::CPU {
     bool AreInterruptsEnabled(void);
 
     /**
-     * @brief Section critique RAII : masque les interruptions a la construction
-     *        et restaure *exactement* l'etat precedent a la destruction.
+     * @brief Section critique RAII : masque les interruptions à la construction
+     *        et restaure *exactement* l'etat precedent à la destruction.
      */
     class InterruptGuard {
     public:

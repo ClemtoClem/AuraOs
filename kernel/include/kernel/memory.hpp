@@ -52,7 +52,7 @@ void operator delete[](void* pointer, std::size_t size) noexcept;
 void operator delete(void* pointer, std::align_val_t alignment) noexcept;
 void operator delete[](void* pointer, std::align_val_t alignment) noexcept;
 
-// Forme a la fois dimensionnee et alignee : c'est celle que le compilateur emet
+// Forme à la fois dimensionnee et alignee : c'est celle que le compilateur emet
 // pour detruire un objet sur-aligne dont il connait la taille. L'oublier ne se
 // voit qu'a l'edition de liens, et seulement si un tel type est employe.
 void operator delete(void* pointer, std::size_t size,

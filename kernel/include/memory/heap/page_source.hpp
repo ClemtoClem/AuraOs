@@ -4,21 +4,21 @@
  * @brief Source de pages pour les allocateurs de haut niveau.
  *
  * ## Pourquoi une abstraction
- *
- * Un slab a besoin de pages, sans avoir a savoir d'ou elles viennent. Les faire
+ * Un slab a besoin de pages, sans avoir à savoir d'où elles viennent. Les faire
  * venir directement du gestionnaire physique convient tant que le noyau
- * s'execute en adressage direct ; le jour ou il faudra les prendre dans une
- * plage virtuelle dediee — pour isoler le tas, ou le faire grandir sans
- * contiguite physique — seule cette couche changera.
+ * s'exécute en adressage direct ; le jour où il faudra les prendre dans une
+ * plage virtuelle dédiée — pour isoler le tas, ou le faire grandir sans
+ * contiguïté physique — seule cette couche changera.
  *
- * C'est aussi le point ou se branchera le cache par coeur du jalon 5 : une
- * source qui sert depuis une reserve locale avant de retomber sur la source
- * globale, sans que le slab ne s'en apercoive.
+ * C'est aussi le point où se branchera le cache par cœur du jalon 5 : une
+ * source qui sert depuis une réserve locale avant de retomber sur la source
+ * globale, sans que le slab ne s'en aperçoive.
  */
 
 #include <concepts>
 #include <cstddef>
 
+#include "arch/current_paging.hpp"
 #include "lib/option.hpp"
 #include "memory/core/page.hpp"
 #include "memory/pma/zone.hpp"
@@ -29,8 +29,8 @@ namespace kernel::memory {
     /**
      * @brief Ce que tout fournisseur de pages doit savoir faire.
      *
-     * Les pages rendues sont alignees sur PAGE_SIZE et directement
-     * dereferencables. La liberation exige de rendre le meme nombre de pages
+     * Les pages rendues sont alignées sur PAGE_SIZE et directement
+     * déréférençables. La libération exige de rendre le même nombre de pages
      * que celui obtenu.
      */
     template <typename T>
@@ -40,18 +40,19 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Source servant depuis le gestionnaire de memoire physique.
+     * @brief Source servant depuis le gestionnaire de mémoire physique.
      *
      * Les trames sont converties en pointeurs par le mappage direct. Tant que le
-     * noyau est en adressage identite, la conversion ne coute rien.
+     * noyau est en adressage identité, la conversion ne coûte rien.
      */
     class PhysicalPageSource {
     public:
         constexpr PhysicalPageSource() = default;
 
-        explicit PhysicalPageSource(PhysicalMemoryManager& frames) : m_frames(&frames) {}
+        explicit PhysicalPageSource(kernel::memory::PhysicalMemoryManager& frames)
+            : m_frames(&frames) {}
 
-        void Bind(PhysicalMemoryManager& frames) { m_frames = &frames; }
+        void Bind(kernel::memory::PhysicalMemoryManager& frames) { m_frames = &frames; }
         [[nodiscard]] bool IsReady() const { return m_frames != nullptr; }
 
         [[nodiscard]] lib::Option<void*> AllocatePages(std::size_t pages) {
@@ -73,20 +74,21 @@ namespace kernel::memory {
             m_frames->FreePages(PointerToPage(pointer), pages);
         }
 
-        /// Trame physique correspondant a un pointeur du mappage direct.
+        // Trame physique correspondant à un pointeur du mappage direct.
         [[nodiscard]] static PhysicalPage PointerToPage(const void* pointer) {
             const auto address = reinterpret_cast<std::uint64_t>(pointer);
             return PhysicalPage::Containing(
                 PhysicalAddress{address - arch::Memory::DIRECT_MAP_BASE});
         }
 
-        [[nodiscard]] PhysicalMemoryManager& Frames() { return *m_frames; }
+        [[nodiscard]] kernel::memory::PhysicalMemoryManager& Frames() { return *m_frames; }
 
     private:
-        PhysicalMemoryManager* m_frames = nullptr;
+        kernel::memory::PhysicalMemoryManager* m_frames = nullptr;
     };
 
     static_assert(PageSource<PhysicalPageSource>,
                   "PhysicalPageSource doit satisfaire le contrat PageSource");
 
-} /* namespace kernel::memory */
+}
+ // namespace kernel::memory

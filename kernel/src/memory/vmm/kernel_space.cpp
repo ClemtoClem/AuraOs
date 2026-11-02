@@ -31,9 +31,20 @@ namespace {
         return physical.Unwrap().Value() == probe.address.Value();
     }
 
+    /// Nombre de fautes resolues sans intervention, depuis le demarrage.
+    std::uint64_t g_faults_resolved = 0;
+
     /// Gestionnaire de fautes de page.
     void OnPageFault(const HAL::Interrupt::Frame& frame) {
         const PageFault fault = arch::Paging::DecodeFault(frame);
+
+        // Une faute est d'abord une *demande* : allocation paresseuse,
+        // duplication d'une page partagee, retour d'une page evincee. Ce n'est
+        // qu'apres le refus de l'espace d'adressage qu'elle devient une erreur.
+        if (g_kernel_space.HandleFault(fault).IsOk()) {
+            ++g_faults_resolved;
+            return;
+        }
 
         Console::SetColor(Console::Color::LightRed, Console::Color::Black);
         Console::PrintLine("");
@@ -63,9 +74,8 @@ namespace {
             Console::PrintLine("Zone         : aucune — adresse hors de tout mappage declare");
         }
 
-        // Aucune faute n'est encore recuperable : l'allocation paresseuse et le
-        // Copy-on-Write viendront au jalon 6. Reprendre l'execution rejouerait
-        // l'instruction fautive indefiniment.
+        // L'espace d'adressage a refuse : il n'y a rien a fabriquer ici. Rendre
+        // la main rejouerait l'instruction fautive indéfiniment.
         Panic("Faute de page non recuperable.");
     }
 
@@ -73,6 +83,10 @@ namespace {
 
 KernelAddressSpace& KernelSpace() {
     return g_kernel_space;
+}
+
+std::uint64_t ResolvedFaultCount() {
+    return g_faults_resolved;
 }
 
 MemoryStatus InitialiseKernelSpace(const HAL::BootInfo& info,

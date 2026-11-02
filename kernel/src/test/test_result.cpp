@@ -2,7 +2,7 @@
  * @file test_result.cpp
  * @brief Tests de Result<T, E> et de sa specialisation Result<void, E>.
  *
- * Comme Option, Result gere a la main la duree de vie d'un membre d'union — mais
+ * Comme Option, Result gère à la main la duree de vie d'un membre d'union — mais
  * avec *deux* types possibles, ce qui double les occasions de detruire le
  * mauvais. Les tests de cycle de vie sont donc la partie la plus importante.
  */
@@ -147,7 +147,7 @@ REGISTER_TEST(result, cycle_de_vie, kernel::test::Phase::Core, 44) {
     TracedError::vivants = 0;
 
     {
-        // Une erreur porteuse d'etat doit etre detruite exactement une fois,
+        // Une erreur porteuse d'état doit etre detruite exactement une fois,
         // que le Result soit copie, deplace ou reaffecte.
         kernel::lib::Result<int, TracedError> echec{kernel::lib::Err(TracedError{1})};
         KTEST_ASSERT_TRUE(echec.IsError());

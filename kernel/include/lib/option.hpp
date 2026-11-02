@@ -198,7 +198,7 @@ namespace kernel::lib {
         [[nodiscard]] T*       operator->() { return &Value(); }
 
         /// Acces sans verification. Reserve aux chemins ou la presence vient
-        /// d'etre etablie et ou le cout du test compte reellement.
+        /// d'etre etablie et ou le cout du test compte réellement.
         [[nodiscard]] const T& ValueUnchecked() const noexcept { return m_value; }
         [[nodiscard]] T&       ValueUnchecked() noexcept { return m_value; }
 
@@ -268,7 +268,7 @@ namespace kernel::lib {
 
         // --- Transformations ---
 
-        /// Applique `function` a la valeur presente ; propage NONE sinon.
+        /// Applique `function` à la valeur presente ; propage NONE sinon.
         template <typename Function>
         [[nodiscard]] auto Map(Function&& function) const&
             -> Option<std::invoke_result_t<Function, const T&>> {

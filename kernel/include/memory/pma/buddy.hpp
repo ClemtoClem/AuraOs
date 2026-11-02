@@ -3,38 +3,33 @@
 /**
  * @brief Allocateur binaire (buddy).
  *
- * ## L'idee
- *
- * Toute la memoire est vue comme des blocs de 2^n trames, alignes sur leur
- * propre taille. Un bloc trop grand se coupe en deux moities — deux *compagnons*
+ * ## L'idée
+ * Toute la mémoire est vue comme des blocs de 2^n trames, alignés sur leur
+ * propre taille. Un bloc trop grand se coupe en deux moitiés — deux compagnons
  * — et deux compagnons libres se recollent.
  *
  * L'alignement sur la taille rend le compagnon d'un bloc calculable en une
  * instruction :
- *
  * @code
  * compagnon = trame ^ (1 << ordre)
  * @endcode
  *
  * C'est ce qui distingue cet allocateur d'une simple liste : allocation,
- * liberation *et fusion* sont en temps constant, alors qu'une recherche de
- * plage contigue dans un bitmap est lineaire.
+ * libération et fusion sont en temps constant, alors qu'une recherche de
+ * plage contiguë dans un bitmap est linéaire.
  *
- * ## Ce qu'il coute
- *
+ * ## Ce qu'il coûte
  * De la fragmentation interne : demander 5 trames en consomme 8. C'est le prix
- * de la contiguite garantie, dont ont besoin les tables de traduction, les
+ * de la contiguïté garantie, dont ont besoin les tables de traduction, les
  * tampons DMA et les grandes pages.
  *
- * ## Numerotation absolue
- *
- * Les compagnons se calculent sur les numeros de trame *absolus*, et non
- * relatifs au debut de la plage geree. C'est ce qui garantit qu'un bloc d'ordre
- * n est reellement aligne sur 2^n trames dans l'espace physique — ce qu'exige un
- * controleur DMA. Une numerotation relative n'obligerait a aligner que la plage,
- * gaspillant jusqu'a quatre megaoctets a son debut.
+ * ## Numérotation absolue
+ * Les compagnons se calculent sur les numéros de trame absolus, et non
+ * relatifs au début de la plage gérée. C'est ce qui garantit qu'un bloc d'ordre
+ * n est réellement aligné sur 2^n trames dans l'espace physique — ce qu'exige un
+ * contrôleur DMA. Une numérotation relative n'obligerait à aligner que la plage,
+ * gaspillant jusqu'à quatre mégaoctets à son début.
  */
-
 #include <cstdint>
 
 #include "memory/core/memory_error.hpp"
@@ -49,11 +44,11 @@ namespace kernel::memory {
     class BuddyAllocator {
     public:
         /**
-         * @brief Plus grand ordre gere : blocs de 2^10 trames, soit 4 Mio.
+         * @brief Plus grand ordre géré : blocs de 2^10 trames, soit 4 Mio.
          *
-         * La meme borne que Linux. Au-dela, la fragmentation interne devient
-         * prohibitive et les rares besoins — un tampon DMA geant — passent par
-         * l'allocateur contigu dedie du jalon 5.
+         * La même borne que Linux. Au-delà, la fragmentation interne devient
+         * prohibitive et les rares besoins — un tampon DMA géant — passent par
+         * l'allocateur contigu dédié du jalon 5.
          */
         static constexpr Order MAX_ORDER = 10;
         static constexpr std::uint64_t ORDER_COUNT = MAX_ORDER + 1;
@@ -64,7 +59,7 @@ namespace kernel::memory {
         BuddyAllocator& operator=(const BuddyAllocator&) = delete;
 
         /**
-         * @brief Rattache l'allocateur a une table de metadonnees.
+         * @brief Rattache l'allocateur à une table de métadonnées.
          * @post Aucune trame n'est distribuable avant un Release().
          */
         MemoryStatus Initialise(PageMetadataTable& metadata);
@@ -72,23 +67,21 @@ namespace kernel::memory {
         /**
          * @brief Verse une plage dans l'allocateur.
          *
-         * La plage est decoupee en blocs alignes du plus grand ordre possible :
-         * une plage de 100 trames commencant a une frontiere de 4 trames donnera
+         * La plage est découpée en blocs alignés du plus grand ordre possible :
+         * une plage de 100 trames commençant à une frontière de 4 trames donnera
          * un bloc d'ordre 2, un d'ordre 5, un d'ordre 6, et ainsi de suite.
          */
         MemoryStatus Release(PhysicalRange range);
-
         [[nodiscard]] MemoryResult<PhysicalPage> AllocateOrder(Order order);
         [[nodiscard]] MemoryResult<PhysicalPage> AllocatePage();
 
         /**
-         * @brief Alloue au moins `count` trames consecutives.
+         * @brief Alloue au moins `count` trames consécutives.
          *
-         * Arrondit a l'ordre superieur : demander 5 trames en consomme 8. La
-         * liberation doit rendre le meme nombre, jamais la puissance de deux.
+         * Arrondit à l'ordre supérieur : demander 5 trames en consomme 8. La
+         * libération doit rendre le même nombre, jamais la puissance de deux.
          */
         [[nodiscard]] MemoryResult<PhysicalPage> AllocatePages(std::uint64_t count);
-
         void FreeOrder(PhysicalPage page, Order order);
         void FreePage(PhysicalPage page);
         void FreePages(PhysicalPage page, std::uint64_t count);
@@ -97,24 +90,24 @@ namespace kernel::memory {
         [[nodiscard]] std::uint64_t TotalPageCount() const { return m_total; }
         [[nodiscard]] bool IsReady() const { return m_metadata != nullptr; }
 
-        /// Nombre de blocs libres d'un ordre donne. Sert au diagnostic de
-        /// fragmentation et aux tests.
+        // Nombre de blocs libres d'un ordre donné. Sert au diagnostic de
+        // fragmentation et aux tests.
         [[nodiscard]] std::uint64_t FreeBlockCount(Order order) const;
 
-        /// Plus grand ordre encore disponible ; MAX_ORDER + 1 si tout est pris.
+        // Plus grand ordre encore disponible ; MAX_ORDER + 1 si tout est pris.
         [[nodiscard]] Order LargestFreeOrder() const;
 
     private:
-        // Toutes ces methodes supposent le verrou deja pris.
-        void  PushLocked(PhysicalPage page, Order order);
-        void  RemoveLocked(PhysicalPage page, Order order);
+        // Toutes ces méthodes supposent le verrou déjà pris.
+        void PushLocked(PhysicalPage page, Order order);
+        void RemoveLocked(PhysicalPage page, Order order);
         [[nodiscard]] PhysicalPage PopLocked(Order order);
         [[nodiscard]] bool IsBuddyMergeable(PhysicalPage buddy, Order order) const;
 
         PageMetadataTable* m_metadata = nullptr;
 
-        /// Tete de liste par ordre, en numero de trame.
-        std::uint32_t m_heads[ORDER_COUNT] = {};
+        // Tête de liste par ordre, en numéro de trame.
+        std::uint32_t m_heads[ORDER_COUNT]  = {};
         std::uint64_t m_blocks[ORDER_COUNT] = {};
 
         std::uint64_t m_free  = 0;
@@ -126,4 +119,5 @@ namespace kernel::memory {
     static_assert(PhysicalAllocator<BuddyAllocator>,
                   "BuddyAllocator doit satisfaire le contrat commun");
 
-} /* namespace kernel::memory */
+}
+ // namespace kernel::memory

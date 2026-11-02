@@ -4,7 +4,7 @@
  * @brief Description normalisee de l'etat de la machine au demarrage.
  *
  * Chaque architecture remplit cette structure a partir de la source qui lui est
- * propre (Multiboot2 sur x86_64, Device Tree sur AArch64) afin que le coeur du
+ * propre (Multiboot2 sur x86_64, Device Tree sur AArch64) afin que le cœur du
  * noyau n'ait jamais a connaitre le protocole de boot utilise.
  */
 
@@ -50,7 +50,7 @@ namespace HAL {
      * `hardware_id` est l'identifiant que le materiel lui donne : APIC ID sur
      * x86_64, champs d'affinite de MPIDR_EL1 sur AArch64, numero de hart sur
      * RISC-V. Ces valeurs ne sont ni continues ni ordonnees ; elles ne servent
-     * qu'a s'adresser au coeur, jamais a indexer un tableau. C'est le role de
+     * qu'a s'adresser au cœur, jamais a indexer un tableau. C'est le role de
      * CpuId, construit par kernel::CpuTopology par-dessus cette liste.
      */
     struct ProcessorInfo {
@@ -63,6 +63,32 @@ namespace HAL {
 
     /// Nombre maximal de processeurs retenus (les suivants sont ignores).
     constexpr std::size_t MAX_PROCESSORS = 64;
+
+    /**
+     * @brief Une plage de memoire rattachee à un nœud de proximite.
+     *
+     * Sur une machine multi-socket, la RAM n'est pas equidistante de tous les
+     * processeurs : chaque banque est physiquement proche d'un groupe de cœurs
+     * et loin des autres. Le firmware decrit ce decoupage — table SRAT sur
+     * x86_64, propriete `numa-node-id` du Device Tree ailleurs.
+     *
+     * `node` est l'identifiant que le firmware emploie. Comme pour les
+     * processeurs, il n'est ni continu ni ordonne : c'est kernel::NumaTopology
+     * qui le traduit en identifiant logique dense.
+     */
+    struct MemoryAffinity {
+        PhysAddr      base;
+        std::uint64_t length;
+        std::uint32_t node;
+        /// `false` pour une plage declaree mais desactivee par le firmware.
+        bool          usable;
+    };
+
+    /// Nombre maximal de plages d'affinite retenues.
+    constexpr std::size_t MAX_MEMORY_AFFINITIES = 16;
+
+    /// Nombre maximal de noeuds de proximite pris en charge.
+    constexpr std::size_t MAX_NUMA_NODES = 8;
 
     struct BootInfo {
         /// Ligne de commande passee par le bootloader (jamais nullptr).
@@ -86,12 +112,34 @@ namespace HAL {
 
         /**
          * @brief Processeurs declares par le firmware, dans l'ordre ou il les
-         *        enumere. Le coeur d'amorcage n'est pas necessairement le
+         *        enumere. Le cœur d'amorçage n'est pas necessairement le
          *        premier : c'est CpuTopology qui l'identifie, en comparant les
-         *        identifiants materiels a celui du coeur courant.
+         *        identifiants materiels a celui du cœur courant.
          */
         ProcessorInfo processors[MAX_PROCESSORS];
         std::size_t   processor_count;
+
+        /**
+         * @brief Nœud de proximite de chaque processeur, indexe comme
+         *        `processors`. Vaut 0 quand le firmware ne dit rien — une
+         *        machine sans NUMA est une machine à un seul noeud.
+         */
+        std::uint32_t processor_node[MAX_PROCESSORS];
+
+        /// Decoupage de la memoire physique par noeud, tel que declare.
+        MemoryAffinity memory_affinities[MAX_MEMORY_AFFINITIES];
+        std::size_t    memory_affinity_count;
+
+        /**
+         * @brief Matrice des distances entre noeuds, en unites ACPI : 10 pour
+         *        un acces local, davantage a mesure qu'on s'eloigne.
+         *
+         * Elle n'est renseignee que si le firmware la fournit (SLIT sur x86_64,
+         * `numa-distance-map-v1` sur Device Tree). Sinon toutes les cases valent
+         * zero, et la topologie se rabat sur « local = 10, distant = 20 ».
+         */
+        std::uint8_t numa_distances[MAX_NUMA_NODES][MAX_NUMA_NODES];
+        std::size_t  numa_distance_nodes;
 
         /// Pointeur brut vers la structure d'origine (MBI2 ou blob DTB), ou 0.
         PhysAddr platform_blob;
@@ -114,16 +162,36 @@ namespace HAL {
         BootInfo& MutableBootInfo();
 
         /**
-         * @brief Ajouter une plage a la carte memoire en tenant les compteurs a jour.
+         * @brief Ajouter une plage à la carte memoire en tenant les compteurs a jour.
          * @returns `false` si MAX_MEMORY_REGIONS est atteint ou la plage vide.
          */
         bool AddMemoryRegion(PhysAddr base, std::uint64_t length, MemoryType type);
 
         /**
-         * @brief Ajouter un processeur a la liste, en ignorant les doublons.
+         * @brief Ajouter un processeur à la liste, en ignorant les doublons.
          * @returns `false` si MAX_PROCESSORS est atteint ou l'identifiant deja connu.
          */
         bool AddProcessor(std::uint64_t hardware_id, bool usable);
+
+        /**
+         * @brief Rattacher une plage physique à un nœud de proximite.
+         * @returns `false` si MAX_MEMORY_AFFINITIES est atteint ou la plage vide.
+         */
+        bool AddMemoryAffinity(PhysAddr base, std::uint64_t length, std::uint32_t node,
+                               bool usable);
+
+        /**
+         * @brief Rattacher un processeur deja declare à un nœud de proximite.
+         * @returns `false` si l'identifiant materiel est inconnu.
+         */
+        bool SetProcessorNode(std::uint64_t hardware_id, std::uint32_t node);
+
+        /**
+         * @brief Renseigner la matrice des distances entre noeuds.
+         * @param count Nombre de noeuds decrits ; les valeurs sont lues ligne
+         *              par ligne dans `values`, de taille count * count.
+         */
+        bool SetNumaDistances(const std::uint8_t* values, std::size_t count);
 
         /**
          * @brief Remettre BootInfo a son etat neutre et y inscrire les bornes du noyau.

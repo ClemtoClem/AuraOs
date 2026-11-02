@@ -4,34 +4,30 @@
  * @brief Espace d'adressage du noyau.
  *
  * ## Ce qu'il remplace
- *
- * Jusqu'ici, chaque architecture batissait ses tables dans son propre
- * `mmu.cpp`, avec sa reserve statique de trames et sa logique de mappage
- * dupliquee trois fois. Ce module fait le meme travail une seule fois, au-dessus
- * du backend et du gestionnaire de memoire physique.
+ * Jusqu'ici, chaque architecture bâtissait ses tables dans son propre
+ * `mmu.cpp`, avec sa réserve statique de trames et sa logique de mappage
+ * dupliquée trois fois. Ce module fait le même travail une seule fois, au-dessus
+ * du backend et du gestionnaire de mémoire physique.
  *
  * ## Ce qu'il mappe
+ * L'identité, en deux morceaux :
+ *   [0, DEVICE_LIMIT)    périphériques projetés, mémoire de type Device
+ *   Régions utilisables   RAM, mémoire normale
  *
- * L'identite, en deux morceaux :
- *
- *   [0, DEVICE_LIMIT)   peripheriques projetes, memoire de type Device
- *   regions utilisables  RAM, memoire normale
- *
- * L'identite parce que le noyau s'execute a son adresse physique : toute autre
- * correspondance ferait disparaitre le code en cours d'execution a la seconde ou
+ * L'identité parce que le noyau s'exécute à son adresse physique : toute autre
+ * correspondance ferait disparaître le code en cours d'exécution à la seconde où
  * les nouvelles tables deviennent actives.
  *
- * Le decoupage n'est pas cosmetique. Ecrire dans un registre de peripherique a
- * travers un cache write-back signifie que l'ecriture pourra n'atteindre le
- * materiel que bien plus tard, ou jamais.
+ * Le découpage n'est pas cosmétique. Écrire dans un registre de périphérique à
+ * travers un cache write-back signifie que l'écriture pourra n'atteindre le
+ * matériel que bien plus tard, ou jamais.
  *
- * ## Verification avant bascule
- *
- * Activer des tables incompletes ne produit pas un message d'erreur : le
- * processeur faute sur l'instruction suivante, faute a nouveau en tentant de la
- * traiter, et la machine redemarre en boucle sans rien afficher. Les nouvelles
- * tables sont donc eprouvees sur les adresses critiques — le code courant, la
- * pile, la console — *avant* d'etre activees.
+ * ## Vérification avant bascule
+ * Activer des tables incomplètes ne produit pas un message d'erreur : le
+ * processeur faute sur l'instruction suivante, faute à nouveau en tentant de la
+ * traiter, et la machine redémarre en boucle sans rien afficher. Les nouvelles
+ * tables sont donc éprouvées sur les adresses critiques — le code courant, la
+ * pile, la console — *avant* d'être activées.
  */
 
 #include <cstdint>
@@ -47,27 +43,32 @@ namespace kernel::memory {
     using KernelAddressSpace = AddressSpace<arch::Paging>;
 
     /**
-     * @brief Batit les tables du noyau et les active.
+     * @brief Bâtit les tables du noyau et les active.
      *
-     * @param info   Carte memoire, source des regions a mapper.
+     * @param info   Carte mémoire, source des régions à mapper.
      * @param frames Gestionnaire physique, source des tables.
      *
      * @post Les nouvelles tables sont actives et l'ancienne configuration —
-     *       celle du code d'amorcage — n'est plus referencee.
+     *       celle du code d'amorçage — n'est plus référencée.
      */
     MemoryStatus InitialiseKernelSpace(const HAL::BootInfo& info,
                                        PhysicalMemoryManager& frames);
 
-    /// Espace d'adressage du noyau. Valide apres InitialiseKernelSpace.
+    // Espace d'adressage du noyau. Valide après InitialiseKernelSpace.
     [[nodiscard]] KernelAddressSpace& KernelSpace();
 
     /**
      * @brief Installe le gestionnaire de fautes de page.
      *
-     * Tant que l'allocation paresseuse n'existe pas, toute faute est fatale ;
-     * mais le diagnostic devient exploitable — adresse, nature de l'acces,
-     * cause, et zone concernee lorsqu'il y en a une.
+     * Il commence par soumettre la faute à l'espace d'adressage du noyau :
+     * allocation paresseuse, duplication d'une page partagée ou retour d'une
+     * page évincée s'y résolvent sans que personne ne le remarque. Ce n'est
+     * qu me après son refus que la faute devient fatale — et le diagnostic nomme
+     * alors l'adresse, la nature de l'accès, la cause et la zone concernée.
      */
     bool InstallPageFaultHandler();
+
+    // Nombre de fautes résolues silencieusement depuis le démarrage.
+    [[nodiscard]] std::uint64_t ResolvedFaultCount();
 
 } /* namespace kernel::memory */

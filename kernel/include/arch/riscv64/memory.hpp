@@ -16,7 +16,11 @@ namespace riscv64 {
         /// Sv39 : 39 bits d'adresse virtuelle. C'est la difference la plus
         /// visible avec les deux autres architectures, et la raison pour laquelle
         /// cette borne ne doit jamais etre codee en dur a 48.
+#if defined(RISCV_SV48)
+        static constexpr unsigned VIRTUAL_ADDRESS_BITS = 48;
+#else
         static constexpr unsigned VIRTUAL_ADDRESS_BITS = 39;
+#endif
 
         /// Sv39 exige que les bits 39..63 recopient le bit 38 : une adresse qui
         /// n'est pas ainsi etendue leve une faute de page.

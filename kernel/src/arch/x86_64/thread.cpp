@@ -41,13 +41,13 @@ bool CreateContext(Context& context, void* stack_base, std::size_t stack_size,
     auto* frame = reinterpret_cast<std::uint64_t*>(top) - CONTEXT_WORDS;
     memset(frame, 0, CONTEXT_WORDS * sizeof(std::uint64_t));
 
-    frame[0] = INITIAL_RFLAGS;                                  // popfq
-    frame[1] = 0;                                               // r15
-    frame[2] = 0;                                               // r14
-    frame[3] = 0;                                               // r13
-    frame[4] = reinterpret_cast<std::uint64_t>(argument);       // r12 -> argument
-    frame[5] = reinterpret_cast<std::uint64_t>(entry);          // rbx -> point d'entrée
-    frame[6] = 0;                                               // rbp
+    frame[0] = INITIAL_RFLAGS;                                     // popfq
+    frame[1] = 0;                                                  // r15
+    frame[2] = 0;                                                  // r14
+    frame[3] = 0;                                                  // r13
+    frame[4] = reinterpret_cast<std::uint64_t>(argument);          // r12 -> argument
+    frame[5] = reinterpret_cast<std::uint64_t>(entry);             // rbx -> point d'entrée
+    frame[6] = 0;                                                  // rbp
     frame[7] = reinterpret_cast<std::uint64_t>(&ThreadTrampoline); // ret
 
     context.stack_pointer = reinterpret_cast<std::uint64_t>(frame);

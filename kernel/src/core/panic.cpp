@@ -7,7 +7,7 @@ namespace kernel {
 
 namespace {
 
-    /// Empeche une faute survenue *dans* le Panic de relancer un Panic a l'infini.
+    /// Empêche une faute survenue *dans* le Panic de relancer un Panic à l'infini.
     bool g_panicking = false;
 
     void PrintBanner(void) {
@@ -33,10 +33,10 @@ void Panic(const char* format, ...) {
 
         Console::PrintLine("");
         Console::Printf("Architecture : %s\n", HAL::ArchitectureName());
-        Console::Printf("Coeur        : %lu\n",
+        Console::Printf("Cœur         : %lu\n",
                         static_cast<unsigned long>(HAL::CPU::CoreId()));
         Console::SetColor(Console::Color::LightGray, Console::Color::Black);
-        Console::PrintLine("Le systeme est arrete.");
+        Console::PrintLine("Le système est arrêté.");
     }
 
     HAL::CPU::HaltForever();
@@ -57,12 +57,12 @@ void PanicFrame(const char* reason, const HAL::Interrupt::Frame& frame) {
                         static_cast<unsigned long>(frame.instruction));
         Console::Printf("Pile         : 0x%016lx\n",
                         static_cast<unsigned long>(frame.stack_pointer));
-        Console::Printf("Etat         : 0x%016lx\n",
+        Console::Printf("État         : 0x%016lx\n",
                         static_cast<unsigned long>(frame.flags));
         Console::Printf("Adresse faut.: 0x%016lx\n",
                         static_cast<unsigned long>(frame.fault_address));
         Console::SetColor(Console::Color::LightGray, Console::Color::Black);
-        Console::PrintLine("Le systeme est arrete.");
+        Console::PrintLine("Le système est arrêté.");
     }
 
     HAL::CPU::HaltForever();

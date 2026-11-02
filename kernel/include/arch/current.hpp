@@ -1,13 +1,14 @@
 #pragma once
 
 /**
- * @brief Point de selection unique de l'architecture.
+ * @file current.hpp
+ * @brief Point de sélection unique de l'architecture.
  *
- * C'est le SEUL fichier du noyau autorise a contenir un `#if` d'architecture
- * pour la memoire. Tout le reste du sous-systeme memoire s'ecrit contre les
- * alias definis ici, jamais contre une architecture nommee.
+ * C'est le SEUL fichier du noyau autorisé à contenir un `#if` d'architecture
+ * pour la mémoire. Tout le reste du sous-système mémoire s'écrit contre les
+ * alias définis ici, jamais contre une architecture nommée.
  *
- * Ajouter une architecture consiste donc a fournir son repertoire
+ * Ajouter une architecture consiste donc à fournir son répertoire
  * `arch/<nom>/` et une branche dans ce fichier — rien d'autre.
  */
 

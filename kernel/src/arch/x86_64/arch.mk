@@ -43,13 +43,23 @@ ARCH_BOOT_MEDIA := iso
 ARCH_QEMU       := qemu-system-x86_64
 
 # Options communes a `make run` et `make test` : machine et mémoire.
-ARCH_QEMU_MACHINE := -m 128
-# Options propres a la session interactive.
+# Le modèle de processeur par défaut de QEMU (`qemu64`) est volontairement
+# ancien : il n'annonce pas le SSE 4.2, que tout x86_64 reel possède depuis
+# 2008. Sans lui, le CRC-32C retomberait sur sa table logicielle et le chemin
+# materiel ne serait jamais exerce par les tests.
+ARCH_QEMU_MACHINE := -m 128 #  -cpu qemu64,+sse4.2
+# Options propres à la session interactive.
 ARCH_QEMU_DISPLAY := -display sdl
 ARCH_QEMU_I2C     := -device i2c-echo,address=0x48
 # Options propres au démarrage automatise : sans -no-reboot, une triple faute
 # relancerait la machine en boucle au lieu de faire échouer le test.
 ARCH_QEMU_TEST    := -no-reboot
+
+# Périphériques virtio sur le bus PCI. QEMU les expose en fonctions
+# « transitionnelles » : le pilote n'en emploie que l'interface moderne.
+ARCH_VIRTIO_BLK     := virtio-blk-pci
+ARCH_VIRTIO_RNG     := virtio-rng-pci
+ARCH_VIRTIO_GLOBALS :=
 
 # --- Contrôle apres edition de liens ---
 # GRUB ne cherche l'en-tête Multiboot2 que dans les 32768 premiers octets de
@@ -57,7 +67,7 @@ ARCH_QEMU_TEST    := -no-reboot
 # tableau statique, par exemple — pour que l'éditeur de liens remonte
 # l'alignement du segment ELF et repousse l'en-tête au-delà : la machine ne
 # démarre alors plus du tout, sans le moindre message a l'écran. Le contrôle
-# coute quelques millisecondes et transforme une panne muette en erreur claire.
+# coûte quelques millisecondes et transforme une panne muette en erreur claire.
 define ARCH_POSTLINK
 	@head -c 32768 $(1) | od -An -tx4 -v | grep -q 'e85250d6' || { \
 	    echo "[ERREUR] en-tête Multiboot2 absent des 32768 premiers octets de $(1)."; \

@@ -4,7 +4,7 @@
  * @brief Sous-ensemble freestanding de <type_traits>.
  *
  * Voir <cstdint> pour la raison : la libstdc++ de l'hote n'est pas utilisable en
- * cross-compilation. Seuls les traits reellement employes par le noyau sont
+ * cross-compilation. Seuls les traits réellement employes par le noyau sont
  * fournis, et tous reposent sur des builtins du compilateur lorsque le langage
  * seul ne permet pas de les exprimer.
  */

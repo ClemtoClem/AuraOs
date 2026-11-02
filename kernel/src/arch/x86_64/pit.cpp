@@ -9,9 +9,25 @@ namespace {
     constexpr std::uint16_t CHANNEL0_DATA = 0x40;
     constexpr std::uint16_t COMMAND       = 0x43;
 
-    // Mot de commande : canal 0, accès octet bas puis haut, mode 3 (onde carrée),
-    // compteur binaire.
-    constexpr std::uint8_t COMMAND_WORD = 0x36;
+    /**
+     * @brief Mot de commande : canal 0, octet bas puis haut, **mode 2**, binaire.
+     *
+     * Mode 2 — générateur de fréquence — et non mode 3 — onde carrée. La
+     * différence est invisible derrière le PIC et fausse tout derrière l'IO-APIC.
+     *
+     * En mode 3, la sortie du compteur est un créneau : elle monte au début de la
+     * période et redescend à la moitié, soit **deux transitions par période**. Le
+     * 8259A n'en retenait qu'une ; l'entrée de l'IO-APIC les voit toutes les deux
+     * et délivre deux interruptions. L'horloge murale avançait alors exactement
+     * deux fois trop vite — `SleepMs(50)` ne durait que vingt-cinq millisecondes.
+     *
+     * Rien ne le disait : le tick restait régulier, l'ordonnanceur tournait, et
+     * seul le compteur libre du HPET, lu en parallèle, a permis de le voir.
+     *
+     * En mode 2, la sortie ne descend que le temps d'une impulsion, à la fin du
+     * décompte : une transition, une interruption, quel que soit le contrôleur.
+     */
+    constexpr std::uint8_t COMMAND_WORD = 0x34;
 
 } /* namespace */
 

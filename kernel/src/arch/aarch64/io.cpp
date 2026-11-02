@@ -1,3 +1,7 @@
+/**
+ * @file io_2.cpp
+ * @brief Gestion des entrées/sorties et accès mémoire (MMIO) pour ARM.
+ */
 #include "hal/io.hpp"
 
 namespace HAL::IO {

@@ -2,7 +2,7 @@
  * @file test_sync.cpp
  * @brief Tests des atomiques et des verrous.
  *
- * Ces tests s'executent sur un seul coeur : ils ne peuvent pas prouver
+ * Ces tests s'exécutent sur un seul cœur : ils ne peuvent pas prouver
  * l'exclusion mutuelle entre processeurs, qui demandera un veritable demarrage
  * SMP. Ils verifient ce qui est verifiable ici, et qui n'est pas rien : la
  * semantique des operations, le comportement du verrou face a lui-meme, et
@@ -37,7 +37,7 @@ REGISTER_TEST(atomic, acces, kernel::test::Phase::Sync, 0) {
     KTEST_EXPECT_EQ(compteur.Load(), 7u);
 
     // Les differents ordres memoire doivent tous fonctionner ; leur effet ne se
-    // voit pas sur un seul coeur, mais une valeur mal transmise au builtin
+    // voit pas sur un seul cœur, mais une valeur mal transmise au builtin
     // provoquerait une erreur de compilation ou un comportement aberrant.
     compteur.Store(1, MemoryOrder::Relaxed);
     KTEST_EXPECT_EQ(compteur.Load(MemoryOrder::Acquire), 1u);
@@ -49,7 +49,7 @@ REGISTER_TEST(atomic, arithmetique, kernel::test::Phase::Sync, 1) {
     Atomic<std::uint32_t> valeur{10};
 
     // Toutes les operations Fetch* rendent la valeur *precedente* : c'est ce qui
-    // permet a un compteur de references de savoir qui a pose la derniere.
+    // permet à un compteur de references de savoir qui a pose la derniere.
     KTEST_EXPECT_EQ(valeur.FetchAdd(5), 10u);
     KTEST_EXPECT_EQ(valeur.Load(), 15u);
 
@@ -109,7 +109,7 @@ REGISTER_TEST(spinlock, prise_et_relachement, kernel::test::Phase::Sync, 10) {
     KTEST_EXPECT_TRUE(verrou.IsHeld());
 
     // Un verrou deja tenu doit refuser TryLock — c'est la seule facon de le
-    // constater sans se bloquer soi-meme sur un unique coeur.
+    // constater sans se bloquer soi-meme sur un unique cœur.
     KTEST_EXPECT_FALSE(verrou.TryLock());
 
     verrou.Unlock();
@@ -127,7 +127,7 @@ REGISTER_TEST(spinlock, gardes, kernel::test::Phase::Sync, 11) {
         const LockGuard garde(verrou);
         KTEST_EXPECT_TRUE(verrou.IsHeld());
     }
-    // Le verrou doit etre rendu a la sortie de la portee, sans Unlock explicite.
+    // Le verrou doit etre rendu à la sortie de la portee, sans Unlock explicite.
     KTEST_EXPECT_FALSE(verrou.IsHeld());
 
     {
@@ -160,7 +160,7 @@ REGISTER_TEST(spinlock, interruptions, kernel::test::Phase::Sync, 12) {
 
     verrou.Lock();
     // Le verrou doit avoir masque les interruptions : sans cela, un gestionnaire
-    // qui reclamerait le meme verrou figerait le coeur pour de bon.
+    // qui reclamerait le meme verrou figerait le cœur pour de bon.
     KTEST_EXPECT_FALSE(HAL::CPU::AreInterruptsEnabled());
     KTEST_EXPECT_TRUE(verrou.IsHeld());
 

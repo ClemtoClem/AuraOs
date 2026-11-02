@@ -1,18 +1,17 @@
 #pragma once
 
 /**
- * @brief Balayage de la carte memoire en evitant les regions reservees.
+ * @brief Balayage de la carte mémoire en évitant les régions réservées.
  *
- * L'allocateur d'amorcage et le gestionnaire physique ont le meme besoin :
- * parcourir une region utilisable en sautant tout ce qui ne doit pas etre
- * distribue — image du noyau, firmware, tables ACPI, memoire defectueuse, et
- * pour le second la reserve deja consommee par le premier.
+ * L'allocateur d'amorçage et le gestionnaire physique ont le même besoin :
+ * parcourir une région utilisable en sautant tout ce qui ne doit pas être
+ * distribué — image du noyau, firmware, tables ACPI, mémoire défectueuse, et
+ * pour le second la réserve déjà consommée par le premier.
  *
  * Le balayage est subtil — bornes semi-ouvertes, obstacles qui se chevauchent,
  * fragments vides — et le dupliquer garantirait qu'une correction n'atteigne
- * qu'une des deux copies. Il est donc ecrit une seule fois ici.
+ * qu'une des deux copies. Il est donc écrit une seule fois ici.
  */
-
 #include <cstddef>
 #include <cstdint>
 
@@ -24,26 +23,25 @@
 namespace kernel::memory {
 
     /**
-     * @brief Ensemble borne de plages a eviter.
+     * @brief Ensemble borné de plages à éviter.
      *
-     * Volontairement de taille fixe : il est construit pendant l'amorcage, avant
-     * tout allocateur, et ne peut donc rien allouer lui-meme.
+     * Volontairement de taille fixe : il est construit pendant l'amorçage, avant
+     * tout allocateur, et ne peut donc rien allouer lui-même.
      */
     class ObstacleSet {
     public:
-        /// Une entree par region de la carte, plus la reserve d'amorcage.
+        // Une entrée par région de la carte, plus la réserve d'amorçage.
         static constexpr std::size_t CAPACITY = HAL::MAX_MEMORY_REGIONS + 4;
-
         constexpr ObstacleSet() = default;
 
         /**
-         * @brief Ajoute une plage a eviter.
+         * @brief Ajoute une plage à éviter.
          *
-         * La plage est alignee vers l'exterieur : une region reservee qui
-         * n'occupe qu'une partie d'une trame condamne la trame entiere.
+         * La plage est alignée vers l'extérieur : une région réservée qui
+         * n'occupe qu'une partie d'une trame condamne la trame entière.
          *
-         * @returns `false` si la capacite est atteinte — auquel cas mieux vaut
-         *          echouer bruyamment que distribuer de la memoire interdite.
+         * @returns `false` si la capacité est atteinte — auquel cas mieux vaut
+         *          échouer bruyamment que distribuer de la mémoire interdite.
          */
         bool Add(PhysicalRange range) {
             if (range.IsEmpty()) {
@@ -60,20 +58,21 @@ namespace kernel::memory {
 
         /**
          * @brief Appelle `visitor` sur chaque fragment de `candidate` qu'aucune
-         *        plage evitee ne recouvre.
+         *        plage évitée ne recouvre.
          *
-         * Les fragments sont visites de gauche a droite et sont deja alignes
-         * vers l'interieur : seules des trames entieres sont proposees.
+         * Les fragments sont visités de gauche à droite et sont déjà alignés
+         * vers l'intérieur : seules des trames entières sont proposées.
          */
         template <typename Visitor>
         void ForEachGap(PhysicalRange candidate, Visitor&& visitor) const {
             PhysicalAddress cursor = candidate.Start();
 
             while (cursor < candidate.End()) {
-                // Obstacle le plus proche a droite du curseur.
+                // Obstacle le plus proche à droite du curseur.
                 PhysicalAddress obstacle_start = candidate.End();
                 PhysicalAddress obstacle_end   = candidate.End();
-                bool            blocked        = false;
+                bool
+            blocked        = false;
 
                 for (std::size_t index = 0; index < m_count; ++index) {
                     const PhysicalRange& obstacle = m_items[index];
@@ -104,18 +103,18 @@ namespace kernel::memory {
                     break;
                 }
 
-                // La progression est garantie : obstacle_end depasse strictement
-                // le curseur, sinon l'obstacle aurait ete ecarte plus haut.
+                // La progression est garantie : obstacle_end dépasse strictement
+                // le curseur, sinon l'obstacle aurait été écarté plus haut.
                 cursor = (obstacle_end > cursor) ? obstacle_end : candidate.End();
             }
         }
 
         /**
-         * @brief Construit l'ensemble a partir de toutes les regions non
-         *        distribuables de la carte memoire.
+         * @brief Construit l'ensemble à partir de toutes les régions non
+         *        distribuables de la carte mémoire.
          *
-         * Seul le type `Usable` est distribuable. Les zones ACPI recuperables le
-         * deviendront un jour, mais pas avant que leurs tables n'aient ete lues.
+         * Seul le type `Usable` est distribuable. Les zones ACPI récupérables le
+         * deviendront un jour, mais pas avant que leurs tables n'aient été lues.
          */
         [[nodiscard]] static ObstacleSet FromBootInfo(const HAL::BootInfo& info) {
             ObstacleSet set;
@@ -136,7 +135,7 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Appelle `visitor` sur chaque region utilisable de la carte memoire.
+     * @brief Appelle `visitor` sur chaque région utilisable de la carte mémoire.
      */
     template <typename Visitor>
     void ForEachUsableRegion(const HAL::BootInfo& info, Visitor&& visitor) {
@@ -150,4 +149,5 @@ namespace kernel::memory {
         }
     }
 
-} /* namespace kernel::memory */
+}
+ // namespace kernel::memory

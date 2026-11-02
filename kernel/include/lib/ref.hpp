@@ -1,28 +1,28 @@
 #pragma once
 
 /**
- * @brief Emprunts non proprietaires, inspires de `&T` et `&mut T` de Rust.
+ * @brief Emprunts non propriétaires, inspires de `&T` et `&mut T` de Rust.
  *
  * ## Ce qu'ils apportent par rapport a `const T&` et `T&`
  *
- * Une reference C++ ordinaire ne dit rien de la duree de vie de ce qu'elle
- * designe, et se lie volontiers a un temporaire :
+ * Une reference C++ ordinaire ne dit rien de la durée de vie de ce qu'elle
+ * désigné, et se lie volontiers à un temporaire :
  *
  * @code
- * const Config& mauvais = FabriqueConfig();  // le temporaire meurt aussitot
+ * const Config& mauvais = FabriqueConfig();  // le temporaire meurt aussitôt
  * @endcode
  *
- * Ref<T> refuse cette construction a la compilation. Dans un noyau, ou une
+ * Ref<T> refuse cette construction à la compilation. Dans un noyau, ou une
  * reference pendante ne produit pas un plantage franc mais une corruption
- * silencieuse decouverte bien plus tard, la distinction vaut son cout — qui est
- * nul : les deux types se reduisent a un pointeur.
+ * silencieuse découverte bien plus tard, la distinction vaut son cout — qui est
+ * nul : les deux types se réduisent à un pointeur.
  *
  * ## Ce qu'ils n'apportent pas
  *
- * Il n'y a pas de verification d'emprunt : rien n'empeche deux RefMut vers le
+ * Il n'y a pas de verification d'emprunt : rien n’empêche deux RefMut vers le
  * meme objet. C++ n'a pas de quoi l'exprimer. Ces types documentent une
  * intention et suppriment une classe d'erreurs, ils ne remplacent pas le
- * verificateur d'emprunts de Rust.
+ * vérificateur d'emprunts de Rust.
  */
 
 #include <type_traits>
@@ -33,16 +33,14 @@ namespace kernel::lib {
     /**
      * @brief Emprunt en lecture seule.
      *
-     * Invariants : ne possede rien, ne libere jamais, et ne peut pas designer un
-     * temporaire. La duree de vie de l'objet emprunte doit englober celle du Ref,
-     * ce qui reste a la charge de l'appelant.
+     * Invariants : ne possède rien, ne libère jamais, et ne peut pas designer un
+     * temporaire. La durée de vie de l'objet emprunte doit englober celle du Ref,
+     * ce qui reste à la charge de l'appelant.
      */
     template <typename T>
     class Ref {
-        static_assert(!std::is_pointer_v<T>,
-                      "Ref<T*> est ambigu : employer Ref<T> sur la valeur pointee.");
-        static_assert(!std::is_reference_v<T>,
-                      "Ref<T&> est redondant : employer Ref<T>.");
+        static_assert(!std::is_pointer_v<T>,   "Ref<T*> est ambigu : employer Ref<T> sur la valeur pointée.");
+        static_assert(!std::is_reference_v<T>, "Ref<T&> est redondant : employer Ref<T>.");
 
     public:
         /// Construit depuis une lvalue.
@@ -62,7 +60,7 @@ namespace kernel::lib {
         /// Conversion implicite, pour rester utilisable avec les API existantes.
         [[nodiscard]] constexpr operator const T&() const noexcept { return *m_pointer; }
 
-        /// `true` si les deux emprunts designent le meme objet.
+        /// `true` si les deux emprunts désignent le meme objet.
         [[nodiscard]] constexpr bool SameObject(const Ref& other) const noexcept {
             return m_pointer == other.m_pointer;
         }
@@ -82,19 +80,16 @@ namespace kernel::lib {
     };
 
     /**
-     * @brief Emprunt en lecture et ecriture.
+     * @brief Emprunt en lecture et écriture.
      *
      * Le constructeur est `explicit` : convertir implicitement une variable en
      * emprunt mutable masquerait le fait qu'on autorise sa modification.
      */
     template <typename T>
     class RefMut {
-        static_assert(!std::is_const_v<T>,
-                      "RefMut<const T> n'a pas de sens : employer Ref<T>.");
-        static_assert(!std::is_pointer_v<T>,
-                      "RefMut<T*> est ambigu : employer RefMut<T> sur la valeur pointee.");
-        static_assert(!std::is_reference_v<T>,
-                      "RefMut<T&> est redondant : employer RefMut<T>.");
+        static_assert(!std::is_const_v<T>,     "RefMut<const T> n'a pas de sens : employer Ref<T>.");
+        static_assert(!std::is_pointer_v<T>,   "RefMut<T*> est ambigu : employer RefMut<T> sur la valeur pointée.");
+        static_assert(!std::is_reference_v<T>, "RefMut<T&> est redondant : employer RefMut<T>.");
 
     public:
         constexpr explicit RefMut(T& resource) noexcept : m_pointer(&resource) {}
@@ -124,7 +119,7 @@ namespace kernel::lib {
             return previous;
         }
 
-        /// Echange la valeur designee avec `other`.
+        /// Échange la valeur designee avec `other`.
         void Swap(T& other) const {
             std::swap(*m_pointer, other);
         }

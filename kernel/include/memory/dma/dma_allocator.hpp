@@ -1,38 +1,33 @@
 #pragma once
 
 /**
- * @brief Tampons destines aux transferts par acces direct a la memoire.
+ * @brief Tampons destinés aux transferts par accès direct à la mémoire.
  *
  * ## Ce qu'un tampon DMA a de particulier
- *
  * Trois exigences, qu'aucune allocation ordinaire ne satisfait :
- *
- *   - **contiguite physique**, si aucune IOMMU ne s'interpose ;
- *   - **portee**, car un controleur a un nombre limite de bits d'adresse ;
- *   - **coherence de cache**, car sur ARM le processeur et le peripherique ne
- *     voient pas la meme memoire tant qu'on ne l'a pas explicitement demande.
+ *   - **contiguïté physique**, si aucune IOMMU ne s'interpose ;
+ *   - **portée**, car un contrôleur a un nombre limité de bits d'adresse ;
+ *   - **cohérence de cache**, car sur ARM le processeur et le périphérique ne
+ *     voient pas la même mémoire tant qu'on ne l'a pas explicitement demandé.
  *
  * ## Trois adresses pour un seul tampon
- *
  * Un DmaBuffer porte les trois, et refuse de les confondre :
+ *   - l'adresse **virtuelle**, par laquelle le noyau écrit ;
+ *   - l'adresse **physique**, celle du bus mémoire ;
+ *   - l'adresse **périphérique**, celle que le contrôleur doit recevoir.
  *
- *   - l'adresse **virtuelle**, par laquelle le noyau ecrit ;
- *   - l'adresse **physique**, celle du bus memoire ;
- *   - l'adresse **peripherique**, celle que le controleur doit recevoir.
+ * Sans IOMMU les deux dernières coïncident, mais les mélanger forcerait chaque
+ * pilote à être repris le jour où une IOMMU s'interpose.
  *
- * Sans IOMMU les deux dernieres coincident, mais les melanger rendrait chaque
- * pilote a reprendre le jour ou une IOMMU s'interpose.
- *
- * ## Discipline de coherence
- *
+ * ## Discipline de cohérence
  * @code
- * buffer.PrepareForDevice();   // avant que le peripherique ne lise
+ * buffer.PrepareForDevice();   // avant que le périphérique ne lise
  * // ... transfert ...
- * buffer.CompleteFromDevice(); // apres que le peripherique a ecrit
+ * buffer.CompleteFromDevice(); // après que le périphérique a écrit
  * @endcode
  *
- * Sur x86 ces appels sont des barrieres ; sur ARM ils nettoient et invalident
- * reellement. Les omettre ne se verrait pas sur x86 et corromprait les
+ * Sur x86 ces appels sont des barrières ; sur ARM ils nettoient et invalident
+ * réellement. Les omettre ne se verrait pas sur x86 et corromprait les
  * transferts sur ARM — raison pour laquelle ils ne sont pas optionnels.
  */
 
@@ -48,36 +43,28 @@
 
 namespace kernel::memory {
 
-    /// Sens du transfert, qui determine l'entretien de cache necessaire.
-    enum class DmaDirection : std::uint8_t {
-        /// Le noyau ecrit, le peripherique lit.
-        ToDevice,
-        /// Le peripherique ecrit, le noyau lit.
-        FromDevice,
-        /// Les deux sens.
-        Bidirectional,
-    };
+    // `DmaDirection` vit désormais dans `iommu_types.hpp` : le sens du transfert
+    // ne détermine pas seulement l'entretien de cache, il détermine aussi les
+    // droits minimaux à accorder au périphérique. Les deux usages ont besoin du
+    // même type, et l'IOMMU ne peut pas dépendre de l'allocateur.
 
-    /// Exigences d'un controleur.
+    // Exigences d'un contrôleur.
     struct DmaConstraints {
-        /// Alignement impose par le controleur, en octets.
+        // Alignement imposé par le contrôleur, en octets.
         std::uint64_t alignment = Page::SIZE;
-
-        /// Plus haute adresse que le controleur sait emettre.
+        // Plus haute adresse que le contrôleur sait émettre.
         PhysicalAddress max_address{PhysicalAddress::MAXIMUM};
-
-        /// Exige une plage physiquement contigue. Seule une IOMMU permet de s'en
-        /// passer, en presentant au peripherique une plage contigue factice.
+        // Exige une plage physiquement contiguë. Seule une IOMMU permet de s'en
+        // passer, en présentant au périphérique une plage contiguë factice.
         bool contiguous = true;
-
-        /// Sens du transfert.
+        // Sens du transfert.
         DmaDirection direction = DmaDirection::Bidirectional;
 
         /**
-         * @brief Contraintes d'un controleur limite a 32 bits d'adresse.
-         *
-         * Le cas le plus frequent, et celui qu'on oublie le plus volontiers :
-         * un tel controleur servi au-dessus de quatre gigaoctets ecrit ailleurs,
+         * @brief Contraintes d'un contrôleur limité à 32 bits d'adresse.
+         * 
+         * Le cas le plus fréquent, et celui qu'on oublie le plus volontiers :
+         * un tel contrôleur servi au-dessus de quatre gigaoctets écrit ailleurs,
          * sans le moindre signal d'erreur.
          */
         [[nodiscard]] static DmaConstraints Bits32() {
@@ -90,8 +77,8 @@ namespace kernel::memory {
     /**
      * @brief Tampon DMA et ses trois adresses.
      *
-     * Propriete : le tampon possede ses trames. Sa destruction les rend, apres
-     * avoir retire la traduction IOMMU s'il y en avait une.
+     * Propriété : le tampon possède ses trames. Sa destruction les rend, après
+     * avoir retiré la traduction IOMMU s'il y en avait une.
      */
     class DmaBuffer {
     public:
@@ -115,45 +102,45 @@ namespace kernel::memory {
         [[nodiscard]] bool IsValid() const { return m_region.IsValid(); }
         [[nodiscard]] std::uint64_t Bytes() const { return m_size; }
 
-        /// Adresse par laquelle le noyau ecrit dans le tampon.
+        // Adresse par laquelle le noyau écrit dans le tampon.
         [[nodiscard]] void* Data() const {
             return DirectPointer<void>(m_region.physical);
         }
 
-        /// Adresse sur le bus memoire.
+        // Adresse sur le bus mémoire.
         [[nodiscard]] PhysicalAddress Physical() const { return m_region.physical; }
 
-        /// Adresse a transmettre au controleur. Distincte de la precedente des
-        /// qu'une IOMMU s'interpose.
+        // Adresse à transmettre au contrôleur. Distincte de la précédente dès
+        // qu'une IOMMU s'interpose.
         [[nodiscard]] DeviceAddress Device() const { return m_device; }
 
         /**
-         * @brief A appeler avant que le peripherique ne lise le tampon.
-         *
-         * Ecrit vers la memoire ce que le processeur n'a encore que dans son
-         * cache. Sans cet appel, le peripherique lirait de la memoire perimee
-         * sur toute plateforme non coherente.
+         * @brief À appeler avant que le périphérique ne lise le tampon.
+         * 
+         * Écrit vers la mémoire ce que le processeur n'a encore que dans son
+         * cache. Sans cet appel, le périphérique lirait de la mémoire périmée
+         * sur toute plateforme non cohérente.
          */
         void PrepareForDevice() const {
             if (m_direction == DmaDirection::FromDevice) {
-                return;  // Le peripherique ecrit : rien a lui rendre visible.
+                return;
+  // Le périphérique écrit : rien à lui rendre visible.
             }
-            arch::Cache::CleanRange(VirtualAddress{DirectMap(m_region.physical)},
-                                    m_size);
+            arch::Cache::CleanRange(VirtualAddress{DirectMap(m_region.physical)}, m_size);
         }
 
         /**
-         * @brief A appeler apres que le peripherique a ecrit dans le tampon.
-         *
-         * Abandonne les lignes de cache correspondantes, forcant le processeur a
-         * relire ce que le peripherique a reellement ecrit.
+         * @brief À appeler après que le périphérique a écrit dans le tampon.
+         * 
+         * Abandonne les lignes de cache correspondantes, forçant le processeur à
+         * relire ce que le périphérique a réellement écrit.
          */
         void CompleteFromDevice() const {
             if (m_direction == DmaDirection::ToDevice) {
-                return;  // Le peripherique n'a rien ecrit.
+                return;
+  // Le périphérique n'a rien écrit.
             }
-            arch::Cache::InvalidateRange(VirtualAddress{DirectMap(m_region.physical)},
-                                         m_size);
+            arch::Cache::InvalidateRange(VirtualAddress{DirectMap(m_region.physical)}, m_size);
         }
 
         friend class DmaAllocator;
@@ -161,22 +148,34 @@ namespace kernel::memory {
     private:
         void Adopt(DmaBuffer& other) {
             m_allocator = other.m_allocator;
+            m_domain    = other.m_domain;
             m_region    = other.m_region;
             m_device    = other.m_device;
             m_size      = other.m_size;
             m_direction = other.m_direction;
 
             other.m_region = ContiguousRegion{};
+            other.m_domain = nullptr;
             other.m_size   = 0;
         }
 
         void Release();
 
         ContiguousAllocator* m_allocator = nullptr;
-        ContiguousRegion     m_region{};
-        DeviceAddress        m_device{};
-        std::uint64_t        m_size = 0;
-        DmaDirection         m_direction = DmaDirection::Bidirectional;
+
+        // Domaine où la traduction a été posée, `nullptr` en l'absence
+        // d'IOMMU. Le retenir évite d'avoir à le retrouver à la libération,
+        // où une erreur ferait démapper dans le mauvais espace.
+        IommuDomain*
+        m_domain = nullptr;
+        ContiguousRegion
+    m_region{};
+        DeviceAddress
+       m_device{};
+        std::uint64_t
+       m_size = 0;
+        DmaDirection
+        m_direction = DmaDirection::Bidirectional;
     };
 
     class DmaAllocator {
@@ -187,25 +186,56 @@ namespace kernel::memory {
         [[nodiscard]] bool IsReady() const { return m_contiguous.IsReady(); }
 
         /**
-         * @brief Alloue un tampon satisfaisant les contraintes du controleur.
-         *
-         * @returns Le tampon, ou l'erreur qui l'a empeche. Un controleur limite
-         *          en adresse sur une machine dont toute la memoire est haute
-         *          echouera par OutOfMemory — ce qui est exact, et bien
-         *          preferable a un tampon inutilisable.
+         * @brief Alloue un tampon satisfaisant les contraintes du contrôleur.
+         * 
+         * @returns Le tampon, ou l'erreur qui l'a empêché. Un contrôleur limité
+         *          en adresse sur une machine dont toute la mémoire est haute
+         *          échouera par OutOfMemory — ce qui est exact, et bien
+         *          préférable à un tampon inutilisable.
          */
         [[nodiscard]] MemoryResult<DmaBuffer> Allocate(
             std::uint64_t bytes, const DmaConstraints& constraints = {});
 
+        /**
+         * @brief Alloue un tampon destiné à un périphérique précis.
+         * 
+         * Avec IOMMU, la différence est essentielle : le tampon est traduit
+         * dans le domaine **de ce périphérique**, et lui seul peut l'atteindre.
+         * La variante sans périphérique ci-dessus le place dans le domaine du
+         * noyau, où aucun périphérique n'est rattaché tant qu'un pilote ne l'a
+         * pas demandé.
+         */
+        [[nodiscard]] MemoryResult<DmaBuffer> AllocateFor(
+            IommuDomain& domain, std::uint64_t bytes,
+            const DmaConstraints& constraints = {});
+
         [[nodiscard]] ContiguousAllocator& Contiguous() { return m_contiguous; }
+
+        /**
+         * @brief Domaine où atterrissent les tampons qu'aucun pilote n'a
+         *        réclamés.
+         * 
+         * Distinct du domaine de repli de l'IOMMU, qui doit rester **vide** :
+         * celui-ci porte des traductions, et un périphérique qui y serait
+         * rattaché les verrait. Le domaine de repli, lui, est la fermeture par
+         * défaut et n'a de valeur que s'il ne contient rien.
+         * 
+         * `nullptr` en l'absence d'IOMMU : il n'y a alors rien à traduire.
+         */
+        [[nodiscard]] IommuDomain* KernelDomain() const { return m_domain; }
+
+        // Réservée à InitialiseDma : rattache le domaine du noyau.
+        void AdoptDomain(IommuDomain& domain) { m_domain = &domain; }
 
     private:
         ContiguousAllocator m_contiguous;
+        IommuDomain*
+        m_domain = nullptr;
     };
 
-    /// Instance unique du noyau. Valide apres InitialiseDma.
+    // Instance unique du noyau. Valide après InitialiseDma.
     [[nodiscard]] DmaAllocator& Dma();
-
     MemoryStatus InitialiseDma(PhysicalMemoryManager& frames);
 
-} /* namespace kernel::memory */
+}
+ // namespace kernel::memory

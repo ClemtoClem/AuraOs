@@ -4,7 +4,7 @@
  * @brief Abstraction du contexte materiel d'un fil d'execution.
  *
  * Le modele retenu est celui du *stack switching* : tous les registres devant
- * survivre a un changement de contexte (callee-saved) sont empiles sur la pile
+ * survivre à un changement de contexte (callee-saved) sont empiles sur la pile
  * du fil sortant, et seul le pointeur de pile est conserve dans le Context.
  * Ce modele est identique sur x86_64 et AArch64, seule la routine assembleur
  * qui empile les registres change.

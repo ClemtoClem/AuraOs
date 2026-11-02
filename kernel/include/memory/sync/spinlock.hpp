@@ -4,23 +4,21 @@
  * @brief Verrou par attente active.
  *
  * ## Pourquoi une attente active
- *
- * Un noyau ne peut pas toujours endormir le coeur qui attend : le sous-systeme
- * memoire est lui-meme sous l'ordonnanceur, et un verrou pris dans un
- * gestionnaire d'interruption ne peut ceder la main a personne. Le seul recours
- * est de boucler — mais en boucler *poliment*.
+ * Un noyau ne peut pas toujours endormir le cœur qui attend : le sous-système
+ * mémoire est lui-même sous l'ordonnanceur, et un verrou pris dans un
+ * gestionnaire d'interruption ne peut céder la main à personne. Le seul recours
+ * est de boucler — mais en bouclant *poliment*.
  *
  * ## Test-and-test-and-set
- *
- * L'attente ne repete pas l'echange atomique : elle se contente de lire. Un
- * echange en boucle prendrait la ligne de cache en propriete exclusive a chaque
- * tour, forcant tous les autres coeurs a se la rearracher — le verrou
- * s'effondre alors des trois ou quatre concurrents. La lecture, elle, laisse la
- * ligne partagee.
+ * L'attente ne répète pas l'échange atomique : elle se contente de lire. Un
+ * échange en boucle prendrait la ligne de cache en propriété exclusive à chaque
+ * tour, forçant tous les autres cœurs à se la réarracher — le verrou
+ * s'effondre alors dès trois ou quatre concurrents. La lecture, elle, laisse la
+ * ligne partagée.
  *
  * L'instruction de pause vient de HAL::CPU::Relax : `pause` sur x86_64, `yield`
- * sur AArch64, le hint Zihintpause sur RISC-V. Elle evite au coeur de brasser
- * du vide et, sur les processeurs a hyperthreading, rend le pipeline au jumeau.
+ * sur AArch64, le hint "Zihintpause" sur RISC-V. Elle évite au cœur de brasser
+ * du vide et, sur les processeurs à hyperthreading, rend le pipeline au jumeau.
  */
 
 #include <cstdint>
@@ -32,15 +30,38 @@
 namespace kernel::memory {
 
     /**
-     * @brief Verrou non reentrant, sans protection contre les interruptions.
+     * @brief Travail à exécuter pendant qu'un cœur attend un verrou.
      *
-     * Invariants : un coeur qui detient le verrou ne doit pas tenter de le
+     * ## Pourquoi ce crochet existe
+     * Un cœur qui attend un verrou le fait les interruptions **masquées**, si
+     * le verrou est un IrqSpinlock. Il ne peut donc pas répondre à une
+     * interruption inter-processeur — et si le détenteur du verrou attend
+     * justement sa réponse, les deux tournent indéfiniment.
+     *
+     * C'est exactement la situation d'une invalidation de TLB : le cœur A tient
+     * le verrou de l'espace d'adressage et attend que B ait invalidé ; B attend
+     * ce même verrou, interruptions masquées. Aucun des deux ne cède.
+     *
+     * Le crochet ferme ce cycle : la boucle d'attente traite les demandes en
+     * cours au lieu de seulement patienter. Il est installé par la couche SMP,
+     * et vaut nullptr tant qu'un seul cœur s'exécute.
+     */
+    using SpinHook = void (*)();
+    void SetSpinHook(SpinHook hook);
+
+    // Appelée à chaque tour d'attente. Ne fait rien si aucun crochet n'est posé.
+    void RunSpinHook();
+
+    /**
+     * @brief Verrou non réentrant, sans protection contre les interruptions.
+     *
+     * Invariants : un cœur qui détient le verrou ne doit pas tenter de le
      * reprendre — il s'auto-bloquerait. Un verrou pris dans un contexte
-     * susceptible d'etre interrompu par un gestionnaire qui le prend aussi doit
-     * etre un IrqSpinlock et non celui-ci ; c'est le classique interblocage a un
-     * seul coeur.
+     * susceptible d'être interrompu par un gestionnaire qui le prend aussi doit
+     * être un IrqSpinlock et non celui-ci ; c'est le classique interblocage à un
+     * seul cœur.
      *
-     * Garanties SMP : sur, sans allocation, sans dependance a l'ordonnanceur.
+     * Garanties SMP : sûr, sans allocation, sans dépendance à l'ordonnanceur.
      */
     class Spinlock {
     public:
@@ -51,21 +72,25 @@ namespace kernel::memory {
 
         void Lock() {
             for (;;) {
-                // Une seule tentative d'echange, puis lecture seule tant que le
-                // verrou parait pris : voir la note sur test-and-test-and-set.
+                // Une seule tentative d'échange, puis lecture seule tant que le
+                // verrou paraît pris : voir la note sur test-and-test-and-set.
                 if (m_held.Exchange(1, MemoryOrder::Acquire) == 0) {
                     return;
                 }
                 while (m_held.Load(MemoryOrder::Relaxed) != 0) {
+                    // Attendre ne suffit pas : un cœur qui patiente les
+                    // interruptions masquées doit traiter ce qu'on lui demande,
+                    // sans quoi il bloque celui qui l'attend. Voir SpinHook.
+                    RunSpinHook();
                     HAL::CPU::Relax();
                 }
             }
         }
 
-        /// Tente la prise sans attendre.
+        // Tente la prise sans attendre.
         [[nodiscard]] bool TryLock() {
-            // La lecture prealable evite une ecriture — donc une invalidation de
-            // ligne de cache — quand le verrou est visiblement deja pris.
+            // La lecture préalable évite une écriture — donc une invalidation de
+            // ligne de cache — quand le verrou est visiblement déjà pris.
             if (m_held.Load(MemoryOrder::Relaxed) != 0) {
                 return false;
             }
@@ -75,13 +100,13 @@ namespace kernel::memory {
         void Unlock() {
             KERNEL_REQUIRE(m_held.Load(MemoryOrder::Relaxed) != 0,
                            "Spinlock::Unlock sur un verrou non tenu");
-            // Release : tout ce qui a ete ecrit sous le verrou devient visible
+            // Release : tout ce qui a été écrit sous le verrou devient visible
             // avant que le verrou ne paraisse libre.
             m_held.Store(0, MemoryOrder::Release);
         }
 
-        /// Etat instantane, sans valeur pour decider quoi que ce soit : le verrou
-        /// peut changer d'etat entre la lecture et l'usage. Reserve au diagnostic.
+        // État instantané, sans valeur pour décider quoi que ce soit : le verrou
+        // peut changer d'état entre la lecture et l'usage. Réservé au diagnostic.
         [[nodiscard]] bool IsHeld() const {
             return m_held.Load(MemoryOrder::Relaxed) != 0;
         }
@@ -91,27 +116,25 @@ namespace kernel::memory {
     };
 
     /**
-     * @brief Verrou pris avec les interruptions masquees.
+     * @brief Verrou pris avec les interruptions masquées.
      *
-     * ## Le probleme qu'il resout
-     *
-     * Un coeur prend un verrou ordinaire ; une interruption survient sur ce meme
-     * coeur ; son gestionnaire veut le meme verrou. Il boucle indefiniment, en
-     * attendant un verrou que seul le code interrompu pourrait rendre. Le coeur
+     * ## Le problème qu'il résout
+     * Un cœur prend un verrou ordinaire ; une interruption survient sur ce même
+     * cœur ; son gestionnaire veut le même verrou. Il boucle indéfiniment, en
+     * attendant un verrou que seul le code interrompu pourrait rendre. Le cœur
      * est mort, et aucun autre processeur n'est en cause : l'interblocage tient
-     * a un seul coeur.
+     * à un seul cœur.
      *
-     * Tout verrou susceptible d'etre pris depuis un gestionnaire d'interruption
+     * Tout verrou susceptible d'être pris depuis un gestionnaire d'interruption
      * doit donc masquer les interruptions pendant qu'il est tenu.
      *
      * ## Restauration exacte
+     * L'état précédent est *sauvegardé*, non supposé : démasquer inconditionnellement
+     * au relâchement réactiverait les interruptions dans une section critique
+     * imbriquée qui les avait volontairement coupées.
      *
-     * L'etat precedent est *sauvegarde*, non suppose : demasquer inconditionnellement
-     * au relachement reactiverait les interruptions dans une section critique
-     * imbriquee qui les avait volontairement coupees.
-     *
-     * L'etat est range dans le verrou lui-meme, ce qui est sur : il n'est ecrit
-     * qu'entre la prise et le relachement, donc par son unique detenteur.
+     * L'état est rangé dans le verrou lui-même, ce qui est sûr : il n'est écrit
+     * qu'entre la prise et le relâchement, donc par son unique détenteur.
      */
     class IrqSpinlock {
     public:
@@ -122,8 +145,8 @@ namespace kernel::memory {
 
         void Lock() {
             // L'ordre compte : masquer d'abord, prendre ensuite. L'inverse
-            // laisserait une fenetre ou une interruption trouverait le verrou
-            // deja pris par le code qu'elle vient d'interrompre.
+            // laisserait une fenêtre où une interruption trouverait le verrou
+            // déjà pris par le code qu'elle vient d'interrompre.
             const bool were_enabled = HAL::CPU::AreInterruptsEnabled();
             HAL::CPU::DisableInterrupts();
 
@@ -136,8 +159,8 @@ namespace kernel::memory {
             HAL::CPU::DisableInterrupts();
 
             if (!m_lock.TryLock()) {
-                // Echec : l'etat d'origine doit etre rendu, sinon l'appelant
-                // repartirait avec les interruptions masquees a son insu.
+                // Échec : l'état d'origine doit être rendu, sinon l'appelant
+                // repartirait avec les interruptions masquées à son insu.
                 if (were_enabled) {
                     HAL::CPU::EnableInterrupts();
                 }
@@ -149,8 +172,8 @@ namespace kernel::memory {
         }
 
         void Unlock() {
-            // L'etat est relu avant le relachement : apres, le verrou appartient
-            // deja a quelqu'un d'autre, qui aura ecrase le champ.
+            // L'état est relu avant le relâchement : après, le verrou appartient
+            // déjà à quelqu'un d'autre, qui aura écrasé le champ.
             const bool were_enabled = m_were_enabled;
             m_lock.Unlock();
 
@@ -163,17 +186,18 @@ namespace kernel::memory {
 
     private:
         Spinlock m_lock;
-        bool     m_were_enabled = false;
+        bool
+     m_were_enabled = false;
     };
 
     /**
      * @brief Politique de verrouillage inerte.
      *
-     * Les allocateurs sont parametres par leur politique de verrouillage (voir
-     * la composition decrite au jalon 4). Un allocateur confine a un seul coeur
-     * — cache per-CPU, structure d'amorcage anterieure au demarrage des autres
-     * harts — n'a rien a verrouiller : cette politique fait disparaitre le cout
-     * a la compilation, sans dupliquer le code de l'allocateur.
+     * Les allocateurs sont paramétrés par leur politique de verrouillage (voir
+     * la composition décrite au jalon 4). Un allocateur confiné à un seul cœur
+     * — cache per-CPU, structure d'amorçage antérieure au démarrage des autres
+     * harts — n'a rien à verrouiller : cette politique fait disparaître le coût
+     * à la compilation, sans dupliquer le code de l'allocateur.
      */
     class NullLock {
     public:
