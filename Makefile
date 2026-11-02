@@ -272,7 +272,7 @@ ONLINE_MARKER := \[SMP\] cœurs en ligne : $(CPUS)/$(CPUS)
 TEST_TIMEOUT  ?= $(or $(ARCH_TEST_TIMEOUT),30)
 TEST_LOG       = $(LOGDIR)/$(ARCH)-serial.log
 
-.PHONY: all world kernel image run test test-all clean re help archs disk-image \
+.PHONY: all world kernel image run test test-all clean re help archs disk-image install \
 		$(addprefix run-,$(ARCHS)) $(addprefix test-,$(ARCHS)) \
 		$(addprefix build-,$(ARCHS))
 
@@ -473,7 +473,86 @@ clean:
 
 re: clean world
 
+# ----------------------------------------------------------------------------
+# Installation des dépendances (Linux)
+# ----------------------------------------------------------------------------
+# Best-effort : détecte la distribution, puis installe les outils nécessaires
+# à la construction et au lancement des architectures présentes. Les noms de
+# paquets diffèrent d'une distribution à l'autre ; en cas de distribution non
+# reconnue, la cible affiche la liste à installer à la main. `sudo` n'est
+# employé que si la cible n'est pas déjà lancée en root — on évite ainsi
+# `sudo make install` qui laisserait des fichiers de build appartenir à root.
+#
+# La cible privilégie les GCC croisés quand ils sont empaquetés (Debian,
+# Fedora) ; sur Arch et openSUSE, clang + lld + llvm suffisent, le Makefile
+# sachant déjà les utiliser comme chaîne croisée universelle (voir arch.mk).
+SUDO := $(shell [ "$$(id -u)" -eq 0 ] || echo sudo)
+
+install:
+	@echo "== Dépendances de compilation bare-metal =="
+	@if [ ! -r /etc/os-release ]; then \
+		echo "[ERREUR] /etc/os-release introuvable : distribution inconnue."; \
+		echo "         Outils requis :"; \
+		echo "           build-essential nasm"; \
+		echo "           grub-mkrescue (grub-common + grub-pc-bin + grub-efi-amd64-bin)"; \
+		echo "           xorriso mtools"; \
+		echo "           qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64"; \
+		echo "           clang lld llvm (ou GCC croisés aarch64 et riscv64)"; \
+		exit 1; \
+	fi; \
+	. /etc/os-release; \
+	echo "  Distribution : $$NAME ($$ID)"; \
+	case "$$ID" in \
+	  debian|ubuntu|linuxmint|pop|raspbian|kali|neon) \
+	    echo "  Gestionnaire : apt-get"; \
+	    $(SUDO) apt-get update && \
+	    $(SUDO) apt-get install -y \
+	      build-essential nasm \
+	      grub-pc-bin grub-efi-amd64-bin \
+	      xorriso mtools \
+	      qemu-system-x86 qemu-system-arm qemu-system-misc \
+	      clang lld llvm \
+	      gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+	      gcc-riscv64-linux-gnu g++-riscv64-linux-gnu ;; \
+	  fedora|rhel|centos|rocky|almalinux) \
+	    echo "  Gestionnaire : dnf"; \
+	    $(SUDO) dnf install -y \
+	      gcc gcc-c++ make nasm \
+	      grub2-tools grub2-tools-extra \
+	      grub2-pc-modules grub2-efi-x64-modules \
+	      xorriso mtools \
+	      qemu-system-x86 qemu-system-aarch64 qemu-system-riscv \
+	      clang lld llvm \
+	      gcc-aarch64-linux-gnu gcc-c++-aarch64-linux-gnu \
+	      gcc-riscv64-linux-gnu gcc-c++-riscv64-linux-gnu ;; \
+	  arch|manjaro|endeavouros|garuda) \
+	    echo "  Gestionnaire : pacman"; \
+	    echo "  (chaîne croisée : clang + lld + llvm, universels)"; \
+	    $(SUDO) pacman -S --needed --noconfirm \
+	      base-devel nasm \
+	      grub xorriso mtools \
+	      qemu-system-x86 qemu-system-aarch64 qemu-system-riscv \
+	      clang lld llvm ;; \
+	  opensuse*|suse|sles) \
+	    echo "  Gestionnaire : zypper"; \
+	    echo "  (chaîne croisée : clang + lld + llvm, universels)"; \
+	    $(SUDO) zypper --non-interactive install \
+	      gcc gcc-c++ make nasm \
+	      grub2 xorriso mtools \
+	      qemu-x86 qemu-arm qemu-riscv \
+	      clang lld llvm ;; \
+	  *) \
+	    echo "[ERREUR] Distribution '$$ID' non reconnue par cette cible."; \
+	    echo "         Voir la liste des outils dans 'make help'."; \
+	    exit 1 ;; \
+	esac
+	@echo ""
+	@echo "== Installation terminée. Essayez : make =="
+
 help:
+	@echo "Installation :"
+	@echo "  make install         Installe les dépendances (détecte la distribution Linux)"
+	@echo ""
 	@echo "Construction :"
 	@echo "  make                 Toutes les architectures présentes"
 	@echo "  make ARCH=<arch>     Une seule architecture"

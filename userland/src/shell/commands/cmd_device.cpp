@@ -1,3 +1,4 @@
+// file: userland/src/shell/cmd_device.hpp
 #include "shell/register_command.hpp"
 
 // Renvoyer l'id d'un périphérique dont on précise le nom
