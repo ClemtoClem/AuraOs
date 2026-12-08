@@ -17,6 +17,16 @@
 
 namespace kernel::gfx::Splash {
 
+    /// Echelles choisies pour une resolution physique.
+    struct Metrics {
+        std::uint32_t unit = 1;
+        std::uint32_t title_scale = 2;
+        std::uint32_t subtitle_scale = 1;
+    };
+
+    /// Calcul pur, testable sans framebuffer (800x600, 1080p, 4K).
+    [[nodiscard]] Metrics MetricsFor(std::uint32_t width, std::uint32_t height);
+
     /// Dessine l'ecran initial et retourne `true` si l'affichage est pret.
     [[nodiscard]] bool Show();
 
