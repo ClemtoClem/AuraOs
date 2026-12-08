@@ -301,7 +301,7 @@ namespace {
         (void)SendTo(Service::Display,
                      MakeShellResponse(sequence++, core::StringView{banner}, true, false));
 
-        LogLine("[display] boucle de composition\n");
+        LogLine("[shell] boucle de commandes\n");
         while (!process.StopRequested()) {
             kernel::proc::Message message;
             if (!process.Box().TryReceive(message)) {
