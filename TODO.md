@@ -1,0 +1,229 @@
+# TODO — AuraOS 0.2 vers un système complet
+
+> Plan de travail structuré comme une revue DevOps senior en C++.
+> Chaque tâche a un **critère d'acceptation exécutable** ; une tâche sans test
+> ne passe pas en revue. Les branches de travail sont `dev/kernel` et
+> `dev/userland` ; toute modification qui touche les deux frontières est
+> d'abord commitée sur `dev/kernel`, puis fusionnée dans `dev/userland`.
+
+## Convention
+
+| Marque | Sens |
+| --- | --- |
+| `[x]` | livré et testé au démarrage |
+| `[ ]` | à faire |
+| `[~]` | partiellement livré, limite documentée |
+| **P0** | bloque la fiabilité ou la sécurité |
+| **P1** | nécessaire à un usage quotidien |
+| **P2** | confort, écosystème, performance |
+
+**Definition of Done commune**
+
+1. Le code compile sur `x86_64`, `aarch64` et `riscv64`.
+2. Aucune exception, `-fno-exceptions` conservé ; les erreurs sont des valeurs.
+3. Aucune allocation non bornée dans un chemin d'interruption, de rendu ou de
+   panique.
+4. Un test `REGISTER_TEST` couvre le comportement nominal et au moins un cas
+   d'erreur.
+5. `make test-all` passe, puis le commit est poussé sur la bonne branche.
+6. Le README ou ce fichier est mis à jour si un contrat change.
+
+---
+
+## 1. P0 — Fiabilité du noyau
+
+- [ ] **1.1 Verrou de console**
+  - [ ] Un `IrqSpinlock` autour de `kernel::Console::Print/Printf/Status`.
+  - [ ] Interdiction de réentrance documentée (panic depuis un handler).
+  - [ ] Test : deux fils impriment 1 000 lignes, aucune ligne entrelacée au
+        niveau caractère.
+
+- [~] **1.2 Garde de pile par fil**
+  - [x] Piles de service portées à 256 Kio après un dépassement observé à 64 Kio
+        (le débordement silencieux est la cause du test flaky corrigé).
+  - [ ] Une page non mappée sous chaque pile de fil.
+  - [ ] `HAL::Thread::CreateContext` place la pile juste au-dessus.
+  - [ ] Test : un fil récursif infini provoque une faute de page nommée, pas une
+        corruption silencieuse.
+
+- [ ] **1.3 Ordonnanceur bloquant**
+  - [ ] `Block()` / `Wake()` / `SleepTicks()` réels, états `Blocked` et
+        `Sleeping` utilisés par la politique.
+  - [ ] Idle n'est élu que lorsque la file est vide, sans famine des services.
+  - [ ] `sys::SleepMs` n'est plus une attente active.
+  - [ ] Test : trois fils alternent sommeil et réveil, l'ordre est vérifié.
+
+- [ ] **1.4 SMP déterministe**
+  - [ ] Rejouer `make test-all` 20 fois sans échec (script `tools/repeat-tests.sh`).
+  - [ ] Bannir les attentes par temporisation dans les tests ; utiliser des
+        barrières ou des compteurs atomiques.
+  - [ ] Couvrir `SpawnOn`, `Exit`, `Reap` et IPI sous contention.
+
+- [ ] **1.5 Console d'urgence**
+  - [ ] Sortie série directe (sans allocation, sans verrou) pour les paniques.
+  - [ ] Tampon de panique circulaire lisible après redémarrage.
+  - [ ] Test : panique volontaire en mode test, journal marqué `PANIC-TEST`.
+
+## 2. P0 — Ring 3 et processus réels
+
+- [ ] **2.1 Espaces d'adressage utilisateur**
+  - [ ] `AddressSpace` par processus, racine de tables séparée.
+  - [ ] Régions `UserText/UserData/UserStack/Guard`.
+  - [ ] Copie contrôlée des arguments depuis l'espace noyau.
+  - [ ] Test : deux processus écrivent la même adresse virtuelle sans se voir.
+
+- [ ] **2.2 Entrée en Ring 3 / EL0 / U-mode**
+  - [ ] `syscall` (x86_64), `svc` (AArch64), `ecall` (RISC-V).
+  - [ ] Sauvegarde/restauration complète des registres, changement de pile.
+  - [ ] `sys::Invoke` devient le handler unique, sans changement d'ABI.
+  - [ ] Test : un programme utilisateur appelle `Version`, `UptimeMs`, puis
+        provoque une faute et est tué sans emporter le noyau.
+
+- [ ] **2.3 Chargement ELF**
+  - [ ] Vérification bornée des en-têtes et segments.
+  - [ ] `exec` d'un binaire depuis le VFS (ou mémoire partagée).
+  - [ ] `init` lance `display`, `shell`, `input`, `device`.
+  - [ ] Test : ELF minimal en mémoire, mauvais magic refusé, mauvais segment
+        refusé.
+
+- [ ] **2.4 Capacités et isolation**
+  - [ ] Chaque processus reçoit une liste de handles (framebuffer, entrée,
+        VFS) au lieu d'un accès global.
+  - [ ] `ProcessStop` ne peut pas tuer le PID 0/1.
+  - [ ] Test : un service sans capacité framebuffer ne peut pas présenter.
+
+## 3. P1 — Système de fichiers et persistance
+
+- [ ] **3.1 Cache de blocs**
+  - [ ] Politique LRU bornée, écriture différée contrôlée.
+  - [ ] Test : écriture/lecture de 10 000 blocs, cohérence et compteurs.
+
+- [ ] **3.2 Pilote FAT32**
+  - [ ] Lecture des répertoires, noms longs, clusters libres.
+  - [ ] `stat`, `open`, `readdir`, `create`, `write`, `truncate`.
+  - [ ] Test sur une image FAT32 de référence, montage en lecture puis en
+        écriture.
+
+- [ ] **3.3 Image disque de démarrage**
+  - [ ] Le Makefile assemble une image avec `/bin`, `/etc`, `/home`.
+  - [ ] Le noyau monte cette image sur `/` ou `/sysroot`.
+  - [ ] Test : `make run` démarre sur une image préparée, pas seulement tmpfs.
+
+- [ ] **3.4 Journal de fichiers**
+  - [ ] Journaliser les métadonnées avant écriture.
+  - [ ] Rejouer un journal interrompu.
+  - [ ] Test : coupure simulée entre deux écritures, image cohérente.
+
+## 4. P1 — Bureau et expérience utilisateur
+
+- [ ] **4.1 Gestionnaire de fenêtres**
+  - [ ] Plusieurs fenêtres, focus clavier, z-order, redimensionnement.
+  - [ ] Boutons réduire/maximiser/fermer, restauration par taskbar.
+  - [ ] Test : trois fenêtres, clic, clavier, drag, resize, capture déterministe.
+
+- [ ] **4.2 Applications**
+  - [ ] Moniteur système (mémoire, uptime, processus, périphériques).
+  - [ ] Explorateur de fichiers (ListView + Terminal).
+  - [ ] Éditeur de texte minimal.
+  - [ ] Test : chaque application s'ouvre par le lanceur et se ferme.
+
+- [ ] **4.3 Thème et accessibilité**
+  - [ ] Thème clair/sombre à chaud, contraste suffisant.
+  - [ ] Navigation clavier complète (Tab, Entrée, Échap).
+  - [ ] Test : contraste calculé >= 4,5:1 pour le texte normal.
+
+- [ ] **4.4 Polices et texte**
+  - [ ] Rendu 8×16 actuel + éventuellement une police 8×8.
+  - [ ] Césure et défilement horizontal du terminal.
+  - [ ] Test : 200 lignes UTF-8 françaises, aucun caractère perdu.
+
+## 5. P2 — Langage et outillage
+
+- [ ] **5.1 Langage**
+  - [ ] Héritage multiple contrôlé et `super`.
+  - [ ] Fermetures et capture d'environnement.
+  - [ ] Tableaux associatifs et itérateurs.
+  - [ ] Modules `import`.
+  - [ ] Test hôte du parseur et de l'interpréteur (hors QEMU).
+
+- [ ] **5.2 Tests hôtes**
+  - [ ] `make test-host` compile le langage et le canevas avec g++/clang++ hôte.
+  - [ ] Fuzzing léger du lexer/parseur (entrées aléatoires bornées).
+  - [ ] ASan/UBSan sur les tests hôtes.
+
+- [ ] **5.3 Observabilité**
+  - [ ] Trace structurée (niveau, module, horodatage) sur série.
+  - [ ] Compteurs par service (`messages`, `cpu`, `frames`) exposés dans le
+        moniteur système.
+  - [ ] Capture de trace au moment d'une panique.
+  - [ ] Test : une trame de trace contient les champs obligatoires.
+
+- [ ] **5.4 Chaîne de build**
+  - [ ] `-Werror` sur les nouveaux modules après nettoyage des avertissements.
+  - [ ] Build reproductible (SOURCE_DATE_EPOCH, ordre stable).
+  - [ ] Mesure de taille par module, budget binaire vérifié en CI.
+  - [ ] `make test-all` + `make test-host` + `make lint` dans une CI unique.
+
+## 6. P2 — Matériel et écosystème
+
+- [ ] **6.1 Pilotes supplémentaires** : clavier USB HID, disque AHCI/NVMe,
+      réseau virtio-net (ARP/IP/UDP minimal), son virtio-snd.
+- [ ] **6.2 DeviceManager userland** : reçoit les annonces du noyau, associe
+      matériel et binaire de pilote, relance un pilote mort, publie dans `/dev`.
+- [ ] **6.3 IPC avancé** : canaux de streaming, partage de mémoire, capacités
+      transférables.
+- [ ] **6.4 Sécurité** : W^X, SMEP/SMAP, KASLR, pile d'interruption dédiée,
+      vérification des pointeurs utilisateur, quotas par processus.
+- [ ] **6.5 Extinction/redémarrage** : ACPI FADT sur x86_64, PSCI sur AArch64,
+      SBI SRST sur RISC-V, avec un chemin de secours documenté.
+- [ ] **6.6 Multi-utilisateurs** : UID/GID, répertoires personnels, permissions.
+
+---
+
+## 7. Dette technique connue (à traiter avant P2)
+
+- [ ] `kernel/include/test/framework.hpp` : macro finale sans saut de ligne
+      (`-Wpedantic` le signale sur GCC).
+- [ ] `Makefile` : `Makefile` commun aux deux branches ; conserver le contrôle
+      conditionnel du marqueur userland.
+- [ ] `Console` : formatage non réentrant, à verrouiller (P0 1.1).
+- [ ] `ProcessManager::Reap` ne recycle pas encore les emplacements terminés ;
+      politique de quota et de réutilisation à définir avec Ring 3.
+- [ ] `File` : `Read`/`Write` ne portent pas encore de droits par capacité ;
+      aujourd'hui le mode est une indication.
+- [ ] `userland/src/test/test_ui.cpp` : `TerminalView` statique alloué par
+      placement new pour éviter le coût de pile sur RISC-V ; à déplacer dans un
+      fixture de test dédié.
+- [ ] `services.cpp` : journal de démarrage encore bavard ; passer en niveaux
+      `Debug/Info` quand la trace structurée arrive.
+- [ ] `README.md` : certains chapitres historiques décrivent l'état 0.1 ; la
+      section 6 fait foi pour la 0.2.
+
+## 8. Scénarios d'acceptation 0.2 (à rejouer à chaque release)
+
+1. `make test-all` trois fois de suite : succès, aucune sortie `[FAILED]`.
+2. `make run ARCH=x86_64` : le bureau apparaît, le curseur bouge, le terminal
+   accepte `help()`, `system.info()`, `device.list()`, `file.write("/tmp/a","x")`
+   puis `file.read("/tmp/a")`.
+3. `sendkey` QEMU : saisie, retour arrière, historique haut/bas, commande
+   longue tronquée proprement.
+4. Fermeture de la fenêtre puis clic sur le lanceur de taskbar : la fenêtre
+   revient au premier plan.
+5. `make ARCH=aarch64 test` et `make ARCH=riscv64 test` : marqueurs noyau et
+   userland, aucun panic.
+6. `make NODES=2 CPUS=4 test` : deux nœuds NUMA annoncés, tests verts.
+7. Coupure volontaire d'un service (futur `task.kill`) : le compositeur reste
+   réactif, le service est relancé ou signalé.
+
+## 9. Journal des décisions (ADR courts)
+
+| Date | Décision | Raison |
+| --- | --- | --- |
+| 2026-12 | Pas de `std::` dans le userland bas niveau | pas de runtime, déterminisme, taille |
+| 2026-12 | Valeurs indexées dans une arène | copies sûres, pas de GC, pas d'exceptions |
+| 2026-12 | Une table d'appels unique | frontière stable avant Ring 3 |
+| 2026-12 | Tampon de composition statique 800×600 | pas d'allocation critique, capture reproductible |
+| 2026-12 | Messages de 256 octets | tient en pile/boîte, copie bornée |
+| 2026-12 | Priorité uniforme des services | éviter la famine tant qu'il n'y a pas de blocage réel |
+| 2026-12 | Framebuffer demandé par tag Multiboot2 | sans lui GRUB reste en mode texte |
+| 2026-12 | Helpers atomiques ARMv8.0 fournis | pas de libgcc/libatomic en freestanding |

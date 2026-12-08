@@ -338,9 +338,26 @@ bool RuntimeHost::File(const core::StringView& method, const Value* arguments,
             SetError(error, "fichier introuvable");
             return false;
         }
-        const std::uint64_t limit = stat.size < sizeof(m_io) ? stat.size : sizeof(m_io);
+        std::uint64_t offset = 0;
+        std::uint64_t limit = stat.size < sizeof(m_io) ? stat.size : sizeof(m_io);
+        if (count > 1 && arguments[1].kind == ValueKind::Int &&
+            arguments[1].number >= 0) {
+            offset = static_cast<std::uint64_t>(arguments[1].number);
+            if (offset >= stat.size) {
+                limit = 0;
+            } else if (limit > stat.size - offset) {
+                limit = stat.size - offset;
+            }
+        }
+        if (count > 2 && arguments[2].kind == ValueKind::Int &&
+            arguments[2].number >= 0) {
+            const auto requested = static_cast<std::uint64_t>(arguments[2].number);
+            if (requested < limit) {
+                limit = requested;
+            }
+        }
         std::uint64_t read = 0;
-        if (!FileRead(resolved.View(), 0, m_io, limit, read)) {
+        if (!FileRead(resolved.View(), offset, m_io, limit, read)) {
             SetError(error, "lecture impossible");
             return false;
         }

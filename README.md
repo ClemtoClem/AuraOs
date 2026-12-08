@@ -6187,3 +6187,317 @@ $ make CPUS=4 QEMU_SMP="-smp 2" ARCH=x86_64 test
   Le noyau n'a pas reconnu les 4 processeurs emules :
   | [SMP] processeurs detectes : 2 (2 demarrable(s))
 ```
+
+
+---
+
+<a id="ch-aura-0-2"></a>
+
+## 6. AuraOS 0.2 — noyau complété et bureau graphique
+
+> Cette section décrit le jalon livré sur les branches `dev/kernel` et
+> `dev/userland`. Elle ne remplace pas les chapitres précédents : elle en est la
+> suite opérationnelle. Le noyau expose désormais une surface d'affichage, des
+> entrées, des processus et une frontière d'appels système ; le userland fournit
+> un compositeur, un terminal, un langage de commande et quatre services de fond.
+
+### 6.1. Ce qui fonctionne réellement
+
+| Domaine | État 0.2 | Preuve exécutée au démarrage |
+| --- | --- | --- |
+| Framebuffer | Projection MMIO du framebuffer Multiboot2, présentation XRGB8888 bornée | `gfx.surface_lineaire` |
+| Clavier / souris | PS/2, file d'événements SMP, événements normalisés | `input.file_bornee`, `input.souris_et_modificateurs`, test manuel QEMU |
+| Processus | Table de 24 processus, identifiants, états, arrêt coopératif | `process.boite_aux_lettres`, `process.cycle_de_vie_et_ipc` |
+| IPC | Boîtes aux lettres bornées, messages fixes de 256 octets | tests processus + shell graphique |
+| Appels système | 21 primitives numérotées, validation explicite des arguments | phase `Userland` (fichiers, mémoire, temps) |
+| Compositeur | Bureau, top bar, fenêtres, taskbar, statut système, curseur | capture ci-dessous et test `ui.canevas_primitives` |
+| Terminal | Grille de 256 lignes, saisie, historique, réponse asynchrone | `ui.terminal_saisie` + test manuel |
+| Shell | Lexer, AST, parseur, interpréteur objet, tubes, classes | 9 tests `language.*` |
+| Services | `display`, `shell`, `input`, `device` comme processus séparés | journal série + test graphique |
+| Tests noyau | 310 vérifications sur 314 cas au total (chiffre variable selon arch) | `make test-all` |
+
+La capture a été prise dans QEMU, avec un framebuffer 800×600×32 fourni par
+GRUB, après saisie d'une commande dans le terminal :
+
+![AuraOS 0.2 — bureau, terminal et moniteur système](docs/captures/auraos-0.2.png)
+
+### 6.2. Architecture du noyau
+
+```text
+                       userland
+  ┌─────────────┬─────────────┬─────────────┬─────────────┐
+  │ display     │ shell       │ input       │ device      │
+  │ compositeur │ interpréteur│ PS/2 → IPC  │ inventaire  │
+  └──────┬──────┴──────┬──────┴──────┬──────┴──────┬──────┘
+         │ mailboxes   │ mailboxes   │ mailboxes   │ mailboxes
+  ┌──────▼─────────────▼─────────────▼─────────────▼──────┐
+  │              kernel::sys — table d'appels              │
+  └──────┬─────────────┬─────────────┬─────────────┬──────┘
+         │             │             │             │
+     framebuffer    processus      VFS          devices
+       (gfx)        (proc)        (fs)          (dev)
+```
+
+Les décisions structurantes :
+
+- **`gfx::Framebuffer`** est la seule classe qui touche la mémoire vidéo. Elle
+  valide le format (24/32 bits), refuse les images hors écran et ne fait aucune
+  allocation dans `Present`. Le userland possède son tampon de composition ;
+  aucun widget n'écrit dans une zone MMIO.
+- **`input::EventQueue`** est une file bornée producteur unique (IRQ PS/2) /
+  consommateur unique (service d'entrée). Une perte est comptée, jamais
+  silencieuse. Les événements sont normalisés : le reste du système ignore
+  totalement PS/2.
+- **`proc::Process`** ajoute à un fil une identité stable, un nom, un état, un
+  code de sortie et une boîte aux lettres. `ProcessManager` possède la table ;
+  l'ordonnanceur ne connaît que les fils. C'est la séparation qui permettra de
+  remplacer un jour les fils noyau par de vrais processus Ring 3.
+- **`sys::Invoke`** est la seule porte du userland vers le noyau. Les numéros
+  sont stables, les pointeurs sont validés, les tailles sont plafonnées et toute
+  erreur est une valeur de retour. Le jour où `syscall`/`svc`/`ecall` est
+  branché, la table de handlers ne change pas.
+- **Les tests sont un sous-système de premier rang** : les phases `Gfx`,
+  `Process` et `Userland` s'exécutent aux points de la séquence où leurs
+  dépendances existent. Un test en échec imprime `[FAILED]` et `make test`
+  échoue.
+
+#### Motifs de conception employés
+
+| Motif | Où | Pourquoi |
+| --- | --- | --- |
+| Stratégie / template | `LocalScheduler<Policy>`, `PerCpu<T>` | choisir la politique à la compilation, sans coût d'indirection |
+| Pile de pilotes et fabrique | `Driver`, `InstanceDriver<Instance>`, `DriverManager` | un pilote est une capacité qui se lie à un matériel découvert à l'exécution |
+| Observateur / boîte aux lettres | `Process`, `Message`, `Mailbox` | découpler les services sans verrou global |
+| Médiateur | `ProcessManager`, `EventBus` implicite par messages | aucun service ne connaît l'adresse d'un autre service |
+| Composite | `ui::Widget`, `Container`, `Window` | arbre d'interface uniforme, dessin et événements récursifs |
+| Interpréteur | `Lexer → Parser → AST → Interpreter` | séparer syntaxe, validation et exécution |
+| Arena / objet valeur | `ValueArena`, `Value` | pas d'allocation par valeur, pas de ramasse-miettes |
+| Table de commandes | `sys::HANDLERS`, `Builtin` | ajout d'un appel sans modifier les appelants |
+
+### 6.3. Le userland et ses services
+
+Le userland est compilé dans la même image que le noyau, mais il n'utilise que
+les en-têtes publics et la table d'appels. Il ne manipule jamais directement un
+registre matériel.
+
+```text
+UserlandMain()
+  ├── autotests du langage, du canevas, des widgets et des fichiers
+  ├── imprime [USERLAND] amorçage terminé
+  └── retourne au noyau, qui imprime son bilan puis [BOOT]
+
+UserlandStart()
+  ├── display  : compositeur + terminal, priorité normale
+  ├── shell    : interpréteur Aura Shell, priorité normale
+  ├── input    : lecture PS/2 → messages d'entrée
+  └── device   : surveillance de l'inventaire matériel
+```
+
+Le démarrage effectif des services a lieu **après** le bilan du noyau. C'est
+volontaire : le fil d'amorçage ne doit plus avoir de progression à garantir
+lorsque les processus de fond prennent la main. Un service est un processus de
+la table noyau, avec sa boîte aux lettres ; `display` reste réactif même quand
+`shell` exécute une commande lente.
+
+#### Protocole de messages
+
+| Champ | Usage |
+| --- | --- |
+| `kind` | `Input`, `Command`, `Response`, `DeviceEvent`, `Quit` |
+| `sender` | PID émetteur, rempli par le médiateur si absent |
+| `a..d` | quatre scalaires : type d'entrée, code, coordonnées, drapeaux |
+| `text[256]` | commande ou fragment de réponse, toujours copié |
+
+Une réponse de shell est découpée en fragments de 220 octets ; le dernier porte
+`SHELL_FINAL`, le premier peut porter `SHELL_CLEAR`. Le compositeur ne bloque
+jamais l'émetteur : si la boîte est pleine, le service de shell rend la main et
+réessaie.
+
+### 6.4. Interface graphique
+
+L'interface reprend les principes de SDL-UI : thème sombre, surfaces, accent,
+rayons, ombres, barre supérieure, barre des tâches et fenêtres. Elle est
+volontairement réduite à un canevas logiciel déterministe.
+
+- `gfx::Canvas` : rectangles, rectangles arrondis, lignes, texte UTF-8, blending,
+  somme FNV pour les tests.
+- `ui::Widget` : contrat `Arrange / Draw / OnEvent` ; `Container` distribue ses
+  enfants ; `Window` ajoute titre, fermeture et déplacement.
+- `ui::TerminalView` : modèle de lignes indépendant du rendu, historique,
+  saisie, curseur, rappel de commande.
+- `ui::Desktop` : fond dégradé, carte système, top bar, fenêtres, taskbar,
+  curseur. Le bouton de fermeture masque la fenêtre ; le lanceur de la taskbar
+  la restaure.
+
+Le tampon de composition est statique (800×600×4). Ce choix supprime toute
+allocation de 1,9 Mio dans la boucle de démarrage et rend le rendu reproductible.
+La résolution est demandée à GRUB par un tag Multiboot2 explicite ; sans ce tag,
+GRUB reste en mode texte et le noyau refuse proprement l'affichage.
+
+### 6.5. Le langage Aura Shell
+
+Le langage mêle la forme des cmdlets PowerShell et une syntaxe objet inspirée
+du langage maison `foundation/script` : `let`, `fn`, `class`, `extends`, `this`,
+listes, méthodes, tubes.
+
+```text
+aura> echo bonjour
+bonjour
+
+aura> let items = [1, 2, 3]
+aura> items | count()
+3
+
+aura> fn double(n) { return n * 2 }
+aura> double(21)
+42
+
+aura> class Compteur {
+...    let valeur = 0
+...    fn init(v) { this.valeur = v }
+...    fn inc() { this.valeur = this.valeur + 1; return this.valeur }
+... }
+aura> let c = new Compteur(4)
+aura> c.inc()
+5
+
+aura> system.info()
+AuraOS - noyau bare-metal
+...
+```
+
+Namespaces disponibles : `system`, `memory`, `file`, `directory`, `device`,
+`driver`, `disk`, `task`, `user`, `shell`, `mouse`, `date`. Fonctions natives :
+`echo`, `print`, `count`, `len`, `str`, `int`, `type`, `range`, `help`,
+`assert`.
+
+#### Garanties de déterminisme
+
+- **Aucune exception** : l'analyse, l'exécution et les appels système rendent
+  `bool`, `Result` ou un texte d'erreur.
+- **Aucune allocation dans la boucle d'affichage** : les widgets, le terminal et
+  le tampon de composition sont statiques ou construits une fois.
+- **Budget d'exécution** de 50 000 étapes : `while true {}` rend la main avec
+  une erreur au lieu de figer le service.
+- **Arenas bornées** : textes (768 × 192 octets), listes (64 × 24), objets
+  (48 × 12 champs). Un dépassement est une erreur explicite, pas une corruption.
+- **Ordre total des tests** : phase, rang, suite, nom. Le bilan est identique
+  quelle que soit l'ordre d'édition de liens.
+- **Pas de pointeur caché dans `Value`** : un indice d'arène, donc une copie de
+  valeur reste valide.
+
+### 6.6. Frontière d'appels système
+
+| Numéro | Primitive | Remarque |
+| --- | --- | --- |
+| 1 | `Version` | ABI 1 |
+| 2 | `Log` | écriture de diagnostic copiée par morceaux |
+| 3 | `UptimeMs` | horloge monotone |
+| 4 | `MemoryInfo` | pages totales/libres |
+| 5 | `DisplayInfo` | dimensions et format |
+| 6 | `DisplayPresent` | copie XRGB8888 bornée |
+| 7 | `InputPoll` | un événement ou zéro |
+| 8 | `ProcessList` | instantané d'un processus |
+| 9 | `ProcessStop` | arrêt coopératif |
+| 10 | `ProcessSelf` | PID courant |
+| 11 | `SleepMs` | attente bornée |
+| 12 | `Yield` | point de coopération |
+| 13–16 | fichiers | `Stat`, `Read`, `Write`, `Remove` |
+| 17–18 | répertoires | `Create` (en cascade), `List` |
+| 19–20 | périphériques | `DeviceList`, `DriverList` |
+| 21 | `Shutdown` | refusé proprement sur cette image |
+
+Les chemins et les tampons sont validés (null, longueur, plafond de 64 Kio par
+transfert). `DisplayPresent` vérifie que l'image tient dans l'écran et que le pas
+de ligne est cohérent.
+
+### 6.7. Autotests et intégration continue
+
+Le framework du noyau enregistre les tests en section `ktests` ; le userland
+réutilise le même mécanisme avec la phase `Userland`. Les tests s'exécutent au
+démarrage, avant les services, ce qui rend le résultat reproductible.
+
+```bash
+make ARCH=x86_64 test        # noyau + userland sur x86_64
+make test-all                # les trois architectures
+make ARCH=aarch64 test
+make ARCH=riscv64 test
+make NODES=2 test            # exercice NUMA
+make TESTS=0                 # image sans autotests
+```
+
+`make test` vérifie :
+
+1. que `[BOOT] amorçage terminé` apparaît ;
+2. qu'aucun `[FAILED]` n'a été imprimé ;
+3. que le nombre de CPU et de nœuds correspond à QEMU ;
+4. que tous les cœurs sont en ligne ;
+5. si `userland/src/main.cpp` existe, que `[USERLAND] amorçage terminé`
+   apparaît.
+
+Le test graphique manuel se fait avec :
+
+```bash
+make run ARCH=x86_64
+# ou, sans fenêtre, avec capture par le moniteur QEMU
+qemu-system-x86_64 -cdrom build/iso/AuraOS-x86_64.iso \
+  -m 128 -smp 4 -display none -serial file:/tmp/aura.log \
+  -monitor telnet:127.0.0.1:5555,server,nowait
+```
+
+### 6.8. Ce qui n'est pas encore fait
+
+Ces limites sont assumées et documentées, pas cachées :
+
+- **Ring 3 / EL0** : les « processus » sont des fils noyau. La table d'appels
+  est déjà la bonne frontière, mais il manque le changement de niveau, les
+  espaces d'adressage par processus et le passage de pointeurs utilisateur.
+- **Ordonnanceur bloquant** : `Sleep` est une attente coopérative, pas un état
+  `Sleeping` avec réveil par minuterie. La priorité est volontairement uniforme
+  pour les services afin d'éviter la famine.
+- **Fermeture matérielle** : `system.reboot()`/`poweroff()` renvoient
+  `NotSupported` ; le noyau ne prétend pas s'éteindre.
+- **Système de fichiers persistant** : le VFS reste un tmpfs (et un ramdisk pour
+  les tests). Les blocs virtio sont exposés, mais aucun FS persistant n'est
+  monté.
+- **Langage** : pas de flottants, pas de fermetures, héritage simple sans
+  `super`, pas de gestion de modules. Les limites sont des choix de la 0.2.
+- **Compositeur** : redimensionnement, superposition de plusieurs applications
+  et glisser-déposer restent à écrire. La taskbar et le terminal sont
+  fonctionnels.
+- **AArch64/RISC-V** : l'affichage n'existe pas sur les machines `virt`
+  (pas de framebuffer fourni) ; les services démarrent sans compositeur, les
+  tests noyau/userland restent verts.
+
+### 6.9. Feuille de route détaillée
+
+La todolist de travail, organisée comme un plan DevOps senior C++ (priorités,
+critères d'acceptation, tests, branches), est maintenue dans
+[`TODO.md`](TODO.md). Les prochains jalons sont :
+
+1. **P0 — Fiabilité** : verrou de console, garde de pile, ordonnanceur
+   bloquant, tests SMP répétés, `-Werror` sur les nouveaux modules.
+2. **P0 — Ring 3** : espaces d'adressage utilisateur, `syscall`, chargement
+   d'ELF, `init`, capacités minimales.
+3. **P1 — Persistance** : FAT32 ou ext2 en lecture/écriture sur virtio-blk,
+   cache de blocs, montage d'une image de démarrage.
+4. **P1 — Bureau** : gestionnaire de fenêtres complet, redimensionnement,
+   lanceur d'applications, deuxième application (moniteur système).
+5. **P2 — Écosystème** : pilotes en espace utilisateur via IPC, DeviceManager,
+   réseau, son, mise à jour atomique de l'image.
+6. **P2 — Qualité** : tests hôtes du langage, fuzzing du parseur, ASan/UBSan
+   pour la partie userland hôte, CI reproductible, mesure de taille binaire.
+
+### 6.10. Bilan
+
+La 0.2 n'est pas un système de production. C'est une **chaîne verticale
+complète et testée** : le chargeur fournit un framebuffer, le noyau le projette,
+les entrées arrivent par IRQ, les processus échangent des messages, les appels
+système traversent une frontière explicite, le compositeur dessine, le terminal
+lance un langage objet et les services tournent en parallèle. Chaque étage a un
+test exécuté au démarrage et une erreur explicite quand il refuse.
+
+C'est ce socle qui rend les jalons suivants réalisables sans réécriture : le
+Ring 3 remplacera le corps d'un processus, un FS persistant remplacera le tmpfs,
+un pilote utilisateur remplacera un pilote noyau — sans changer les contrats
+`Process`, `Message`, `FileSystem` ou `Widget`.

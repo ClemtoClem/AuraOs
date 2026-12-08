@@ -386,7 +386,7 @@ void Desktop::DrawTopBar() {
     // Indicateur d'etat.
     m_canvas->FillRect(gfx::Rect{bar.width - 188, 15, 8, 8},
                        m_theme.palette.success);
-    m_canvas->DrawText(bar.width - 172, 10, "services actifs", m_theme.palette.text_dim);
+    m_canvas->DrawText(bar.width - 172, 10, "services", m_theme.palette.text_dim);
     m_canvas->DrawText(bar.width - 76, 10, m_clock.View(), m_theme.palette.text);
 }
 
@@ -418,7 +418,12 @@ void Desktop::DrawTaskbar() {
             m_canvas->FillRoundedRect(gfx::Rect{tile.x, tile.y + 4, 3, 24}, 2,
                                       m_theme.palette.accent);
         }
-        m_canvas->DrawTextClipped(tile.Inset(10), tile.x + 12, tile.y + 8,
+        // La zone de clip doit laisser passer la hauteur d'un glyphe (16 px) :
+        // un inset de 10 sur une tuile de 32 px ne laissait que 12 px et
+        // aucune lettre n'etait dessinee.
+        const gfx::Rect text_clip{tile.x + 8, tile.y + 4, tile.width - 16,
+                                  tile.height - 8};
+        m_canvas->DrawTextClipped(text_clip, tile.x + 12, tile.y + 8,
                                   window->Title(), m_theme.palette.text);
         x += 180;
     }

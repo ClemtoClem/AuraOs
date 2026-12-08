@@ -98,12 +98,8 @@ namespace {
             LogLine("[display] resolution non prise en charge par le tampon statique\n");
             return;
         }
+        // `.bss` est deja a zero : aucune boucle de 1,9 Mio a l'amorcage.
         std::uint32_t* pixels = g_composition;
-        const std::size_t pixel_count =
-            static_cast<std::size_t>(MAX_DISPLAY_WIDTH) * MAX_DISPLAY_HEIGHT;
-        for (std::size_t index = 0; index < pixel_count; ++index) {
-            pixels[index] = 0;
-        }
 
         const std::int32_t surface_width = static_cast<std::int32_t>(info.width);
         const std::int32_t surface_height = static_cast<std::int32_t>(info.height);
