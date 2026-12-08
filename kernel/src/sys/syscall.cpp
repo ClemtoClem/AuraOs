@@ -121,7 +121,7 @@ namespace {
             width > 8192 || height > 8192) {
             return Result::Failure(Error::InvalidArgument);
         }
-        const auto presented = gfx::Screen().Present(pixels, width, height, stride);
+        const auto presented = gfx::Screen().PresentScaled(pixels, width, height, stride);
         if (presented.IsError()) {
             return Result::Failure(gfx::Describe(presented.Error())[0] != '\0'
                                        ? Error::InvalidArgument

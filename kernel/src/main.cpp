@@ -24,6 +24,7 @@
 #include "memory/pma/bootstrap.hpp"
 #include "fs/init.hpp"
 #include "gfx/framebuffer.hpp"
+#include "gfx/splash.hpp"
 #include "input/input.hpp"
 #include "proc/process.hpp"
 #include "fs/vfs.hpp"
@@ -318,6 +319,15 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::Console::Status(kernel::memory::InstallPageFaultHandler(),
                             "Gestionnaire de fautes de page");
 
+    // --- 4 bis. Affichage et ecran de demarrage ---
+    // La projection MMIO exige l'espace d'adressage du noyau. Un echec n'est
+    // pas fatal : le systeme reste pilotable par la console serie. Le splash
+    // donne un retour visuel des l'allumage, avant le userland.
+    (void)kernel::gfx::InitialiseFramebuffer(HAL::GetBootInfo());
+    (void)kernel::gfx::Splash::Show();
+    kernel::gfx::Splash::Advance(10, "Memoire virtuelle");
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Gfx);
+
     // --- 4 bis. Tas du noyau ---
     // A partir d'ici, malloc, free, new et delete fonctionnent réellement.
     const bool heap_ok =
@@ -327,12 +337,6 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
         kernel::Panic("Le tas du noyau n'a pas pu être mis en service.");
     }
     kernel::test::Runner::RunPhase(kernel::test::Phase::Heap);
-
-    // --- 4 bis ter. Affichage lineaire ---
-    // La projection MMIO exige l'espace d'adressage du noyau. Un echec n'est
-    // pas fatal : le systeme reste pilotable par la console serie.
-    (void)kernel::gfx::InitialiseFramebuffer(HAL::GetBootInfo());
-    kernel::test::Runner::RunPhase(kernel::test::Phase::Gfx);
 
     // --- 4 bis (suite). Système de fichiers ---
     // Un tmpfs monte sur « / ». Son quota est fixe au huitième de la mémoire
@@ -345,6 +349,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
             kernel::fs::InitialiseFileSystem(kernel::memory::PhysicalMemory(), quota)
                 .IsOk();
         kernel::Console::Status(fs_ok, "Système de fichiers (tmpfs sur /)");
+        kernel::gfx::Splash::Advance(30, "Systeme de fichiers");
         if (!fs_ok) {
             kernel::Panic("Le système de fichiers racine n'a pas pu être monte.");
         }
@@ -384,6 +389,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
                 kernel::pci::Describe(pci.Value()->SegmentAt(0).Mechanism()));
         }
     }
+    kernel::gfx::Splash::Advance(48, "Peripheriques et bus");
     kernel::test::Runner::RunPhase(kernel::test::Phase::Pci);
 
     // --- 4 ter. Isolation des accès directs à la mémoire ---
@@ -435,6 +441,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     kernel::Console::Status(
         kernel::sched::InitialiseLocalScheduler(kernel::memory::PhysicalMemory()),
         "Ordonnanceur du cœur d'amorçage");
+    kernel::gfx::Splash::Advance(62, "Ordonnanceur");
 
     // --- 4 quinquies bis. Processus et boites aux lettres ---
     kernel::Console::Status(kernel::proc::InitialiseProcesses(),
@@ -513,6 +520,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     // démarrage des cœurs secondaires, qui n'existe pas encore.
     kernel::test::Runner::RunPhase(kernel::test::Phase::Smp);
     kernel::test::Runner::RunPhase(kernel::test::Phase::Process);
+    kernel::gfx::Splash::Advance(76, "Processus et IPC");
     kernel::Console::PrintLine("");
     PrintMemoryMap();
 
@@ -551,6 +559,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     // services, eux, ne demarrent qu'apres la derniere ligne du noyau : le fil
     // d'amorcage n'a plus de travail a faire quand ils prennent la main, et
     // l'ordonnanceur n'a donc pas a lui rendre le processeur.
+    kernel::gfx::Splash::Advance(90, "Userland et autotests");
     if (UserlandMain != nullptr) {
         UserlandMain();
     }
@@ -624,6 +633,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     // --- 7. Demarrage effectif des services ---
     // Apres le bilan et le marqueur de boot : les services sont asynchrones,
     // et le fil d'amorçage n'a plus de progression a garantir.
+    kernel::gfx::Splash::Finish();
     if (UserlandStart != nullptr) {
         UserlandStart();
     }

@@ -1,5 +1,7 @@
 #include "gfx/framebuffer.hpp"
 
+#include "gfx/font_cp437.hpp"
+
 #include "hal/io.hpp"
 #include "kernel/console.hpp"
 #include "memory/core/page.hpp"
@@ -44,6 +46,13 @@ GfxResult<void> Framebuffer::Initialise(const HAL::BootInfo& info) {
     }
 
     const HAL::Framebuffer& screen = info.framebuffer;
+    kernel::Console::Printf(
+        "[GFX] firmware : valide=%d adresse=0x%lx %lux%lu bpp=%u pas=%lu\n",
+        screen.valid ? 1 : 0, static_cast<unsigned long>(screen.address),
+        static_cast<unsigned long>(screen.width),
+        static_cast<unsigned long>(screen.height),
+        static_cast<unsigned>(screen.bpp),
+        static_cast<unsigned long>(screen.pitch));
     if (!screen.valid || screen.address == 0 || screen.width == 0 || screen.height == 0 ||
         screen.pitch == 0) {
         return lib::Err(GfxError::InvalidFormat);
@@ -137,6 +146,106 @@ GfxResult<void> Framebuffer::Present(const void* pixels, std::uint32_t width,
     return lib::Ok<void>{};
 }
 
+GfxResult<void> Framebuffer::PresentScaled(const void* pixels, std::uint32_t width,
+                                             std::uint32_t height,
+                                             std::uint32_t stride_bytes) {
+    if (!m_info.ready || m_base == 0) {
+        return lib::Err(GfxError::NotInitialised);
+    }
+    if (pixels == nullptr || width == 0 || height == 0) {
+        return lib::Err(GfxError::InvalidSize);
+    }
+    if (stride_bytes < static_cast<std::uint64_t>(width) * sizeof(std::uint32_t)) {
+        return lib::Err(GfxError::InvalidSize);
+    }
+
+    // Rapport d'aspect conserve, comme le mode LETTERBOX de SDL3 : l'image
+    // logique est agrandie ou reduite au maximum, puis centree. Les bandes
+    // noires ne sont effacees que si elles existent.
+    std::uint32_t destination_width = m_info.width;
+    std::uint32_t destination_height = m_info.height;
+    const std::uint64_t source_ratio =
+        static_cast<std::uint64_t>(width) * m_info.height;
+    const std::uint64_t screen_ratio =
+        static_cast<std::uint64_t>(height) * m_info.width;
+    if (source_ratio > screen_ratio) {
+        destination_height = static_cast<std::uint32_t>(
+            static_cast<std::uint64_t>(height) * m_info.width / width);
+    } else {
+        destination_width = static_cast<std::uint32_t>(
+            static_cast<std::uint64_t>(width) * m_info.height / height);
+    }
+    if (destination_width == 0) destination_width = 1;
+    if (destination_height == 0) destination_height = 1;
+    if (destination_width > m_info.width) destination_width = m_info.width;
+    if (destination_height > m_info.height) destination_height = m_info.height;
+
+    const std::uint32_t offset_x = (m_info.width - destination_width) / 2;
+    const std::uint32_t offset_y = (m_info.height - destination_height) / 2;
+    const Pixel black = Pixel::FromXrgb(0);
+
+    if (offset_y != 0) {
+        (void)FillRect(0, 0, m_info.width, offset_y, black);
+        (void)FillRect(0, offset_y + destination_height, m_info.width,
+                       m_info.height - offset_y - destination_height, black);
+    }
+    if (offset_x != 0) {
+        (void)FillRect(0, offset_y, offset_x, destination_height, black);
+        (void)FillRect(offset_x + destination_width, offset_y,
+                       m_info.width - offset_x - destination_width,
+                       destination_height, black);
+    }
+
+    if (destination_width == width && destination_height == height) {
+        // Cas exact : la copie rapide, sans interpolation.
+        const std::uint64_t bytes_per_pixel = m_info.bpp / 8u;
+        const auto* source = static_cast<const std::uint8_t*>(pixels);
+        for (std::uint32_t y = 0; y < height; ++y) {
+            const auto* row = source + static_cast<std::uint64_t>(y) * stride_bytes;
+            const std::uint64_t destination =
+                static_cast<std::uint64_t>(offset_y + y) * m_info.pitch +
+                static_cast<std::uint64_t>(offset_x) * bytes_per_pixel;
+            for (std::uint32_t x = 0; x < width; ++x) {
+                const std::uint32_t word =
+                    static_cast<std::uint32_t>(row[static_cast<std::size_t>(x) * 4 + 0]) |
+                    (static_cast<std::uint32_t>(
+                         row[static_cast<std::size_t>(x) * 4 + 1]) << 8) |
+                    (static_cast<std::uint32_t>(
+                         row[static_cast<std::size_t>(x) * 4 + 2]) << 16);
+                WritePixel(destination + static_cast<std::uint64_t>(x) * bytes_per_pixel,
+                           Pixel::FromXrgb(word));
+            }
+        }
+        HAL::IO::Barrier();
+        return lib::Ok<void>{};
+    }
+
+    const auto* source = static_cast<const std::uint8_t*>(pixels);
+    const std::uint32_t bytes_per_pixel = static_cast<std::uint32_t>(m_info.bpp / 8u);
+    for (std::uint32_t y = 0; y < destination_height; ++y) {
+        const std::uint32_t source_y = static_cast<std::uint32_t>(
+            static_cast<std::uint64_t>(y) * height / destination_height);
+        const auto* row = source + static_cast<std::uint64_t>(source_y) * stride_bytes;
+        const std::uint64_t destination_row =
+            static_cast<std::uint64_t>(offset_y + y) * m_info.pitch;
+        for (std::uint32_t x = 0; x < destination_width; ++x) {
+            const std::uint32_t source_x = static_cast<std::uint32_t>(
+                static_cast<std::uint64_t>(x) * width / destination_width);
+            const std::uint32_t word =
+                static_cast<std::uint32_t>(row[static_cast<std::size_t>(source_x) * 4 + 0]) |
+                (static_cast<std::uint32_t>(
+                     row[static_cast<std::size_t>(source_x) * 4 + 1]) << 8) |
+                (static_cast<std::uint32_t>(
+                     row[static_cast<std::size_t>(source_x) * 4 + 2]) << 16);
+            WritePixel(destination_row +
+                           static_cast<std::uint64_t>(offset_x + x) * bytes_per_pixel,
+                       Pixel::FromXrgb(word));
+        }
+    }
+    HAL::IO::Barrier();
+    return lib::Ok<void>{};
+}
+
 GfxResult<void> Framebuffer::Fill(Pixel colour) {
     if (!m_info.ready || m_base == 0) {
         return lib::Err(GfxError::NotInitialised);
@@ -160,6 +269,96 @@ GfxResult<void> Framebuffer::Fill(Pixel colour) {
         }
     }
 
+    HAL::IO::Barrier();
+    return lib::Ok<void>{};
+}
+
+GfxResult<void> Framebuffer::FillRect(std::uint32_t x, std::uint32_t y,
+                                         std::uint32_t width, std::uint32_t height,
+                                         Pixel colour) {
+    if (!m_info.ready || m_base == 0) {
+        return lib::Err(GfxError::NotInitialised);
+    }
+    if (width == 0 || height == 0) {
+        return lib::Err(GfxError::InvalidSize);
+    }
+
+    const std::uint32_t start_x = x < m_info.width ? x : m_info.width;
+    const std::uint32_t start_y = y < m_info.height ? y : m_info.height;
+    const std::uint64_t end_x = static_cast<std::uint64_t>(x) + width;
+    const std::uint64_t end_y = static_cast<std::uint64_t>(y) + height;
+    const std::uint32_t last_x =
+        end_x < m_info.width ? static_cast<std::uint32_t>(end_x) : m_info.width;
+    const std::uint32_t last_y =
+        end_y < m_info.height ? static_cast<std::uint32_t>(end_y) : m_info.height;
+    if (start_x >= last_x || start_y >= last_y) {
+        return lib::Ok<void>{};
+    }
+
+    const std::uint64_t bytes_per_pixel = m_info.bpp / 8u;
+    for (std::uint32_t row = start_y; row < last_y; ++row) {
+        const std::uint64_t row_offset = static_cast<std::uint64_t>(row) * m_info.pitch;
+        for (std::uint32_t column = start_x; column < last_x; ++column) {
+            WritePixel(row_offset + static_cast<std::uint64_t>(column) * bytes_per_pixel,
+                       colour);
+        }
+    }
+    HAL::IO::Barrier();
+    return lib::Ok<void>{};
+}
+
+GfxResult<void> Framebuffer::DrawText(std::uint32_t x, std::uint32_t y,
+                                       const char* text, Pixel colour,
+                                       std::uint32_t scale) {
+    if (!m_info.ready || m_base == 0) {
+        return lib::Err(GfxError::NotInitialised);
+    }
+    if (text == nullptr) {
+        return lib::Err(GfxError::InvalidSize);
+    }
+    if (scale == 0) {
+        scale = 1;
+    }
+
+    const std::uint32_t cell_width = FONT_WIDTH * scale;
+    const std::uint32_t cell_height = FONT_HEIGHT * scale;
+    const std::uint64_t bytes_per_pixel = m_info.bpp / 8u;
+    std::uint32_t cursor = x;
+
+    for (const char* character = text; *character != '\0'; ++character) {
+        const auto codepoint = static_cast<std::uint8_t>(*character);
+        if (codepoint == '\n') {
+            cursor = x;
+            y += cell_height;
+            continue;
+        }
+        if (codepoint == '\r') {
+            continue;
+        }
+        const std::uint8_t glyph =
+            codepoint < 0x80 ? codepoint : static_cast<std::uint8_t>('?');
+        for (std::uint32_t row = 0; row < FONT_HEIGHT; ++row) {
+            const std::uint8_t bits = FONT_DATA[glyph][row];
+            for (std::uint32_t column = 0; column < FONT_WIDTH; ++column) {
+                if ((bits & (0x80u >> column)) == 0) {
+                    continue;
+                }
+                for (std::uint32_t sy = 0; sy < scale; ++sy) {
+                    for (std::uint32_t sx = 0; sx < scale; ++sx) {
+                        const std::uint32_t px = cursor + column * scale + sx;
+                        const std::uint32_t py = y + row * scale + sy;
+                        if (px >= m_info.width || py >= m_info.height) {
+                            continue;
+                        }
+                        WritePixel(static_cast<std::uint64_t>(py) * m_info.pitch +
+                                       static_cast<std::uint64_t>(px) * bytes_per_pixel,
+                                   colour);
+                    }
+                }
+            }
+        }
+        cursor += cell_width;
+    }
     HAL::IO::Barrier();
     return lib::Ok<void>{};
 }
