@@ -169,6 +169,8 @@ namespace kernel::sys {
                       Args::Of(reinterpret_cast<std::uintptr_t>(&info)));
     }
 
+    /// Presente une image logique : le noyau la met a l'echelle de l'ecran
+    /// physique en conservant le rapport d'aspect (lettrage si necessaire).
     inline Result Present(const void* pixels, std::uint32_t width,
                           std::uint32_t height, std::uint32_t stride) {
         return Invoke(Number::DisplayPresent,

@@ -31,4 +31,14 @@ REGISTER_TEST(gfx, surface_lineaire, kernel::test::Phase::Gfx, 10) {
     const auto presented = screen.Present(image, 2, 2, 8);
     KTEST_EXPECT(presented.IsOk());
     KTEST_EXPECT(screen.Present(image, info.width + 1, 2, 8).IsError());
+
+    // Mise a l'echelle logique : une petite image doit remplir l'ecran sans
+    // depasser et sans laisser de bande non initialisee.
+    KTEST_EXPECT(screen.PresentScaled(image, 2, 2, 8).IsOk());
+    KTEST_EXPECT(screen.FillRect(0, 0, 4, 4,
+                                 kernel::gfx::Pixel::FromXrgb(0x112233)).IsOk());
+    KTEST_EXPECT(screen.FillRect(0, 0, 0, 4,
+                                 kernel::gfx::Pixel{}).IsError());
+    KTEST_EXPECT(screen.DrawText(0, 0, "AuraOS", kernel::gfx::Pixel{}, 2).IsOk());
+    KTEST_EXPECT(screen.DrawText(0, 0, nullptr, kernel::gfx::Pixel{}, 2).IsError());
 }

@@ -11,10 +11,13 @@
  * rend l'affichage testable sans ecran et interdit au premier widget venu
  * d'ecrire directement dans une zone MMIO.
  *
- * ## Format
- * La source est toujours du XRGB8888 : un mot de 32 bits par pixel, poids fort
- * ignore. Les formats 24 et 32 bits du firmware sont acceptes en destination ;
- * tout autre format est refuse a l'initialisation plutot que dessine de travers.
+ * ## Format et mise a l'echelle
+ * La source est toujours du XRGB8888. `Present` copie a l'identique ;
+ * `PresentScaled` adapte une image logique a n'importe quelle resolution
+ * physique — 800x600 comme HDMI 4K — en conservant le rapport d'aspect et en
+ * ajoutant des bandes noires si necessaire. C'est l'equivalent du renderer
+ * logique de SDL3 : le compositeur travaille dans un espace stable, le
+ * controleur graphique recoit la resolution native.
  *
  * ## Aucune allocation dans Present
  * La copie se fait ligne par ligne dans la projection MMIO. Un echec de place
@@ -101,22 +104,41 @@ namespace kernel::gfx {
         [[nodiscard]] const DisplayInfo& Info() const { return m_info; }
 
         /**
-         * @brief Copie une image XRGB8888 vers l'ecran.
+         * @brief Copie une image XRGB8888 a l'identique vers l'ecran.
          *
          * @param pixels       Premiere ligne de l'image.
          * @param width,height Dimensions de l'image. Elles doivent tenir dans
          *                     l'ecran.
          * @param stride_bytes Pas d'une ligne source. Au moins `width * 4`.
-         *
-         * @returns `OutOfRange` si l'image depasse, `NotInitialised` avant
-         *          `Initialise`.
          */
         [[nodiscard]] GfxResult<void> Present(const void* pixels, std::uint32_t width,
                                               std::uint32_t height,
                                               std::uint32_t stride_bytes);
 
+        /**
+         * @brief Adapte et presente une image logique a la resolution physique.
+         *
+         * Le rapport d'aspect est conserve ; les zones non couvertes sont
+         * noires. Une image 1920x1080 sur un ecran 3840x2160 est agrandie
+         * exactement deux fois, ce qui garde le texte et les traits nets.
+         */
+        [[nodiscard]] GfxResult<void> PresentScaled(const void* pixels,
+                                                    std::uint32_t width,
+                                                    std::uint32_t height,
+                                                    std::uint32_t stride_bytes);
+
         /// Remplit l'ecran d'une couleur. Utilise au demarrage et par les tests.
         [[nodiscard]] GfxResult<void> Fill(Pixel colour);
+
+        /// Remplit un rectangle, borne a l'ecran.
+        [[nodiscard]] GfxResult<void> FillRect(std::uint32_t x, std::uint32_t y,
+                                               std::uint32_t width,
+                                               std::uint32_t height, Pixel colour);
+
+        /// Dessine un texte ASCII avec la police CP437 8x16 mise a l'echelle.
+        [[nodiscard]] GfxResult<void> DrawText(std::uint32_t x, std::uint32_t y,
+                                               const char* text, Pixel colour,
+                                               std::uint32_t scale = 1);
 
         /// Ecrit un seul pixel, borne. Sert aux diagnostics, pas au rendu.
         [[nodiscard]] GfxResult<void> SetPixel(std::uint32_t x, std::uint32_t y,

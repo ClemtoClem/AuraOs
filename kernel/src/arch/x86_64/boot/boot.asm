@@ -37,9 +37,12 @@ header_start:
     dw 5
     dw 0
     dd 20
-    dd 800
-    dd 600
-    dd 32
+    ; 0 = pas de preference : GRUB choisit le meilleur mode de sa liste,
+    ; ce qui permet de demarrer en 4K quand la carte le permet et de retomber
+    ; proprement en 1080p ou 800x600 sinon.
+    dd 0
+    dd 0
+    dd 0
 
     ; Tag de fin (type 0, flags 0, taille 8)
     align 8
@@ -166,8 +169,8 @@ long_mode_start:
 
     ; Arguments SysV de kmain : RDI = magic, RSI = pointeur MBI2.
     ; Les `mov` 32 bits garantissent l'extension à zéro des bits 32..63.
-    mov edi, [saved_magic]
-    mov esi, [saved_mbi]
+    mov edi, dword [rel saved_magic]
+    mov esi, dword [rel saved_mbi]
 
     call kmain
 
