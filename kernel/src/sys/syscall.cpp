@@ -11,6 +11,7 @@
 #include "memory/pma/zone.hpp"
 #include "proc/process.hpp"
 #include "sched/runtime.hpp"
+#include "cpu/topology.hpp"
 
 namespace kernel::sys {
 
@@ -365,6 +366,32 @@ namespace {
         return Result::Success(1);
     }
 
+    Result CpuStatsCall(const Args& args) {
+        auto* stats = reinterpret_cast<CpuStats*>(static_cast<std::uintptr_t>(args.a0));
+        if (stats == nullptr) {
+            return Result::Failure(Error::InvalidArgument);
+        }
+        *stats = CpuStats{};
+        auto& topology = kernel::Topology();
+        stats->count = static_cast<std::uint32_t>(topology.Count());
+        stats->online = static_cast<std::uint32_t>(topology.OnlineCount());
+        const std::size_t limit = topology.Count() < MAX_CPU_RECORDS
+                                      ? topology.Count()
+                                      : MAX_CPU_RECORDS;
+        for (std::size_t index = 0; index < limit; ++index) {
+            const auto cpu = topology.GetCpu(
+                kernel::CpuId{static_cast<kernel::CpuId::ValueType>(index)});
+            if (cpu.IsNone()) {
+                continue;
+            }
+            const auto& statistics = cpu.Unwrap()->Statistics();
+            stats->interrupts[index] = statistics.interrupts;
+            stats->switches[index] = statistics.context_switch;
+            stats->idle_ticks[index] = statistics.idle_ticks;
+        }
+        return Result::Success();
+    }
+
     Result ShutdownCall(const Args&) {
         // L'extinction matérielle demande les tables FADT/ACPI et un chemin
         // d'arrêt par architecture. Le noyau refuse proprement plutôt que de
@@ -394,6 +421,7 @@ namespace {
         &DirectoryListCall,
         &DeviceListCall,
         &DriverListCall,
+        &CpuStatsCall,
         &ShutdownCall,
     };
 

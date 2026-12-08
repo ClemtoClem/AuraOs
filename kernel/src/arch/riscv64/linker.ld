@@ -32,6 +32,12 @@ SECTIONS
         __ktests_start = .;
         KEEP(*(ktests))
         __ktests_end = .;
+
+        /* Descripteurs d'applications userland, deposes par APP_REGISTER. */
+        . = ALIGN(8);
+        __user_apps_start = .;
+        KEEP(*(user_apps))
+        __user_apps_end = .;
     }
 
     .data ALIGN(4K) :
