@@ -5,6 +5,7 @@
 #include "kernel/panic.hpp"
 #include "plic.hpp"
 #include "sched/preempt.hpp"
+#include "cpu/statistics.hpp"
 #include "trap.hpp"
 
 namespace HAL::Interrupt {
@@ -161,6 +162,7 @@ void EndOfInterrupt(std::uint32_t irq) {
 
 extern "C" void riscv64_TrapDispatch(riscv64::Registers* registers) {
     using namespace HAL::Interrupt;
+    ::kernel::cpu::NoteInterrupt();
 
     const std::uint64_t scause = registers->scause;
     const std::uint64_t cause  = riscv64::CauseCode(scause);

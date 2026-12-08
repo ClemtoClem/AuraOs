@@ -10,6 +10,7 @@
 #include "hal/cpu.hpp"
 #include "kernel/panic.hpp"
 #include "sched/preempt.hpp"
+#include "cpu/statistics.hpp"
 
 namespace HAL::Interrupt {
 
@@ -136,6 +137,7 @@ void EndOfInterrupt(std::uint32_t irq) {
 
 extern "C" void aarch64_ExceptionDispatch(aarch64::Registers* registers) {
     using namespace HAL::Interrupt;
+    ::kernel::cpu::NoteInterrupt();
 
     const auto kind = static_cast<aarch64::ExceptionKind>(registers->kind);
 

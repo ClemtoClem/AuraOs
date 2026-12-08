@@ -23,6 +23,7 @@
 #include <cstdint>
 
 #include "cpu/cpu_id.hpp"
+#include "cpu/statistics.hpp"
 #include "hal/cpu.hpp"
 #include "hal/thread.hpp"
 #include "memory/sync/lock_guard.hpp"
@@ -127,6 +128,7 @@ namespace kernel::sched {
             }
 
             ++m_switches;
+            cpu::NoteContextSwitch();
             HAL::Thread::SwitchContext(&previous->Context(), &next->Context());
             return true;
         }
@@ -154,6 +156,7 @@ namespace kernel::sched {
 
                         m_current = next;
                         ++m_switches;
+                        cpu::NoteContextSwitch();
 
                         HAL::Thread::SwitchContext(&previous->Context(),
                                                    &next->Context());
@@ -185,6 +188,7 @@ namespace kernel::sched {
             // réordonnancement sur un cœur pourtant inoccupé — un cœur au repos
             // se réélirait sans fin lui-même.
             if (m_current == m_idle) {
+                cpu::NoteIdleTick();
                 if (m_policy.ReadyCount() != 0) {
                     m_need_resched = true;
                 }
