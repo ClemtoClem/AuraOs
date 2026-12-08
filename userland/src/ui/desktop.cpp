@@ -331,7 +331,7 @@ void Desktop::DrawStatus() {
     }
     const std::int32_t width = 230;
     const gfx::Rect panel{m_canvas->Width() - width - 20,
-                          m_theme.topbar_height + 18, width, 156};
+                          m_theme.topbar_height + 18, width, 174};
     m_canvas->FillRectBlend(gfx::Rect{panel.x + 4, panel.y + 6, panel.width,
                                        panel.height},
                             m_theme.palette.shadow);
@@ -349,13 +349,16 @@ void Desktop::DrawStatus() {
     core::SmallText processes;
     processes.Append("taches : ");
     processes.AppendUnsigned(m_processes);
-    processes.Append("   peripheriques : ");
-    processes.AppendUnsigned(m_devices);
     m_canvas->DrawText(panel.x + 14, panel.y + 82, processes.View(),
                        m_theme.palette.text_dim);
+    core::SmallText devices;
+    devices.Append("periph. : ");
+    devices.AppendUnsigned(m_devices);
+    m_canvas->DrawText(panel.x + 14, panel.y + 100, devices.View(),
+                       m_theme.palette.text_dim);
 
-    m_canvas->DrawText(panel.x + 14, panel.y + 106, "charge du tas", m_theme.palette.text_dim);
-    gfx::Rect bar{panel.x + 14, panel.y + 126, panel.width - 28, 8};
+    m_canvas->DrawText(panel.x + 14, panel.y + 124, "charge du tas", m_theme.palette.text_dim);
+    gfx::Rect bar{panel.x + 14, panel.y + 144, panel.width - 28, 8};
     m_canvas->FillRoundedRect(bar, 4, m_theme.palette.surface_alt);
     m_canvas->FillRoundedRect(
         gfx::Rect{bar.x, bar.y, (bar.width * 37) / 100, bar.height}, 4,

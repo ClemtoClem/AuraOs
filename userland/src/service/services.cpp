@@ -1,6 +1,7 @@
 #include "service/protocol.hpp"
 
 #include "hal/rtc.hpp"
+#include "gfx/display_layout.hpp"
 #include "hal/timer.hpp"
 #include "input/event.hpp"
 #include "kernel/console.hpp"
@@ -22,14 +23,14 @@ namespace {
     constinit bool g_started = false;
 
     constexpr std::size_t WINDOW_MARGIN = 24;
-    constexpr std::int32_t MAX_DISPLAY_WIDTH = 800;
-    constexpr std::int32_t MAX_DISPLAY_HEIGHT = 600;
+    constexpr std::int32_t MAX_LOGICAL_WIDTH = 1920;
+    constexpr std::int32_t MAX_LOGICAL_HEIGHT = 1080;
 
     /// Tampon de composition statique : il n'y a qu'un ecran, et le reserver
     /// en .bss evite de dependre du chemin des grandes allocations a chaque
     /// demarrage du compositeur. Le fichier binaire n'en grossit pas.
     alignas(16) std::uint32_t g_composition[
-        static_cast<std::size_t>(MAX_DISPLAY_WIDTH) * MAX_DISPLAY_HEIGHT]{};
+        static_cast<std::size_t>(MAX_LOGICAL_WIDTH) * MAX_LOGICAL_HEIGHT]{};
 
     alignas(ui::Window) std::uint8_t g_window_storage[sizeof(ui::Window)]{};
     alignas(ui::TerminalView) std::uint8_t g_terminal_storage[sizeof(ui::TerminalView)]{};
@@ -93,16 +94,29 @@ namespace {
             return;
         }
 
-        if (info.width > static_cast<std::uint32_t>(MAX_DISPLAY_WIDTH) ||
-            info.height > static_cast<std::uint32_t>(MAX_DISPLAY_HEIGHT)) {
-            LogLine("[display] resolution non prise en charge par le tampon statique\n");
-            return;
+        // La composition reste en 1920x1080 au maximum. Le noyau agrandit
+        // cette image vers la resolution physique (2x en 4K) en conservant le
+        // rapport d'aspect. `.bss` est deja a zero : aucune boucle de 8 Mio.
+        const gfx::DisplayLayout layout = gfx::LayoutFor(
+            gfx::Size{static_cast<std::int32_t>(info.width),
+                      static_cast<std::int32_t>(info.height)});
+        {
+            core::BasicText<96> resolution;
+            resolution.Append("affichage physique ");
+            resolution.AppendUnsigned(info.width);
+            resolution.Append('x');
+            resolution.AppendUnsigned(info.height);
+            resolution.Append(" -> logique ");
+            resolution.AppendSigned(layout.logical.width);
+            resolution.Append('x');
+            resolution.AppendSigned(layout.logical.height);
+            resolution.Append('\n');
+            LogLine(resolution.View());
         }
-        // `.bss` est deja a zero : aucune boucle de 1,9 Mio a l'amorcage.
         std::uint32_t* pixels = g_composition;
 
-        const std::int32_t surface_width = static_cast<std::int32_t>(info.width);
-        const std::int32_t surface_height = static_cast<std::int32_t>(info.height);
+        const std::int32_t surface_width = layout.logical.width;
+        const std::int32_t surface_height = layout.logical.height;
         gfx::Canvas compositor{pixels, surface_width, surface_height, surface_width};
 
         LogLine("[display] tampon alloue, construction interface\n");
@@ -161,7 +175,7 @@ namespace {
                         const std::int16_t x = static_cast<std::int16_t>(packed >> 16);
                         const std::int16_t y = static_cast<std::int16_t>(packed & 0xFFFFu);
                         const auto buttons = static_cast<std::uint8_t>(message.b);
-                        const gfx::Point point{x, y};
+                        const gfx::Point point = layout.ToLogical(gfx::Point{x, y});
 
                         const std::uint8_t appeared = static_cast<std::uint8_t>(buttons & ~previous_buttons);
                         const std::uint8_t released = static_cast<std::uint8_t>(previous_buttons & ~buttons);
@@ -258,9 +272,9 @@ namespace {
                 last_draw = now;
                 desktop->Draw();
                 const auto presented = kernel::sys::Present(
-                    pixels, static_cast<std::uint32_t>(info.width),
-                    static_cast<std::uint32_t>(info.height),
-                    static_cast<std::uint32_t>(info.width * 4));
+                    pixels, static_cast<std::uint32_t>(surface_width),
+                    static_cast<std::uint32_t>(surface_height),
+                    static_cast<std::uint32_t>(surface_width * 4));
                 if (!presented.IsOk() && !failed_present) {
                     failed_present = true;
                     LogLine("[display] presentation impossible\n");

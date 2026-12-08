@@ -5,6 +5,7 @@
  */
 
 #include "gfx/canvas.hpp"
+#include "gfx/display_layout.hpp"
 #include "ui/terminal_view.hpp"
 #include "ui/widgets.hpp"
 
@@ -108,4 +109,33 @@ REGISTER_TEST(ui, terminal_saisie, kernel::test::Phase::Userland, 130) {
     KTEST_EXPECT(terminal.OnEvent(s));
     KTEST_EXPECT(terminal.OnEvent(enter));
     KTEST_EXPECT(core::StringView{g_submitted} == core::StringView{"ls"});
+}
+
+REGISTER_TEST(ui, adaptation_4k, kernel::test::Phase::Userland, 140) {
+    const gfx::DisplayLayout uhd = gfx::LayoutFor(gfx::Size{3840, 2160});
+    KTEST_EXPECT_EQ(uhd.logical.width, 1920);
+    KTEST_EXPECT_EQ(uhd.logical.height, 1080);
+    KTEST_EXPECT_EQ(uhd.destination.width, 3840);
+    KTEST_EXPECT_EQ(uhd.destination.height, 2160);
+    KTEST_EXPECT_EQ(uhd.ScaleX10(), 20);
+    const gfx::Point centre = uhd.ToLogical(gfx::Point{1920, 1080});
+    KTEST_EXPECT_EQ(centre.x, 960);
+    KTEST_EXPECT_EQ(centre.y, 540);
+
+    const gfx::DisplayLayout hd = gfx::LayoutFor(gfx::Size{1920, 1080});
+    KTEST_EXPECT_EQ(hd.logical.width, 1920);
+    KTEST_EXPECT_EQ(hd.ScaleX10(), 10);
+
+    const gfx::DisplayLayout svga = gfx::LayoutFor(gfx::Size{800, 600});
+    KTEST_EXPECT_EQ(svga.logical.width, 800);
+    KTEST_EXPECT_EQ(svga.logical.height, 600);
+    KTEST_EXPECT_EQ(svga.destination.width, 800);
+
+    // Un ecran 16:10 reste 16:10 dans l'espace logique ; seule la taille
+    // diminue, sans bande inutile.
+    const gfx::DisplayLayout wide = gfx::LayoutFor(gfx::Size{2560, 1600});
+    KTEST_EXPECT_EQ(wide.logical.height, 1080);
+    KTEST_EXPECT_LT(wide.logical.width, 1920);
+    KTEST_EXPECT_EQ(wide.destination.width, 2560);
+    KTEST_EXPECT_EQ(wide.destination.height, 1600);
 }

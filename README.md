@@ -6210,16 +6210,23 @@ $ make CPUS=4 QEMU_SMP="-smp 2" ARCH=x86_64 test
 | Processus | Table de 24 processus, identifiants, états, arrêt coopératif | `process.boite_aux_lettres`, `process.cycle_de_vie_et_ipc` |
 | IPC | Boîtes aux lettres bornées, messages fixes de 256 octets | tests processus + shell graphique |
 | Appels système | 21 primitives numérotées, validation explicite des arguments | phase `Userland` (fichiers, mémoire, temps) |
-| Compositeur | Bureau, top bar, fenêtres, taskbar, statut système, curseur | capture ci-dessous et test `ui.canevas_primitives` |
+| Compositeur | Bureau adaptatif 800×600 → 4K, top bar, fenêtres, taskbar, statut, curseur | captures ci-dessous, tests `ui.*`, `gfx.present_scaled` |
+| Splash | Écran de démarrage AuraOS, progression et étapes noyau | capture ci-dessous, `gfx.splash_4k` |
 | Terminal | Grille de 256 lignes, saisie, historique, réponse asynchrone | `ui.terminal_saisie` + test manuel |
 | Shell | Lexer, AST, parseur, interpréteur objet, tubes, classes | 9 tests `language.*` |
 | Services | `display`, `shell`, `input`, `device` comme processus séparés | journal série + test graphique |
 | Tests noyau | 314 cas au total, tous verts sur les trois architectures (le compte varie avec les tests spécifiques à l'architecture) | `make test-all` |
 
-La capture a été prise dans QEMU, avec un framebuffer 800×600×32 fourni par
-GRUB, après saisie d'une commande dans le terminal :
+La capture du bureau a été prise dans QEMU, avec le mode 800×600 fourni par le
+BIOS VBE de la machine virtuelle, après saisie de `system.info()`. Le même code
+fonctionne en HDMI 4K : la composition reste en 1920×1080 logique et le noyau
+l'agrandit exactement deux fois.
 
 ![AuraOS 0.2 — bureau, terminal et moniteur système](docs/captures/auraos-0.2.png)
+
+Écran de démarrage, avant le userland :
+
+![AuraOS — splash de démarrage](docs/captures/auraos-splash.png)
 
 ### 6.2. Architecture du noyau
 
@@ -6329,10 +6336,38 @@ volontairement réduite à un canevas logiciel déterministe.
   curseur. Le bouton de fermeture masque la fenêtre ; le lanceur de la taskbar
   la restaure.
 
-Le tampon de composition est statique (800×600×4). Ce choix supprime toute
-allocation de 1,9 Mio dans la boucle de démarrage et rend le rendu reproductible.
-La résolution est demandée à GRUB par un tag Multiboot2 explicite ; sans ce tag,
-GRUB reste en mode texte et le noyau refuse proprement l'affichage.
+#### Résolution logique et adaptation 4K
+
+Le compositeur reprend le modèle du renderer SDL3 : il dessine dans un espace
+logique, et la présentation adapte cet espace à la résolution physique.
+
+- `gfx::LayoutFor(Size physique)` plafonne la résolution logique à 1920×1080 en
+  conservant le rapport d'aspect. 3840×2160 donne donc 1920×1080, 800×600 donne
+  800×600, 2560×1600 donne 1728×1080.
+- `Framebuffer::PresentScaled` applique une mise à l'échelle entière ou
+  fractionnaire par plus proche voisin, centre l'image et remplit les bandes
+  noires si le rapport d'aspect diffère. Une image 1920×1080 en 4K est donc
+  agrandie exactement ×2, sans flou.
+- La souris est ramenée des pixels physiques vers l'espace logique par
+  `DisplayLayout::ToLogical` avant d'être remise au bureau.
+- Le tampon de composition statique fait 1920×1080×4 (8,3 Mio en `.bss`, pas
+  dans le fichier binaire). Il évite un tampon 4K de 33 Mio et une allocation
+  contiguë impossible avec le buddy allocator limité à l'ordre 10.
+
+GRUB reçoit une liste de modes — 4K, 1080p, 720p, 800×600, auto — et le noyau
+s'adapte à celui que le firmware fournit réellement. Le tag Multiboot2 reste
+sans préférence (`0,0,0`) pour ne pas bloquer le démarrage sur une carte VBE
+ancienne. QEMU/VBE plafonne souvent à 800×600 ou 1080p ; les métriques 4K sont
+testées séparément (`ui.adaptation_4k`, `gfx.splash_4k`).
+
+#### Écran de démarrage
+
+`kernel/src/gfx/splash.cpp` dessine l'écran initial avant que le userland ne
+soit prêt : nom **AuraOS**, sous-titre **NOVA 0.2**, marque, barre de
+progression, étape courante et architectures supportées. Les proportions
+suivent la résolution physique : 800×600, 1080p et 4K ont chacun une échelle
+adaptée. Le splash est remplacé par le bureau dès le premier `DisplayPresent`
+du compositeur.
 
 ### 6.5. Le langage Aura Shell
 

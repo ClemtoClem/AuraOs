@@ -119,6 +119,16 @@
 
 ## 4. P1 — Bureau et expérience utilisateur
 
+- [x] **4.0 Affichage adaptatif et écran de démarrage**
+  - [x] Espace logique plafonné à 1920x1080, rapport d'aspect conservé.
+  - [x] `PresentScaled` : lettrage centre et mise à l'échelle vers 800x600,
+        1080p ou 4K.
+  - [x] Souris ramenée des pixels physiques vers l'espace logique.
+  - [x] Splash noyau AuraOS avec progression et nom de l'OS.
+  - [x] Tests `ui.adaptation_4k`, `gfx.splash_4k`, `gfx.surface_lineaire`.
+  - [ ] Validation sur un vrai framebuffer HDMI 4K (QEMU/VBE plafonne le mode ;
+        le calcul et la présentation sont testés synthétiquement).
+
 - [ ] **4.1 Gestionnaire de fenêtres**
   - [ ] Plusieurs fenêtres, focus clavier, z-order, redimensionnement.
   - [ ] Boutons réduire/maximiser/fermer, restauration par taskbar.
@@ -215,6 +225,8 @@
 5. `make ARCH=aarch64 test` et `make ARCH=riscv64 test` : marqueurs noyau et
    userland, aucun panic.
 6. `make NODES=2 CPUS=4 test` : deux nœuds NUMA annoncés, tests verts.
+6 bis. `ui.adaptation_4k` et `gfx.splash_4k` : 3840x2160 -> 1920x1080 ×2,
+       800x600 inchangé, métriques du splash cohérentes.
 7. Coupure volontaire d'un service (futur `task.kill`) : le compositeur reste
    réactif, le service est relancé ou signalé.
 
@@ -230,3 +242,5 @@
 | 2026-12 | Priorité uniforme des services | éviter la famine tant qu'il n'y a pas de blocage réel |
 | 2026-12 | Framebuffer demandé par tag Multiboot2 | sans lui GRUB reste en mode texte |
 | 2026-12 | Helpers atomiques ARMv8.0 fournis | pas de libgcc/libatomic en freestanding |
+| 2026-12 | Espace logique 1920x1080 + `PresentScaled` | 4K sans tampon 33 Mio ni allocation contiguë ; modèle SDL3 letterbox |
+| 2026-12 | Splash noyau avant le userland | retour visuel pendant l'initialisation, nom AuraOS affiché |
