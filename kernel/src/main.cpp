@@ -333,6 +333,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     const bool heap_ok =
         kernel::memory::InitialiseHeap(kernel::memory::PhysicalMemory()).IsOk();
     kernel::Console::Status(heap_ok, "Tas du noyau");
+    kernel::gfx::Splash::Advance(22, "Tas du noyau");
     if (!heap_ok) {
         kernel::Panic("Le tas du noyau n'a pas pu être mis en service.");
     }

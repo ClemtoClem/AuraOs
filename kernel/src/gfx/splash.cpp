@@ -146,6 +146,20 @@ namespace {
 
 } /* namespace */
 
+Metrics MetricsFor(std::uint32_t width, std::uint32_t height) {
+    Metrics metrics{};
+    (void)height;
+    metrics.unit = width / 1280u;
+    if (metrics.unit < 1) metrics.unit = 1;
+    if (metrics.unit > 4) metrics.unit = 4;
+    metrics.title_scale = width / 960u;
+    if (metrics.title_scale < 2) metrics.title_scale = 2;
+    if (metrics.title_scale > 8) metrics.title_scale = 8;
+    metrics.subtitle_scale = metrics.title_scale / 2;
+    if (metrics.subtitle_scale < 1) metrics.subtitle_scale = 1;
+    return metrics;
+}
+
 bool Show() {
     if (!Screen().IsReady()) {
         return false;
@@ -158,24 +172,10 @@ bool Show() {
     g_geometry = Geometry{};
     g_geometry.width = info.width;
     g_geometry.height = info.height;
-    g_geometry.unit = info.width / 1280u;
-    if (g_geometry.unit < 1) {
-        g_geometry.unit = 1;
-    }
-    if (g_geometry.unit > 4) {
-        g_geometry.unit = 4;
-    }
-    g_geometry.title_scale = info.width / 960u;
-    if (g_geometry.title_scale < 2) {
-        g_geometry.title_scale = 2;
-    }
-    if (g_geometry.title_scale > 8) {
-        g_geometry.title_scale = 8;
-    }
-    g_geometry.subtitle_scale = g_geometry.title_scale / 2;
-    if (g_geometry.subtitle_scale < 1) {
-        g_geometry.subtitle_scale = 1;
-    }
+    const Metrics metrics = MetricsFor(info.width, info.height);
+    g_geometry.unit = metrics.unit;
+    g_geometry.title_scale = metrics.title_scale;
+    g_geometry.subtitle_scale = metrics.subtitle_scale;
 
     g_geometry.bar_width = info.width / 2u;
     if (g_geometry.bar_width > 1600) {

@@ -4,6 +4,7 @@
  */
 
 #include "gfx/framebuffer.hpp"
+#include "gfx/splash.hpp"
 
 #include "test/framework.hpp"
 
@@ -41,4 +42,25 @@ REGISTER_TEST(gfx, surface_lineaire, kernel::test::Phase::Gfx, 10) {
                                  kernel::gfx::Pixel{}).IsError());
     KTEST_EXPECT(screen.DrawText(0, 0, "AuraOS", kernel::gfx::Pixel{}, 2).IsOk());
     KTEST_EXPECT(screen.DrawText(0, 0, nullptr, kernel::gfx::Pixel{}, 2).IsError());
+}
+
+REGISTER_TEST(gfx, splash_4k, kernel::test::Phase::Gfx, 20) {
+    const auto svga = kernel::gfx::Splash::MetricsFor(800, 600);
+    KTEST_EXPECT_EQ(svga.unit, 1u);
+    KTEST_EXPECT_EQ(svga.title_scale, 2u);
+
+    const auto hd = kernel::gfx::Splash::MetricsFor(1920, 1080);
+    KTEST_EXPECT_EQ(hd.unit, 1u);
+    KTEST_EXPECT_EQ(hd.title_scale, 2u);
+
+    const auto uhd = kernel::gfx::Splash::MetricsFor(3840, 2160);
+    KTEST_EXPECT_EQ(uhd.unit, 3u);
+    KTEST_EXPECT_EQ(uhd.title_scale, 4u);
+    KTEST_EXPECT_EQ(uhd.subtitle_scale, 2u);
+
+    if (kernel::gfx::Screen().IsReady()) {
+        KTEST_EXPECT(kernel::gfx::Splash::IsVisible());
+        kernel::gfx::Splash::Advance(50, "Test 4K");
+        kernel::gfx::Splash::Advance(150, "Borne");
+    }
 }
