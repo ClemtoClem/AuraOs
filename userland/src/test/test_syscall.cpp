@@ -85,6 +85,35 @@ REGISTER_TEST(syscall, fichiers_aller_retour, kernel::test::Phase::Userland, 210
     KTEST_EXPECT(missing.IsError());
 }
 
+REGISTER_TEST(syscall, statistiques_cpu, kernel::test::Phase::Userland, 215) {
+    kernel::sys::CpuStats before;
+    KTEST_ASSERT(CpuInformation(before).IsOk());
+    KTEST_EXPECT_GE(before.count, 1u);
+    KTEST_EXPECT_GE(before.online, 1u);
+    KTEST_EXPECT_LE(before.count, static_cast<std::uint32_t>(kernel::sys::MAX_CPU_RECORDS));
+
+    std::uint64_t interrupts_before = 0;
+    std::uint64_t switches_before = 0;
+    for (std::uint32_t index = 0; index < before.count; ++index) {
+        interrupts_before += before.interrupts[index];
+        switches_before += before.switches[index];
+    }
+
+    KTEST_ASSERT(Sleep(30).IsOk());
+
+    kernel::sys::CpuStats after;
+    KTEST_ASSERT(CpuInformation(after).IsOk());
+    KTEST_EXPECT_EQ(after.count, before.count);
+    std::uint64_t interrupts_after = 0;
+    std::uint64_t switches_after = 0;
+    for (std::uint32_t index = 0; index < after.count; ++index) {
+        interrupts_after += after.interrupts[index];
+        switches_after += after.switches[index];
+    }
+    KTEST_EXPECT_GT(interrupts_after, interrupts_before);
+    KTEST_EXPECT_GE(switches_after, switches_before);
+}
+
 REGISTER_TEST(syscall, arguments_invalides, kernel::test::Phase::Userland, 220) {
     KTEST_EXPECT(Invoke(static_cast<Number>(0), Args{}).IsError());
     KTEST_EXPECT(Invoke(static_cast<Number>(9999), Args{}).IsError());
