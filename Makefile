@@ -167,6 +167,17 @@ KERNEL_ASM_OBJS := $(patsubst $(KERNELDIR)/%.$(ARCH_ASM_EXT),$(BINDIR)/$(ARCH)/k
 KERNEL_CXX_OBJS := $(patsubst $(KERNELDIR)/%.cpp,$(BINDIR)/$(ARCH)/kernel/%.o,$(KERNEL_CXX_SRCS))
 OS_CXX_OBJS     := $(patsubst $(OSDIR)/%.cpp,$(BINDIR)/$(ARCH)/userland/%.o,$(OS_CXX_SRCS))
 
+# Applications independantes : chaque repertoire applications/<nom>/ fournit
+# son propre Makefile et une archive statique. Le lien force l'inclusion de
+# tous les membres pour conserver les descripteurs de la section user_apps.
+APPLICATION_NAMES := $(sort $(notdir $(patsubst %/Makefile,%,$(wildcard applications/*/Makefile))))
+APP_LIB_DIR := $(abspath $(BINDIR)/$(ARCH)/apps)
+APP_LIBS := $(foreach app,$(APPLICATION_NAMES),$(APP_LIB_DIR)/$(app)/lib$(app).a)
+APP_CXXFLAGS := $(CXX_BASE_FLAGS) $(ARCH_CXXFLAGS) \
+                -I$(CURDIR)/$(OSDIR)/include \
+                -I$(CURDIR)/$(KERNELDIR)/include \
+                -I$(CURDIR)/$(KERNELDIR)/include/std
+
 DEPS := $(KERNEL_CXX_OBJS:.o=.d) $(OS_CXX_OBJS:.o=.d)
 
 # ----------------------------------------------------------------------------
@@ -334,6 +345,21 @@ $(BINDIR)/$(ARCH)/userland/%.o: $(OSDIR)/%.cpp
 	@echo "[CXX:OS] $<"
 	@$(CXX) $(OS_CXXFLAGS) -c $< -o $@
 
+# Chaque application garde son Makefile : la racine ne connait que le contrat
+# (ARCH, BUILD, compilateur et drapeaux) et recupere une archive statique.
+.PHONY: applications FORCE
+applications: $(APP_LIBS)
+FORCE:
+
+define APPLICATION_RULE
+$(APP_LIB_DIR)/$(1)/lib$(1).a: FORCE
+	@$(MAKE) --no-print-directory -C applications/$(1) \
+		ARCH=$(ARCH) BUILD=$(APP_LIB_DIR)/$(1) \
+		CXX="$(CXX)" AR="ar" CXXFLAGS="$(APP_CXXFLAGS)"
+endef
+
+$(foreach app,$(APPLICATION_NAMES),$(eval $(call APPLICATION_RULE,$(app))))
+
 # ----------------------------------------------------------------------------
 # Édition de liens
 # ----------------------------------------------------------------------------
@@ -349,10 +375,11 @@ $(KERNEL_PART): $(KERNEL_ASM_OBJS) $(KERNEL_CXX_OBJS)
 kernel: $(KERNEL_PART)
 	@echo "[OK] Noyau compile (ARCH=$(ARCH))."
 
-$(KERNEL_BIN): $(KERNEL_PART) $(OS_CXX_OBJS) $(LINKER)
+$(KERNEL_BIN): $(KERNEL_PART) $(OS_CXX_OBJS) $(APP_LIBS) $(LINKER)
 	@mkdir -p $(dir $@)
 	@echo "[LD]     $@"
-	@$(LD) $(ARCH_LDFLAGS) -T $(LINKER) -o $@ $(KERNEL_PART) $(OS_CXX_OBJS)
+	@$(LD) $(ARCH_LDFLAGS) -T $(LINKER) -o $@ $(KERNEL_PART) $(OS_CXX_OBJS) \
+		--whole-archive $(APP_LIBS) --no-whole-archive
 	$(call ARCH_POSTLINK,$@)
 
 image: $(BOOT_ARTIFACT)

@@ -187,6 +187,9 @@ void Desktop::CloseWindow(Window& window) {
         m_windows[move - 1] = m_windows[move];
     }
     --m_count;
+    if (m_launcher == &window) {
+        m_launcher = nullptr;
+    }
     if (m_focused == &window) {
         m_focused = m_count != 0 ? m_windows[m_count - 1] : nullptr;
         if (m_focused != nullptr) {

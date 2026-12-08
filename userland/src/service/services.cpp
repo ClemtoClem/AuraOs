@@ -7,13 +7,13 @@
 #include "input/event.hpp"
 #include "kernel/console.hpp"
 #include "proc/process.hpp"
+#include "app/application.hpp"
 #include "runtime/host.hpp"
 #include "runtime/input_state.hpp"
 #include "sched/runtime.hpp"
 #include "shell/session.hpp"
 #include "sys/abi.hpp"
 #include "ui/desktop.hpp"
-#include "ui/terminal_view.hpp"
 #include "ui/widgets.hpp"
 
 namespace aura::service {
@@ -23,7 +23,6 @@ namespace {
     constinit Registry g_registry{};
     constinit bool g_started = false;
 
-    constexpr std::size_t WINDOW_MARGIN = 24;
     constexpr std::int32_t MAX_LOGICAL_WIDTH = 1920;
     constexpr std::int32_t MAX_LOGICAL_HEIGHT = 1080;
 
@@ -33,13 +32,30 @@ namespace {
     alignas(16) std::uint32_t g_composition[
         static_cast<std::size_t>(MAX_LOGICAL_WIDTH) * MAX_LOGICAL_HEIGHT]{};
 
-    alignas(ui::Window) std::uint8_t g_window_storage[sizeof(ui::Window)]{};
-    alignas(ui::TerminalView) std::uint8_t g_terminal_storage[sizeof(ui::TerminalView)]{};
+    constexpr std::size_t MAX_APP_WINDOWS = 4;
+
+    struct AppWindow {
+        bool used = false;
+        ui::Window* window = nullptr;
+        ui::SurfaceView* view = nullptr;
+        kernel::proc::Pid pid{};
+        std::int32_t surface_width = 0;
+        std::int32_t surface_height = 0;
+    };
+
+    alignas(ui::Window) std::uint8_t g_app_window_storage[MAX_APP_WINDOWS][
+        sizeof(ui::Window)]{};
+    alignas(ui::SurfaceView) std::uint8_t g_surface_view_storage[MAX_APP_WINDOWS][
+        sizeof(ui::SurfaceView)]{};
     alignas(ui::Desktop) std::uint8_t g_desktop_storage[sizeof(ui::Desktop)]{};
     alignas(runtime::RuntimeHost) std::uint8_t g_host_storage[sizeof(runtime::RuntimeHost)]{};
     alignas(shell::Session) std::uint8_t g_session_storage[sizeof(shell::Session)]{};
     alignas(shell::lang::Interpreter) std::uint8_t g_interpreter_storage[
         sizeof(shell::lang::Interpreter)]{};
+    AppWindow g_app_windows[MAX_APP_WINDOWS]{};
+    ui::Desktop* g_desktop = nullptr;
+    std::int32_t g_logical_width = 800;
+    std::int32_t g_logical_height = 600;
 
     [[nodiscard]] kernel::proc::Pid Self() {
         kernel::proc::Process* process = kernel::proc::Processes().Current();
@@ -69,18 +85,168 @@ namespace {
     // SERVICE D'AFFICHAGE
     // ====================================================================
 
-    void OnTerminalSubmit(void* context, core::StringView line) {
-        (void)context;
-        kernel::proc::Message message = MakeCommandMessage(line);
-        if (!SendTo(Service::Shell, message)) {
-            (void)SendTo(Service::Display,
-                        MakeShellResponse(0, "shell indisponible\n", true, false));
-        }
+    void CloseAppWindow(AppWindow& app_window);
+    bool ForwardAppEvent(void* context, const ui::Event& event);
+
+    void OnAppWindowClose(void* context, ui::Window& window) {
+        (void)window;
+        auto* app_window = static_cast<AppWindow*>(context);
+        if (app_window == nullptr || !app_window->used) return;
+        kernel::proc::Message message;
+        message.kind = kernel::proc::MessageKind::AppClose;
+        message.sender = Self();
+        (void)kernel::proc::Processes().Send(app_window->pid, message);
+        CloseAppWindow(*app_window);
     }
 
-    void OnWindowClose(void* context, ui::Window& window) {
-        (void)context;
-        (void)window;
+    [[nodiscard]] AppWindow* FindAppWindow(kernel::proc::Pid pid) {
+        for (AppWindow& app_window : g_app_windows) {
+            if (app_window.used && app_window.pid == pid) return &app_window;
+        }
+        return nullptr;
+    }
+
+    [[nodiscard]] bool ForwardAppEvent(void* context, const ui::Event& event) {
+        auto* app_window = static_cast<AppWindow*>(context);
+        if (app_window == nullptr || !app_window->used || g_desktop == nullptr) {
+            return false;
+        }
+        kernel::proc::Message message;
+        message.kind = kernel::proc::MessageKind::Input;
+        message.sender = Self();
+        if (event.type == ui::EventType::KeyDown || event.type == ui::EventType::KeyUp) {
+            message.a = static_cast<std::uint64_t>(InputKind::Key);
+            message.b = event.key;
+            std::uint64_t flags = event.type == ui::EventType::KeyDown
+                                      ? static_cast<std::uint64_t>(INPUT_PRESSED)
+                                      : 0;
+            if (event.shift) flags |= INPUT_SHIFT;
+            if (event.control) flags |= INPUT_CONTROL;
+            if (event.alt) flags |= INPUT_ALT;
+            message.c = flags;
+            message.d = event.codepoint;
+        } else {
+            const gfx::Rect content = app_window->window->ContentBounds();
+            std::int32_t local_x = event.position.x - content.x;
+            std::int32_t local_y = event.position.y - content.y;
+            if (content.width > 0 && content.height > 0) {
+                local_x = (local_x * app_window->surface_width) / content.width;
+                local_y = (local_y * app_window->surface_height) / content.height;
+            }
+            if (local_x < 0) local_x = 0;
+            if (local_y < 0) local_y = 0;
+            if (local_x >= app_window->surface_width)
+                local_x = app_window->surface_width - 1;
+            if (local_y >= app_window->surface_height)
+                local_y = app_window->surface_height - 1;
+            message.a = static_cast<std::uint64_t>(InputKind::Mouse);
+            message.b = event.buttons;
+            const auto packed =
+                (static_cast<std::uint32_t>(static_cast<std::uint16_t>(local_x)) << 16) |
+                static_cast<std::uint32_t>(static_cast<std::uint16_t>(local_y));
+            message.c = packed;
+            message.d = static_cast<std::uint64_t>(
+                static_cast<std::int64_t>(event.wheel));
+        }
+        return kernel::proc::Processes().Send(app_window->pid, message);
+    }
+
+    void CloseAppWindow(AppWindow& app_window) {
+        if (!app_window.used) return;
+        if (g_desktop != nullptr && app_window.window != nullptr) {
+            g_desktop->CloseWindow(*app_window.window);
+        }
+        app_window.used = false;
+        app_window.window = nullptr;
+        app_window.view = nullptr;
+        app_window.pid = kernel::proc::Pid{};
+        app_window.surface_width = 0;
+        app_window.surface_height = 0;
+    }
+
+    [[nodiscard]] bool OpenAppWindow(const kernel::proc::Message& message) {
+        const kernel::proc::Pid pid = message.sender;
+        if (!pid.IsValid() || g_desktop == nullptr) return false;
+        if (AppWindow* existing = FindAppWindow(pid)) {
+            if (existing->window != nullptr && existing->view != nullptr) {
+                existing->view->SetSurface(
+                    reinterpret_cast<const std::uint32_t*>(message.a),
+                    static_cast<std::int32_t>(message.b),
+                    static_cast<std::int32_t>(message.c));
+                existing->surface_width = static_cast<std::int32_t>(message.b);
+                existing->surface_height = static_cast<std::int32_t>(message.c);
+                existing->window->SetTitle(core::StringView{message.text});
+                g_desktop->Focus(*existing->window);
+            }
+            return true;
+        }
+        AppWindow* free_slot = nullptr;
+        std::size_t index = 0;
+        for (; index < MAX_APP_WINDOWS; ++index) {
+            if (!g_app_windows[index].used) {
+                free_slot = &g_app_windows[index];
+                break;
+            }
+        }
+        if (free_slot == nullptr) return false;
+
+        auto* window = new (static_cast<void*>(g_app_window_storage[index]))
+            ui::Window(core::StringView{message.text});
+        auto* view = new (static_cast<void*>(g_surface_view_storage[index]))
+            ui::SurfaceView();
+        view->SetSurface(reinterpret_cast<const std::uint32_t*>(message.a),
+                         static_cast<std::int32_t>(message.b),
+                         static_cast<std::int32_t>(message.c));
+        view->SetEventCallback(&ForwardAppEvent, free_slot);
+        ui::Window::Builder(*window, g_desktop->GetTheme())
+            .Title(core::StringView{message.text})
+            .Content(*view)
+            .Close(&OnAppWindowClose, free_slot)
+            .Build();
+
+        const std::int32_t offset = static_cast<std::int32_t>(index) * 24;
+        std::int32_t width = g_logical_width - 120 - offset;
+        if (width > 900) width = 900;
+        if (width < 360) width = 360;
+        std::int32_t height = g_logical_height - 160 - offset;
+        if (height > 560) height = 560;
+        if (height < 240) height = 240;
+        window->Arrange(gfx::Rect{48 + offset, 58 + offset, width, height});
+        if (g_desktop->AddWindow(*window) == nullptr) {
+            window->~Window();
+            view->~SurfaceView();
+            return false;
+        }
+        free_slot->used = true;
+        free_slot->window = window;
+        free_slot->view = view;
+        free_slot->pid = pid;
+        free_slot->surface_width = static_cast<std::int32_t>(message.b);
+        free_slot->surface_height = static_cast<std::int32_t>(message.c);
+        g_desktop->SetLauncherWindow(*window);
+
+        const gfx::Rect content = window->ContentBounds();
+        kernel::proc::Message resize;
+        resize.kind = kernel::proc::MessageKind::AppEvent;
+        resize.sender = Self();
+        resize.a = static_cast<std::uint64_t>(content.width);
+        resize.b = static_cast<std::uint64_t>(content.height);
+        (void)kernel::proc::Processes().Send(pid, resize);
+        return true;
+    }
+
+    void PruneAppWindows() {
+        for (AppWindow& app_window : g_app_windows) {
+            if (!app_window.used) continue;
+            const kernel::proc::Process* process =
+                kernel::proc::Processes().Find(app_window.pid);
+            if (process == nullptr ||
+                process->State() == kernel::proc::ProcessState::Exited ||
+                process->State() == kernel::proc::ProcessState::Failed) {
+                app::Release(app_window.pid);
+                CloseAppWindow(app_window);
+            }
+        }
     }
 
     void DisplayService(kernel::proc::Process& process, void* argument) {
@@ -118,40 +284,16 @@ namespace {
 
         const std::int32_t surface_width = layout.logical.width;
         const std::int32_t surface_height = layout.logical.height;
+        g_logical_width = surface_width;
+        g_logical_height = surface_height;
         gfx::Canvas compositor{pixels, surface_width, surface_height, surface_width};
 
         LogLine("[display] tampon alloue, construction interface\n");
-        auto* window = new (static_cast<void*>(g_window_storage)) ui::Window("Terminal");
-        auto* terminal = new (static_cast<void*>(g_terminal_storage)) ui::TerminalView();
         auto* desktop = new (static_cast<void*>(g_desktop_storage)) ui::Desktop();
+        g_desktop = desktop;
 
-        LogLine("[display] widgets construits\n");
+        LogLine("[display] bureau construit\n");
         desktop->Initialise(compositor);
-        ui::TerminalView::Builder(*terminal, desktop->GetTheme())
-            .Prompt("aura> ")
-            .Submit(&OnTerminalSubmit, nullptr)
-            .Build();
-        terminal->WriteLine("AuraOS 0.2 - shell objets");
-        terminal->WriteLine("Tapez help() pour la liste des commandes.");
-        terminal->WriteLine("Les services tournent en processus asynchrones.");
-        terminal->WriteLine("");
-        ui::Window::Builder(*window, desktop->GetTheme())
-            .Title("Terminal - Aura Shell")
-            .Content(*terminal)
-            .Close(&OnWindowClose, nullptr)
-            .Build();
-
-        const std::int32_t chrome = 34 + 44;
-        const std::int32_t width = surface_width - 300;
-        const std::int32_t height = surface_height - chrome - 24;
-        const std::int32_t window_height = height > 200 ? height : surface_height - 140;
-        window->Arrange(gfx::Rect{WINDOW_MARGIN, 34 + 16, width, window_height});
-        if (desktop->AddWindow(*window) == nullptr) {
-            LogLine("[display] fenetre refusee\n");
-            return;
-        }
-        terminal->SetFocus(true);
-        desktop->SetLauncherWindow(*window);
         desktop->SetUptime("uptime : demarrage");
         desktop->SetMemory("memoire : -");
 
@@ -204,16 +346,21 @@ namespace {
                             dirty = desktop->Handle(event) || dirty;
                         }
                     }
-                } else if (message.kind == kernel::proc::MessageKind::Response) {
-                    if ((message.b & SHELL_CLEAR) != 0) {
-                        terminal->Clear();
+                } else if (message.kind == kernel::proc::MessageKind::AppOpen) {
+                    if (OpenAppWindow(message)) {
+                        dirty = true;
+                    } else {
+                        LogLine("[display] fenetre applicative refusee\n");
                     }
-                    terminal->Write(core::StringView{message.text});
-                    if ((message.b & SHELL_FINAL) != 0) {
-                        terminal->SetBusy(false);
-                        terminal->WriteLine("");
-                    }
+                } else if (message.kind == kernel::proc::MessageKind::AppDamage) {
                     dirty = true;
+                } else if (message.kind == kernel::proc::MessageKind::AppClose) {
+                    AppWindow* app_window = FindAppWindow(message.sender);
+                    if (app_window != nullptr) {
+                        app::Release(message.sender);
+                        CloseAppWindow(*app_window);
+                        dirty = true;
+                    }
                 } else if (message.kind == kernel::proc::MessageKind::DeviceEvent) {
                     core::BasicText<96> notification;
                     notification.Append("peripheriques : ");
@@ -270,6 +417,7 @@ namespace {
                 }
                 desktop->SetProcessCount(processes);
                 desktop->SetDeviceCount(devices);
+                PruneAppWindows();
                 dirty = true;
             }
 
@@ -313,14 +461,8 @@ namespace {
         session->SetWorkingDirectory("/");
         LogLine("[shell] service demarre\n");
 
-        const char* banner =
-            "Aura Shell pret. Commandes : help(), system.info(), device.list(), "
-            "file.read(path), service.list().\n";
-        std::uint64_t sequence = 1;
-        (void)SendTo(Service::Display,
-                     MakeShellResponse(sequence++, core::StringView{banner}, true, false));
-
         LogLine("[shell] boucle de commandes\n");
+        std::uint64_t sequence = 1;
         while (!process.StopRequested()) {
             kernel::proc::Message message;
             if (!process.Box().TryReceive(message)) {
@@ -348,7 +490,10 @@ namespace {
                 kernel::proc::Message response = MakeShellResponse(
                     sequence++, core::StringView{output.CStr() + offset, chunk}, final,
                     first && clear);
-                while (!SendTo(Service::Display, response) && !process.StopRequested()) {
+                const kernel::proc::Pid destination =
+                    message.sender.IsValid() ? message.sender : PidOf(Service::Display);
+                while (!kernel::proc::Processes().Send(destination, response) &&
+                       !process.StopRequested()) {
                     (void)kernel::sys::Yield();
                 }
                 offset += chunk;

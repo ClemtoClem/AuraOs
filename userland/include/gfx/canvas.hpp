@@ -33,6 +33,11 @@ namespace aura::gfx {
         [[nodiscard]] std::uint32_t* Pixels() const { return m_pixels; }
         [[nodiscard]] bool IsValid() const { return m_pixels != nullptr; }
 
+        /// Change la zone logique sans deplacer le tampon. Les lignes sont
+        /// repaquées sur la nouvelle largeur ; l'appelant garantit que le
+        /// tampon peut contenir `width * height` pixels.
+        void SetSize(std::int32_t width, std::int32_t height);
+
         void Clear(Color color);
         void SetPixel(std::int32_t x, std::int32_t y, Color color);
         [[nodiscard]] Color Pixel(std::int32_t x, std::int32_t y) const;

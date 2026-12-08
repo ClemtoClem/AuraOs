@@ -6359,11 +6359,39 @@ service display.service {
 Un `Wants=` absent ou en échec n'empêche pas le démarrage du demandeur ;
 `Requires=` et les dépendances introuvables font échouer l'unité.
 
+#### Applications autonomes
+
+Chaque application vit dans `applications/<id>/` avec son propre `Makefile`.
+Le Makefile racine découvre les répertoires, laisse chaque Makefile compiler ses
+sources avec les drapeaux de l'architecture, puis lie l'archive statique avec
+`--whole-archive` pour que le descripteur `APP_REGISTER` soit toujours embarqué.
+
+```text
+applications/terminal/
+  ├── Makefile
+  ├── include/
+  └── src/main.cpp        APP_REGISTER(terminal) + TerminalApplication
+```
+
+Le compositeur héberge les applications comme des fenêtres : `AppOpen` fournit
+le tampon XRGB et le titre, `AppDamage` demande un rafraîchissement, `AppClose`
+libère la fenêtre et la session. Le compositeur annonce ensuite la zone cliente
+réelle par `AppEvent` ; l'application appelle `Context::Resize` et redessine à
+la résolution native de la fenêtre, sans mise à l'échelle floue.
+
+L'application Terminal reprend le shell Aura et ajoute :
+
+- défilement vertical et horizontal avec barres et molette ;
+- retour à la ligne activable depuis le menu **Parametres** ;
+- copie intégrale du tampon (`Ctrl+Maj+C`) et collage (`Ctrl+Maj+V`) via le
+  presse-papiers commun du userland ;
+- redimensionnement de la surface avec la fenêtre et fermeture coopérative.
+
 #### Protocole de messages
 
 | Champ | Usage |
 | --- | --- |
-| `kind` | `Input`, `Command`, `Response`, `DeviceEvent`, `Quit` |
+| `kind` | `Input`, `Command`, `Response`, `DeviceEvent`, `AppOpen`, `AppDamage`, `AppClose`, `AppEvent`, `Quit` |
 | `sender` | PID émetteur, rempli par le médiateur si absent |
 | `a..d` | quatre scalaires : type d'entrée, code, coordonnées, drapeaux |
 | `text[256]` | commande ou fragment de réponse, toujours copié |

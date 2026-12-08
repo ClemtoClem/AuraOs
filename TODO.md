@@ -5,6 +5,9 @@
 > ne passe pas en revue. Les branches de travail sont `dev/kernel` et
 > `dev/userland` ; toute modification qui touche les deux frontières est
 > d'abord commitée sur `dev/kernel`, puis fusionnée dans `dev/userland`.
+> Chaque application a sa branche `dev/app-<nom>` : terminal, monitor,
+> explorer, editor, media, settings. Une application terminée est fusionnée
+> dans `dev/userland` après `make test-all`.
 
 ## Convention
 
@@ -154,10 +157,31 @@
   - [ ] Boutons réduire/maximiser/fermer, restauration par taskbar.
   - [ ] Test : trois fenêtres, clic, clavier, drag, resize, capture déterministe.
 
-- [ ] **4.2 Applications**
+- [x] **4.2 Applications — fondations**
+  - [x] Répertoire `applications/<nom>` avec Makefile indépendant.
+  - [x] Makefile racine : découverte, compilation par architecture et lien
+        `--whole-archive` des descripteurs.
+  - [x] Registre `user_apps`, sessions, `Context`, surfaces et fenêtres
+        composites (`AppOpen`/`AppDamage`/`AppClose`/`AppEvent`).
+  - [x] Redimensionnement natif de la surface cliente.
+  - [x] Presse-papiers commun et tests `app.*`.
+
+- [x] **4.2 bis Application Terminal** (`dev/app-terminal`)
+  - [x] Makefile propre à `applications/terminal`.
+  - [x] Terminal applicatif avec shell Aura et réponse aux commandes.
+  - [x] Barres de défilement verticale et horizontale, molette, PageUp/PageDown.
+  - [x] Retour à la ligne activable depuis le menu Parametres.
+  - [x] Copie intégrale (`Ctrl+Maj+C`) et collage (`Ctrl+Maj+V`).
+  - [x] Tests `app.terminal_retour_ligne_et_copie`,
+        `app.terminal_barres_defilement`, `app.presse_papiers`.
+  - [ ] Sélection partielle du texte à la souris.
+
+- [ ] **4.2 ter Autres applications**
   - [ ] Moniteur système (mémoire, uptime, processus, périphériques).
   - [ ] Explorateur de fichiers (ListView + Terminal).
   - [ ] Éditeur de texte minimal.
+  - [ ] Visionneur/lecteur multimédia.
+  - [ ] Paramètres système.
   - [ ] Test : chaque application s'ouvre par le lanceur et se ferme.
 
 - [ ] **4.3 Thème et accessibilité**

@@ -49,6 +49,15 @@ Canvas::Canvas(std::uint32_t* pixels, std::int32_t width, std::int32_t height,
     }
 }
 
+void Canvas::SetSize(std::int32_t width, std::int32_t height) {
+    if (width <= 0 || height <= 0 || m_pixels == nullptr) {
+        return;
+    }
+    m_width = width;
+    m_height = height;
+    m_stride = width;
+}
+
 void Canvas::Clear(Color color) {
     FillRect(Rect{0, 0, m_width, m_height}, color);
 }

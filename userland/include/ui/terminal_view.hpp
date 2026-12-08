@@ -19,8 +19,11 @@ namespace aura::ui {
 
     class TerminalView final : public Widget {
     public:
-        static constexpr std::size_t MAX_LINES = 256;
-        static constexpr std::size_t MAX_COLUMNS = 100;
+        static constexpr std::size_t MAX_LINES = 512;
+        static constexpr std::size_t MAX_COLUMNS = 256;
+        static constexpr std::int32_t CELL_WIDTH = 8;
+        static constexpr std::int32_t CELL_HEIGHT = 16;
+        static constexpr std::int32_t SCROLLBAR = 8;
         static constexpr std::size_t MAX_INPUT = 192;
         static constexpr std::size_t MAX_HISTORY = 16;
 
@@ -41,6 +44,25 @@ namespace aura::ui {
         void Clear();
         void SetBusy(bool busy) { m_busy = busy; }
         [[nodiscard]] bool Busy() const { return m_busy; }
+
+        /// Retour a la ligne visuel ; le modele conserve les lignes logiques.
+        void SetWrap(bool wrap);
+        [[nodiscard]] bool Wrap() const { return m_wrap; }
+
+        /// Ajoute du texte a la ligne de saisie (collage).
+        void AppendInput(core::StringView text);
+
+        /// Defilement : lignes positives vers le haut, colonnes vers la droite.
+        void ScrollBy(std::int32_t lines);
+        void ScrollColumnsBy(std::int32_t columns);
+        void ScrollToBottom();
+        [[nodiscard]] std::uint32_t ScrollOffset() const { return m_scroll; }
+        [[nodiscard]] bool HasVerticalScrollbar() const {
+            return !m_vertical_track.Empty();
+        }
+        [[nodiscard]] bool HasHorizontalScrollbar() const {
+            return !m_horizontal_track.Empty();
+        }
 
         [[nodiscard]] core::StringView Line(std::size_t index) const;
         [[nodiscard]] std::size_t LineCount() const { return m_count; }
@@ -77,6 +99,14 @@ namespace aura::ui {
         void SetCurrentLength(std::size_t length);
         void EchoCurrentInput();
         void Submit();
+        void ClampScroll();
+
+        [[nodiscard]] std::uint32_t TotalRows(std::int32_t columns) const;
+        void UpdateScrollFromVertical(gfx::Point point);
+        void UpdateScrollFromHorizontal(gfx::Point point);
+        void DrawScrollbars(gfx::Canvas& canvas, const Theme& theme,
+                            gfx::Rect content, gfx::Rect text_area,
+                            std::uint32_t total_rows, std::int32_t max_columns);
 
         char m_lines[MAX_LINES][MAX_COLUMNS + 1]{};
         std::uint16_t m_lengths[MAX_LINES]{};
@@ -93,6 +123,17 @@ namespace aura::ui {
         void* m_context = nullptr;
         bool m_busy = false;
         bool m_cursor_visible = true;
+        bool m_wrap = true;
+        std::uint32_t m_scroll = 0;
+        std::int32_t m_scroll_x = 0;
+        std::uint32_t m_visible_rows = 1;
+        std::uint32_t m_total_rows = 1;
+        std::int32_t m_visible_columns = 1;
+        std::int32_t m_max_columns = 1;
+        gfx::Rect m_vertical_track{};
+        gfx::Rect m_horizontal_track{};
+        bool m_drag_vertical = false;
+        bool m_drag_horizontal = false;
     };
 
 } /* namespace aura::ui */

@@ -2,6 +2,20 @@
 
 namespace aura::ui {
 
+namespace {
+
+    constexpr std::int32_t TEXT_INSET = 8;
+    constexpr std::int32_t MIN_THUMB = 16;
+
+    [[nodiscard]] std::uint32_t RowsFor(std::size_t length, std::int32_t columns) {
+        if (columns < 1) columns = 1;
+        const std::uint32_t width = static_cast<std::uint32_t>(columns);
+        const std::uint32_t size = static_cast<std::uint32_t>(length);
+        return size == 0 ? 1u : (size + width - 1u) / width;
+    }
+
+} /* namespace */
+
 TerminalView::TerminalView() {
     m_focusable = true;
     m_prompt.Assign("aura> ");
@@ -72,6 +86,7 @@ void TerminalView::Write(core::StringView text) {
             m_lines[current][length + 1] = '\0';
         }
     }
+    ClampScroll();
 }
 
 void TerminalView::WriteLine(core::StringView text) {
@@ -88,7 +103,31 @@ void TerminalView::Clear() {
     }
     m_head = 0;
     m_count = 0;
+    m_scroll = 0;
+    m_scroll_x = 0;
     NewLine();
+}
+
+void TerminalView::SetWrap(bool wrap) {
+    if (m_wrap == wrap) {
+        return;
+    }
+    m_wrap = wrap;
+    m_scroll = 0;
+    m_scroll_x = 0;
+    ClampScroll();
+}
+
+void TerminalView::AppendInput(core::StringView text) {
+    for (std::size_t index = 0; index < text.Size(); ++index) {
+        const char character = text[index];
+        if (character >= 0x20 && character < 0x7F) {
+            if (m_input.Size() >= MAX_INPUT - 1) break;
+            m_input.Append(character);
+        } else if (character == '\n' && m_input.Size() < MAX_INPUT - 1) {
+            m_input.Append(' ');
+        }
+    }
 }
 
 void TerminalView::EchoCurrentInput() {
@@ -113,23 +152,159 @@ void TerminalView::Submit() {
     }
     m_history_cursor = m_history_count;
     m_input.Clear();
+    m_scroll = 0;
+    m_scroll_x = 0;
 
     if (m_callback != nullptr) {
         m_callback(m_context, answer.View());
     }
 }
 
+std::uint32_t TerminalView::TotalRows(std::int32_t columns) const {
+    if (!m_wrap) {
+        return static_cast<std::uint32_t>(m_count == 0 ? 1 : m_count);
+    }
+    std::uint32_t rows = 0;
+    for (std::size_t index = 0; index < m_count; ++index) {
+        const std::size_t line = (m_head + index) % MAX_LINES;
+        rows += RowsFor(m_lengths[line], columns);
+    }
+    return rows == 0 ? 1u : rows;
+}
+
+void TerminalView::ClampScroll() {
+    const std::uint32_t total = TotalRows(m_visible_columns);
+    const std::uint32_t maximum =
+        total > m_visible_rows ? total - m_visible_rows : 0;
+    if (m_scroll > maximum) {
+        m_scroll = maximum;
+    }
+    const std::int32_t maximum_x =
+        m_max_columns > m_visible_columns
+            ? (m_max_columns - m_visible_columns) * CELL_WIDTH
+            : 0;
+    if (m_scroll_x > maximum_x) {
+        m_scroll_x = maximum_x;
+    }
+    if (m_scroll_x < 0) {
+        m_scroll_x = 0;
+    }
+}
+
+void TerminalView::ScrollBy(std::int32_t lines) {
+    if (lines > 0) {
+        m_scroll += static_cast<std::uint32_t>(lines);
+    } else if (lines < 0) {
+        const auto amount = static_cast<std::uint32_t>(-lines);
+        m_scroll = m_scroll > amount ? m_scroll - amount : 0;
+    }
+    ClampScroll();
+}
+
+void TerminalView::ScrollColumnsBy(std::int32_t columns) {
+    if (m_wrap) {
+        return;
+    }
+    m_scroll_x += columns * CELL_WIDTH;
+    ClampScroll();
+}
+
+void TerminalView::ScrollToBottom() {
+    m_scroll = 0;
+    m_scroll_x = 0;
+}
+
+void TerminalView::UpdateScrollFromVertical(gfx::Point point) {
+    const std::int32_t travel = m_vertical_track.height - MIN_THUMB;
+    if (travel <= 0 || m_total_rows <= m_visible_rows) {
+        m_scroll = 0;
+        return;
+    }
+    std::int32_t offset = point.y - m_vertical_track.y - MIN_THUMB / 2;
+    if (offset < 0) offset = 0;
+    if (offset > travel) offset = travel;
+    const std::uint32_t maximum = m_total_rows - m_visible_rows;
+    const auto position = static_cast<std::uint32_t>(
+        (static_cast<std::uint64_t>(offset) * maximum) /
+        static_cast<std::uint64_t>(travel));
+    m_scroll = maximum - position;
+}
+
+void TerminalView::UpdateScrollFromHorizontal(gfx::Point point) {
+    if (m_wrap || m_max_columns <= m_visible_columns) {
+        m_scroll_x = 0;
+        return;
+    }
+    const std::int32_t travel = m_horizontal_track.width - MIN_THUMB;
+    if (travel <= 0) {
+        m_scroll_x = 0;
+        return;
+    }
+    std::int32_t offset = point.x - m_horizontal_track.x - MIN_THUMB / 2;
+    if (offset < 0) offset = 0;
+    if (offset > travel) offset = travel;
+    const std::int32_t maximum =
+        (m_max_columns - m_visible_columns) * CELL_WIDTH;
+    m_scroll_x = static_cast<std::int32_t>(
+        (static_cast<std::int64_t>(offset) * maximum) /
+        static_cast<std::int64_t>(travel));
+}
+
 bool TerminalView::OnEvent(const Event& event) {
     if (!m_visible || !m_enabled) {
         return false;
     }
+
     if (event.type == EventType::MouseDown) {
-        if (m_bounds.Contains(event.position)) {
-            SetFocus(true);
+        if (!m_bounds.Contains(event.position)) {
+            return false;
+        }
+        SetFocus(true);
+        if (m_vertical_track.Contains(event.position)) {
+            m_drag_vertical = true;
+            UpdateScrollFromVertical(event.position);
+            return true;
+        }
+        if (m_horizontal_track.Contains(event.position)) {
+            m_drag_horizontal = true;
+            UpdateScrollFromHorizontal(event.position);
+            return true;
+        }
+        return true;
+    }
+
+    if (event.type == EventType::MouseMove) {
+        if (m_drag_vertical) {
+            UpdateScrollFromVertical(event.position);
+            return true;
+        }
+        if (m_drag_horizontal) {
+            UpdateScrollFromHorizontal(event.position);
             return true;
         }
         return false;
     }
+
+    if (event.type == EventType::MouseUp) {
+        const bool was_dragging = m_drag_vertical || m_drag_horizontal;
+        m_drag_vertical = false;
+        m_drag_horizontal = false;
+        if (was_dragging) {
+            return true;
+        }
+        return false;
+    }
+
+    if (event.type == EventType::Wheel && m_bounds.Contains(event.position)) {
+        const std::int32_t amount = event.wheel * 3;
+        if (event.shift) {
+            ScrollColumnsBy(amount);
+        } else {
+            ScrollBy(amount);
+        }
+        return true;
+    }
+
     if (!m_focused || event.type != EventType::KeyDown) {
         return false;
     }
@@ -142,6 +317,14 @@ bool TerminalView::OnEvent(const Event& event) {
         if (!m_input.Empty()) {
             m_input.Truncate(m_input.Size() - 1);
         }
+        return true;
+    }
+    if (event.key == static_cast<std::uint16_t>(Key::PageUp)) {
+        ScrollBy(static_cast<std::int32_t>(m_visible_rows));
+        return true;
+    }
+    if (event.key == static_cast<std::uint16_t>(Key::PageDown)) {
+        ScrollBy(-static_cast<std::int32_t>(m_visible_rows));
         return true;
     }
     if (event.key == static_cast<std::uint16_t>(Key::Up)) {
@@ -165,11 +348,74 @@ bool TerminalView::OnEvent(const Event& event) {
         m_input.Clear();
         return true;
     }
-    if (event.codepoint >= 0x20 && event.codepoint < 0x7F) {
+    if (!event.control && !event.alt && event.codepoint >= 0x20 &&
+        event.codepoint < 0x7F && m_input.Size() < MAX_INPUT - 1) {
         m_input.Append(static_cast<char>(event.codepoint));
         return true;
     }
     return false;
+}
+
+void TerminalView::DrawScrollbars(gfx::Canvas& canvas, const Theme& theme,
+                                  gfx::Rect content, gfx::Rect text_area,
+                                  std::uint32_t total_rows,
+                                  std::int32_t max_columns) {
+    const bool vertical = total_rows > m_visible_rows;
+    if (vertical) {
+        m_vertical_track = gfx::Rect{content.Right() - SCROLLBAR, text_area.y,
+                                     SCROLLBAR, text_area.height};
+        canvas.FillRoundedRect(m_vertical_track, SCROLLBAR / 2,
+                               theme.palette.surface_alt);
+        const std::int32_t track_height = m_vertical_track.height;
+        std::int32_t thumb = static_cast<std::int32_t>(
+            (static_cast<std::uint64_t>(track_height) * m_visible_rows) /
+            total_rows);
+        if (thumb < MIN_THUMB) thumb = MIN_THUMB;
+        if (thumb > track_height) thumb = track_height;
+        const std::int32_t travel = track_height - thumb;
+        const std::uint32_t maximum = total_rows - m_visible_rows;
+        const std::int32_t offset =
+            maximum == 0
+                ? 0
+                : static_cast<std::int32_t>(
+                      (static_cast<std::uint64_t>(maximum - m_scroll) * static_cast<std::uint64_t>(travel)) /
+                      maximum);
+        canvas.FillRoundedRect(
+            gfx::Rect{m_vertical_track.x, m_vertical_track.y + offset, SCROLLBAR,
+                      thumb},
+            SCROLLBAR / 2, theme.palette.text_dim);
+    } else {
+        m_vertical_track = gfx::Rect{};
+    }
+
+    const bool horizontal = !m_wrap && max_columns > m_visible_columns;
+    if (horizontal) {
+        m_horizontal_track = gfx::Rect{text_area.x,
+                                       content.Bottom() - SCROLLBAR,
+                                       text_area.width, SCROLLBAR};
+        canvas.FillRoundedRect(m_horizontal_track, SCROLLBAR / 2,
+                               theme.palette.surface_alt);
+        std::int32_t thumb = static_cast<std::int32_t>(
+            (static_cast<std::uint64_t>(m_horizontal_track.width) *
+             static_cast<std::uint32_t>(m_visible_columns)) /
+            static_cast<std::uint32_t>(max_columns));
+        if (thumb < MIN_THUMB) thumb = MIN_THUMB;
+        if (thumb > m_horizontal_track.width) thumb = m_horizontal_track.width;
+        const std::int32_t travel = m_horizontal_track.width - thumb;
+        const std::int32_t maximum =
+            (max_columns - m_visible_columns) * CELL_WIDTH;
+        const std::int32_t offset =
+            maximum == 0
+                ? 0
+                : static_cast<std::int32_t>(
+                      (static_cast<std::int64_t>(m_scroll_x) * travel) / maximum);
+        canvas.FillRoundedRect(
+            gfx::Rect{m_horizontal_track.x + offset, m_horizontal_track.y, thumb,
+                      SCROLLBAR},
+            SCROLLBAR / 2, theme.palette.text_dim);
+    } else {
+        m_horizontal_track = gfx::Rect{};
+    }
 }
 
 void TerminalView::Draw(gfx::Canvas& canvas, const Theme& theme) {
@@ -178,39 +424,119 @@ void TerminalView::Draw(gfx::Canvas& canvas, const Theme& theme) {
     }
 
     canvas.FillRoundedRect(m_bounds, 4, theme.palette.background);
-    const gfx::Rect content = m_bounds.Inset(8);
+    const gfx::Rect content = m_bounds.Inset(TEXT_INSET);
     const std::int32_t input_height = 18;
-    const std::int32_t rows = (content.height - input_height) / 16;
-    const std::size_t visible = rows > 0 ? static_cast<std::size_t>(rows) : 1;
 
-    const std::size_t start = m_count > visible ? m_count - visible : 0;
-    for (std::size_t row = 0; row < visible; ++row) {
-        const std::size_t index = start + row;
-        if (index >= m_count) {
-            break;
-        }
+    // Le calcul des barres se fait avant le texte : la zone utile depend de
+    // leur presence, comme dans un terminal graphique classique.
+    std::int32_t max_columns = 1;
+    for (std::size_t index = 0; index < m_count; ++index) {
         const std::size_t line = (m_head + index) % MAX_LINES;
-        const gfx::Rect area{content.x, content.y + static_cast<std::int32_t>(row) * 16,
-                             content.width, 16};
-        canvas.DrawTextClipped(area, area.x, area.y,
-                               core::StringView{m_lines[line], m_lengths[line]},
-                               theme.palette.text);
+        const std::int32_t length = static_cast<std::int32_t>(m_lengths[line]);
+        if (length > max_columns) max_columns = length;
+    }
+    const std::int32_t provisional_columns =
+        content.width > 0 ? content.width / CELL_WIDTH : 1;
+    const std::uint32_t provisional_total = TotalRows(provisional_columns);
+    const bool needs_vertical =
+        provisional_total > static_cast<std::uint32_t>(
+                                 (content.height - input_height) / CELL_HEIGHT);
+    const bool needs_horizontal = !m_wrap && max_columns > provisional_columns;
+
+    gfx::Rect text_area = content;
+    text_area.height -= input_height;
+    if (needs_vertical) text_area.width -= SCROLLBAR + 4;
+    if (needs_horizontal) text_area.height -= SCROLLBAR + 4;
+    if (text_area.width < CELL_WIDTH) text_area.width = CELL_WIDTH;
+    if (text_area.height < CELL_HEIGHT) text_area.height = CELL_HEIGHT;
+
+    m_visible_columns = text_area.width / CELL_WIDTH;
+    m_visible_rows = static_cast<std::uint32_t>(text_area.height / CELL_HEIGHT);
+    if (m_visible_rows == 0) m_visible_rows = 1;
+    m_total_rows = TotalRows(m_visible_columns);
+    m_max_columns = max_columns;
+
+    const std::uint32_t maximum =
+        m_total_rows > m_visible_rows ? m_total_rows - m_visible_rows : 0;
+    if (m_scroll > maximum) m_scroll = maximum;
+    const std::int32_t maximum_x =
+        max_columns > m_visible_columns
+            ? (max_columns - m_visible_columns) * CELL_WIDTH
+            : 0;
+    if (m_scroll_x > maximum_x) m_scroll_x = maximum_x;
+    if (m_scroll_x < 0) m_scroll_x = 0;
+
+    const std::uint32_t start = maximum - m_scroll;
+    const std::uint32_t rows = m_visible_rows;
+
+    if (m_wrap) {
+        std::uint32_t row = 0;
+        std::uint32_t drawn = 0;
+        for (std::size_t index = 0; index < m_count && drawn < rows; ++index) {
+            const std::size_t line = (m_head + index) % MAX_LINES;
+            const std::size_t length = m_lengths[line];
+            const std::uint32_t segments = RowsFor(length, m_visible_columns);
+            for (std::uint32_t segment = 0; segment < segments; ++segment) {
+                if (row >= start && drawn < rows) {
+                    const std::size_t offset =
+                        static_cast<std::size_t>(segment) *
+                        static_cast<std::size_t>(m_visible_columns);
+                    const std::size_t available =
+                        offset < length ? length - offset : 0;
+                    const std::size_t keep =
+                        available < static_cast<std::size_t>(m_visible_columns)
+                            ? available
+                            : static_cast<std::size_t>(m_visible_columns);
+                    const gfx::Rect area{
+                        text_area.x,
+                        text_area.y + static_cast<std::int32_t>(drawn) * CELL_HEIGHT,
+                        text_area.width, CELL_HEIGHT};
+                    canvas.DrawTextClipped(
+                        area, area.x, area.y,
+                        core::StringView{m_lines[line] + offset, keep},
+                        theme.palette.text);
+                    ++drawn;
+                }
+                ++row;
+                if (row >= start + rows) break;
+            }
+        }
+    } else {
+        for (std::uint32_t visible = 0; visible < rows; ++visible) {
+            const std::uint32_t index = start + visible;
+            if (index >= m_count) break;
+            const std::size_t line = (m_head + index) % MAX_LINES;
+            const gfx::Rect area{text_area.x,
+                                 text_area.y +
+                                     static_cast<std::int32_t>(visible) * CELL_HEIGHT,
+                                 text_area.width, CELL_HEIGHT};
+            canvas.DrawTextClipped(
+                area, area.x - m_scroll_x, area.y,
+                core::StringView{m_lines[line], m_lengths[line]},
+                theme.palette.text);
+        }
     }
 
     const std::int32_t input_y = content.Bottom() - input_height +
-                                 (input_height - 16) / 2;
-    canvas.DrawTextClipped(content, content.x, input_y, m_prompt.View(),
+                                 (input_height - CELL_HEIGHT) / 2;
+    const gfx::Rect input_area{content.x, input_y, content.width, CELL_HEIGHT};
+    canvas.DrawTextClipped(input_area, input_area.x, input_y, m_prompt.View(),
                            theme.palette.success);
     const std::int32_t prompt_width = gfx::Canvas::TextWidth(m_prompt.View());
-    canvas.DrawTextClipped(content, content.x + prompt_width, input_y, m_input.View(),
-                           theme.palette.text);
+    canvas.DrawTextClipped(input_area, input_area.x + prompt_width, input_y,
+                           m_input.View(), theme.palette.text);
 
     if (m_focused) {
         const std::int32_t cursor = content.x + prompt_width +
-                                    static_cast<std::int32_t>(m_input.Size()) * 8;
-        canvas.FillRect(gfx::Rect{cursor, input_y, 8, 16},
-                        m_busy ? theme.palette.warning : theme.palette.accent);
+                                    static_cast<std::int32_t>(m_input.Size()) *
+                                        CELL_WIDTH;
+        if (cursor < content.Right()) {
+            canvas.FillRect(gfx::Rect{cursor, input_y, CELL_WIDTH, CELL_HEIGHT},
+                            m_busy ? theme.palette.warning : theme.palette.accent);
+        }
     }
+
+    DrawScrollbars(canvas, theme, content, text_area, m_total_rows, max_columns);
 }
 
 gfx::Size TerminalView::Measure(gfx::Size available) const {

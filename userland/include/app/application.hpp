@@ -51,6 +51,10 @@ namespace aura::app {
         void SetArgument(core::StringView argument) { m_argument.Assign(argument); }
         void RequestClose();
 
+        /// Ajuste la surface a la zone cliente annoncee par le compositeur.
+        /// Sans changement, aucun message n'est envoye.
+        void Resize(std::int32_t width, std::int32_t height);
+
         bool SendDisplay(const kernel::proc::Message& message);
         bool SendShell(const kernel::proc::Message& message);
         bool SendTo(kernel::proc::Pid pid, const kernel::proc::Message& message);
@@ -66,8 +70,11 @@ namespace aura::app {
         gfx::Canvas m_canvas;
         std::int32_t m_width;
         std::int32_t m_height;
+        std::int32_t m_capacity_width;
+        std::int32_t m_capacity_height;
         std::int32_t m_slot;
         kernel::proc::Pid m_display;
+        core::BasicText<96> m_title{};
         core::BasicText<128> m_argument{};
     };
 
@@ -89,6 +96,9 @@ namespace aura::app {
     [[nodiscard]] const Descriptor* CandidatesFor(core::StringView path,
                                                   const Descriptor*& first,
                                                   std::size_t& count);
+
+    /// Libere la session d'une application terminee.
+    void Release(kernel::proc::Pid pid);
 
     /// Boucle commune : ouvre la fenetre, traite les entrees, dessine.
     class Application {

@@ -67,17 +67,17 @@ namespace {
                                   path.Size(),
                                   reinterpret_cast<std::uintptr_t>(&stat)));
         if (!stated.IsOk() || stat.size >= 2048) return false;
-        output.Clear();
-        output.Append('\0');
+        char buffer[2048]{};
         const std::uint64_t read = static_cast<std::uint64_t>(
             kernel::sys::Invoke(
                 kernel::sys::Number::FileRead,
                 kernel::sys::Args::Of(reinterpret_cast<std::uintptr_t>(path.Data()),
                                       path.Size(), 0,
-                                      reinterpret_cast<std::uintptr_t>(output.Data()),
+                                      reinterpret_cast<std::uintptr_t>(buffer),
                                       stat.size))
                 .value);
-        output.Truncate(static_cast<std::size_t>(read));
+        if (read > sizeof(buffer)) return false;
+        output.Assign(core::StringView{buffer, static_cast<std::size_t>(read)});
         return true;
     }
 
@@ -597,6 +597,11 @@ bool Manager::Launch(Unit& unit, core::Text& error) {
             return false;
         }
     }
+    core::BasicText<64> started;
+    started.Append("init: ");
+    started.Append(unit.name);
+    started.Append(" demarre\n");
+    kernel::sys::Log(started.View().Data(), started.View().Size());
     unit.pid = static_cast<std::int32_t>(pid.Value());
     unit.state = UnitState::Active;
     unit.stop_requested = false;
@@ -723,12 +728,22 @@ void Manager::Poll() {
                     Log(unit.name, "arretee");
                 }
             } else {
-                MarkFailed(unit, "processus termine");
-                if (unit.restart != RestartPolicy::Never) {
-                    unit.restart_pending = true;
-                    unit.state = UnitState::Activating;
-                    unit.restart_at = now + 500;
-                    ++unit.restarts;
+                const bool abnormal =
+                    process == nullptr ||
+                    process->State() == kernel::proc::ProcessState::Failed ||
+                    process->ExitCode() != 0;
+                if (!abnormal) {
+                    unit.state = UnitState::Inactive;
+                    unit.pid = 0;
+                    Log(unit.name, "terminee");
+                } else {
+                    MarkFailed(unit, "processus termine");
+                    if (unit.restart != RestartPolicy::Never) {
+                        unit.restart_pending = true;
+                        unit.state = UnitState::Activating;
+                        unit.restart_at = now + 500;
+                        ++unit.restarts;
+                    }
                 }
             }
         }
@@ -785,9 +800,19 @@ void Manager::Run(kernel::proc::Process& process) {
     core::Text error;
     if (!Initialise(error)) {
         Log("init", error.View());
+        kernel::sys::Log("init: initialisation echouee\n",
+                         sizeof("init: initialisation echouee\n") - 1);
+    } else {
+        kernel::sys::Log("init: unites chargees\n",
+                         sizeof("init: unites chargees\n") - 1);
     }
     if (!StartTarget(m_default_target, error)) {
         Log("init", error.View());
+        kernel::sys::Log("init: cible par defaut echouee\n",
+                         sizeof("init: cible par defaut echouee\n") - 1);
+    } else {
+        kernel::sys::Log("init: default.target actif\n",
+                         sizeof("init: default.target actif\n") - 1);
     }
     while (!process.StopRequested()) {
         Poll();
@@ -865,7 +890,7 @@ bool Boot(core::Text& error) {
         "init", [](kernel::proc::Process& current, void*) {
             Instance().Run(current);
             kernel::sched::Exit();
-        }, nullptr, kernel::sched::PRIORITY_HIGHEST);
+        }, nullptr, kernel::sched::PRIORITY_NORMAL);
     if (process == nullptr) {
         error.Assign("lancement du processus init impossible");
         return false;

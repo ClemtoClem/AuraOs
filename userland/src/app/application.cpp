@@ -86,6 +86,8 @@ Context::Context(const Descriptor& descriptor, std::uint32_t* pixels,
       m_canvas(pixels, width, height, width),
       m_width(width),
       m_height(height),
+      m_capacity_width(width),
+      m_capacity_height(height),
       m_slot(slot),
       m_display(display) {
     SetArgument(argument);
@@ -124,7 +126,21 @@ void Context::Damage() {
     (void)SendDisplay(message);
 }
 
+void Context::Resize(std::int32_t width, std::int32_t height) {
+    if (width <= 0 || height <= 0) return;
+    if (width > m_capacity_width) width = m_capacity_width;
+    if (height > m_capacity_height) height = m_capacity_height;
+    if (width == m_width && height == m_height) return;
+    m_width = width;
+    m_height = height;
+    m_canvas.SetSize(width, height);
+    (void)OpenWindow(m_title.View());
+}
+
 bool Context::OpenWindow(core::StringView title) {
+    if (title.Data() != m_title.CStr()) {
+        m_title.Assign(title);
+    }
     kernel::proc::Message message;
     message.kind = kernel::proc::MessageKind::AppOpen;
     message.a = reinterpret_cast<std::uintptr_t>(m_canvas.Pixels());
@@ -189,6 +205,20 @@ bool Launch(core::StringView id, core::StringView argument, kernel::proc::Pid& p
     return true;
 }
 
+void Release(kernel::proc::Pid pid) {
+    if (!pid.IsValid()) return;
+    for (Session& session : g_sessions) {
+        if (session.used && session.pid == pid) {
+            session.used = false;
+            session.pid = kernel::proc::Pid{};
+            session.surface = nullptr;
+            session.descriptor = nullptr;
+            session.argument.Clear();
+            return;
+        }
+    }
+}
+
 const Descriptor* CandidatesFor(core::StringView path, const Descriptor*& first,
                                 std::size_t& count) {
     const core::StringView extension = Extension(path);
@@ -207,6 +237,7 @@ const Descriptor* CandidatesFor(core::StringView path, const Descriptor*& first,
 void Run(Context& context, Application& application) {
     (void)context.GetDescriptor();
     gfx::Canvas& canvas = context.Canvas();
+    std::uint8_t previous_buttons = 0;
     while (true) {
         kernel::proc::Process* process = kernel::proc::Processes().Current();
         if (process != nullptr && process->StopRequested()) break;
@@ -226,11 +257,23 @@ void Run(Context& context, Application& application) {
                         (flags & service::INPUT_ALT) != 0);
                 } else {
                     const auto packed = static_cast<std::uint32_t>(message.c);
+                    const auto buttons = static_cast<std::uint8_t>(message.b);
+                    ui::EventType type = ui::EventType::MouseMove;
+                    if ((buttons & ~previous_buttons) != 0) {
+                        type = ui::EventType::MouseDown;
+                    } else if ((previous_buttons & ~buttons) != 0) {
+                        type = ui::EventType::MouseUp;
+                    } else if (message.d != 0) {
+                        type = ui::EventType::Wheel;
+                    }
+                    previous_buttons = buttons;
                     event = ui::MouseEvent(
-                        ui::EventType::MouseMove,
+                        type,
                         gfx::Point{static_cast<std::int16_t>(packed >> 16),
                                    static_cast<std::int16_t>(packed & 0xFFFFu)},
-                        static_cast<std::uint8_t>(message.b));
+                        buttons);
+                    event.wheel = static_cast<std::int32_t>(
+                        static_cast<std::int64_t>(message.d));
                 }
                 (void)application.OnEvent(event);
             } else {
