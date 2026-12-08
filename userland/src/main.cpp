@@ -9,7 +9,8 @@
  */
 
 #include "kernel/console.hpp"
-#include "service/protocol.hpp"
+#include "core/text.hpp"
+#include "systemd/manager.hpp"
 #include "test/framework.hpp"
 #include "version.hpp"
 
@@ -26,7 +27,7 @@ namespace {
         kernel::Console::SetColor(Color::LightGray, Color::Black);
         kernel::Console::Printf("Version  : %s %s (%s)\n", AURA_OS_NAME,
                                 AURA_OS_VERSION, AURA_OS_CODENAME);
-        kernel::Console::PrintLine("Services : display, shell, input, device");
+        kernel::Console::PrintLine("Init     : systemd (cibles, services, applications)");
         kernel::Console::PrintLine("");
     }
 
@@ -55,11 +56,14 @@ extern "C" void UserlandStart() {
     // Les services ne demarrent qu'ici : apres le bilan et le marqueur de boot.
     // A partir de cet instant, le fil d'amorcage n'a plus de travail et peut
     // laisser l'ordonnanceur aux processus de fond.
-    const bool services_ok = aura::service::StartAll();
-    kernel::Console::Status(services_ok, "Demarrage des services userland");
+    aura::core::Text error;
+    const bool services_ok = aura::systemd::Boot(error);
+    kernel::Console::Status(services_ok, "Demarrage de init et de default.target");
     if (!services_ok) {
         kernel::Console::SetColor(Color::LightRed, Color::Black);
-        kernel::Console::PrintLine("  Le compositeur ou le shell n'a pas pu naitre.");
+        kernel::Console::PrintLine("  init n'a pas pu demarrer :");
+        kernel::Console::PrintLine("  ");
+        kernel::Console::PrintLine(error.View().Data());
         kernel::Console::SetColor(Color::LightGray, Color::Black);
     }
 }

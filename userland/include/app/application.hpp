@@ -1,0 +1,107 @@
+#pragma once
+
+/**
+ * @file application.hpp
+ * @brief Registre et lancement des applications integrees.
+ *
+ * Une application est un programme userland independant, compile par son
+ * propre Makefile. Son descripteur est depose en section `user_apps`, comme les
+ * tests en `ktests`, et ne contient que des chaines statiques et un pointeur
+ * d'entree : aucun constructeur statique n'est necessaire.
+ *
+ * L'application recoit une surface de composition et un contexte de session.
+ * Elle dessine dans cette surface, recoit les evenements de la fenetre par
+ * boite aux lettres et demande sa presentation par `AppDamage`.
+ */
+
+#include <cstddef>
+#include <cstdint>
+
+#include "core/text.hpp"
+#include "gfx/canvas.hpp"
+#include "proc/message.hpp"
+#include "ui/event.hpp"
+
+namespace aura::app {
+
+    struct Descriptor {
+        char id[32]{};
+        char name[48]{};
+        char description[96]{};
+        char extensions[96]{};  ///< Liste separee par des virgules.
+        void (*entry)(class Context&) = nullptr;
+    };
+
+    /// Contexte transmis au thread de l'application.
+    class Context {
+    public:
+        Context(const Descriptor& descriptor, std::uint32_t* pixels, std::int32_t width,
+                std::int32_t height, std::int32_t slot, kernel::proc::Pid display,
+                core::StringView argument);
+
+        [[nodiscard]] const Descriptor& GetDescriptor() const { return m_descriptor; }
+        [[nodiscard]] gfx::Canvas& Canvas() { return m_canvas; }
+        [[nodiscard]] std::int32_t Width() const { return m_width; }
+        [[nodiscard]] std::int32_t Height() const { return m_height; }
+        [[nodiscard]] std::int32_t Slot() const { return m_slot; }
+        [[nodiscard]] kernel::proc::Pid Display() const { return m_display; }
+        [[nodiscard]] core::StringView Argument() const { return m_argument.View(); }
+        [[nodiscard]] kernel::proc::Pid Pid() const;
+
+        void SetArgument(core::StringView argument) { m_argument.Assign(argument); }
+        void RequestClose();
+
+        bool SendDisplay(const kernel::proc::Message& message);
+        bool SendShell(const kernel::proc::Message& message);
+        bool SendTo(kernel::proc::Pid pid, const kernel::proc::Message& message);
+
+        /// Signale que la surface a change.
+        void Damage();
+
+        /// Ouvre la fenetre correspondant a la surface.
+        bool OpenWindow(core::StringView title);
+
+    private:
+        const Descriptor& m_descriptor;
+        gfx::Canvas m_canvas;
+        std::int32_t m_width;
+        std::int32_t m_height;
+        std::int32_t m_slot;
+        kernel::proc::Pid m_display;
+        core::BasicText<128> m_argument{};
+    };
+
+    /// Enregistrement par section.
+#define APP_REGISTER(descriptor_)                                                     \
+    extern "C" const ::aura::app::Descriptor aura_app_descriptor_##descriptor_        \
+        [[gnu::used, gnu::section("user_apps"), gnu::aligned(8)]]
+
+    /// Nombre d'applications enregistrees.
+    std::size_t Count();
+    [[nodiscard]] const Descriptor* At(std::size_t index);
+    [[nodiscard]] const Descriptor* Find(core::StringView id);
+
+    /// Lance une application par identifiant. `argument` peut etre vide.
+    [[nodiscard]] bool Launch(core::StringView id, core::StringView argument,
+                              kernel::proc::Pid& pid, core::Text& error);
+
+    /// Lance la premiere application associee a une extension de fichier.
+    [[nodiscard]] const Descriptor* CandidatesFor(core::StringView path,
+                                                  const Descriptor*& first,
+                                                  std::size_t& count);
+
+    /// Boucle commune : ouvre la fenetre, traite les entrees, dessine.
+    class Application {
+    public:
+        virtual ~Application() = default;
+        virtual void Draw(gfx::Canvas& canvas) = 0;
+        virtual bool OnEvent(const ui::Event& event) = 0;
+        virtual void OnMessage(const kernel::proc::Message& message) {
+            (void)message;
+        }
+        virtual void OnTick(std::uint64_t uptime_ms) { (void)uptime_ms; }
+    };
+
+    void Run(Context& context, Application& application);
+
+} /* namespace aura::app */

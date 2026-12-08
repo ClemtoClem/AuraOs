@@ -1,4 +1,5 @@
 #include "service/protocol.hpp"
+#include "service/services.hpp"
 
 #include "hal/rtc.hpp"
 #include "gfx/display_layout.hpp"
@@ -314,7 +315,7 @@ namespace {
 
         const char* banner =
             "Aura Shell pret. Commandes : help(), system.info(), device.list(), "
-            "file.read(path).\n";
+            "file.read(path), service.list().\n";
         std::uint64_t sequence = 1;
         (void)SendTo(Service::Display,
                      MakeShellResponse(sequence++, core::StringView{banner}, true, false));
@@ -547,6 +548,58 @@ kernel::proc::Message MakeCommandMessage(core::StringView line) {
     }
     message.text[length] = '\0';
     return message;
+}
+
+bool LaunchBackend(Service service, kernel::proc::Pid& pid) {
+    const kernel::proc::Pid existing = PidOf(service);
+    const kernel::proc::Process* running =
+        existing.IsValid() ? kernel::proc::Processes().Find(existing) : nullptr;
+    if (running != nullptr &&
+        (running->State() == kernel::proc::ProcessState::Starting ||
+         running->State() == kernel::proc::ProcessState::Running)) {
+        pid = existing;
+        return true;
+    }
+
+    kernel::proc::Process* process = nullptr;
+    switch (service) {
+    case Service::Display:
+        process = kernel::proc::Processes().Start("display", &DisplayService, nullptr,
+                                                  kernel::sched::PRIORITY_NORMAL);
+        break;
+    case Service::Shell:
+        process = kernel::proc::Processes().Start("shell", &ShellService, nullptr,
+                                                  kernel::sched::PRIORITY_NORMAL);
+        break;
+    case Service::Input:
+        process = kernel::proc::Processes().Start("input", &InputService, nullptr,
+                                                  kernel::sched::PRIORITY_NORMAL);
+        break;
+    case Service::Device:
+        process = kernel::proc::Processes().Start("device", &DeviceService, nullptr,
+                                                  kernel::sched::PRIORITY_NORMAL);
+        break;
+    case Service::None:
+        return false;
+    }
+    if (process == nullptr) {
+        return false;
+    }
+    SetPid(service, process->Id());
+    pid = process->Id();
+    return true;
+}
+
+void StopAllBackends() {
+    const Service services[] = {Service::Display, Service::Shell, Service::Input,
+                                Service::Device};
+    for (const Service service : services) {
+        const kernel::proc::Pid pid = PidOf(service);
+        kernel::proc::Process* process = kernel::proc::Processes().Find(pid);
+        if (process != nullptr) {
+            process->RequestStop();
+        }
+    }
 }
 
 bool StartAll() {

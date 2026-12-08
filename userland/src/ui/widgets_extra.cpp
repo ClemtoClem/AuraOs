@@ -1328,6 +1328,15 @@ bool CanvasWidget::OnEvent(const Event& event) {
 // TEXTE, DOCUMENTS, IMAGES
 // ============================================================================
 
+void SurfaceView::Draw(gfx::Canvas& canvas, const Theme& theme) {
+    (void)theme;
+    if (m_pixels == nullptr) {
+        canvas.FillRect(m_bounds, theme.palette.background);
+        return;
+    }
+    canvas.DrawPixels(m_pixels, m_surface_width, m_surface_height, m_bounds);
+}
+
 void TextView::GotoLine(std::size_t line) {
     m_top_line = line;
 }

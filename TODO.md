@@ -139,6 +139,16 @@
   - [ ] Validation sur un vrai framebuffer HDMI 4K (QEMU/VBE plafonne le mode ;
         le calcul et la présentation sont testés synthétiquement).
 
+- [x] **4.0 ter Init de type systemd**
+  - [x] Unités JSON et syntaxe script dans `/etc/aura/systemd`.
+  - [x] Cibles, `requires`/`wants`/`after`, politique de redémarrage.
+  - [x] `init` démarre `default.target` et surveille les processus.
+  - [x] Commandes `service.*` dans Aura Shell.
+  - [x] Tests `systemd.*` : ordre, échec requis, `wants` non bloquant,
+        redémarrage, formats JSON et script.
+  - [ ] Relations `Before`/`After` complètes entre unités déjà demandées.
+  - [ ] Arrêt en cascade des dépendants lors d'un `stop`.
+
 - [ ] **4.1 Gestionnaire de fenêtres**
   - [ ] Plusieurs fenêtres, focus clavier, z-order, redimensionnement.
   - [ ] Boutons réduire/maximiser/fermer, restauration par taskbar.

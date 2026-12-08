@@ -6294,10 +6294,12 @@ UserlandMain()
   └── retourne au noyau, qui imprime son bilan puis [BOOT]
 
 UserlandStart()
-  ├── display  : compositeur + terminal, priorité normale
-  ├── shell    : interpréteur Aura Shell, priorité normale
-  ├── input    : lecture PS/2 → messages d'entrée
-  └── device   : surveillance de l'inventaire matériel
+  └── init : gestionnaire d'unités de type systemd
+        ├── default.target
+        ├── input.service   : lecture PS/2 → messages d'entrée
+        ├── device.service  : surveillance de l'inventaire matériel
+        ├── display.service : compositeur + fenêtres
+        └── shell.service   : interpréteur Aura Shell
 ```
 
 Le démarrage effectif des services a lieu **après** le bilan du noyau. C'est
@@ -6305,6 +6307,57 @@ volontaire : le fil d'amorçage ne doit plus avoir de progression à garantir
 lorsque les processus de fond prennent la main. Un service est un processus de
 la table noyau, avec sa boîte aux lettres ; `display` reste réactif même quand
 `shell` exécute une commande lente.
+
+#### Init de type systemd
+
+`init` charge `/etc/aura/systemd/*.json` ou `*.service`, résout les dépendances
+`requires`/`wants`/`after`, démarre `default.target`, surveille les processus et
+applique la politique `restart` (`never`, `on-failure`, `always`). Les fichiers
+sont créés au premier démarrage ; une configuration utilisateur n'est jamais
+écrasée. Les commandes sont accessibles depuis le shell :
+
+```text
+service.list()                 # unites et etats
+service.status("display.service")
+service.start("display.service")
+service.stop("display.service")
+service.restart("display.service")
+service.journal()              # 12 dernieres entrees
+service.reload()               # relit /etc/aura/systemd
+```
+
+Exemple JSON (`/etc/aura/systemd/display.service.json`) :
+
+```json
+{
+  "name": "display.service",
+  "description": "Compositeur et fenetres",
+  "exec": "display",
+  "type": "service",
+  "requires": "input.service",
+  "wants": "device.service",
+  "after": "input.service,device.service",
+  "restart": "always",
+  "enabled": true
+}
+```
+
+La variante script décrit la même unité sans allocation :
+
+```text
+service display.service {
+  description Compositeur et fenetres
+  exec display
+  requires input.service
+  wants device.service
+  after input.service,device.service
+  restart always
+  enabled true
+}
+```
+
+Un `Wants=` absent ou en échec n'empêche pas le démarrage du demandeur ;
+`Requires=` et les dépendances introuvables font échouer l'unité.
 
 #### Protocole de messages
 

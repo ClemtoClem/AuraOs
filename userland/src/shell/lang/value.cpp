@@ -22,6 +22,7 @@ namespace {
         {NativeNamespace::Shell, "shell"},
         {NativeNamespace::Mouse, "mouse"},
         {NativeNamespace::Date, "date"},
+        {NativeNamespace::Service, "service"},
     };
 
 } /* namespace */

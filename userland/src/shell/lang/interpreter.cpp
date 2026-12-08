@@ -1390,6 +1390,8 @@ bool Interpreter::CallBuiltin(Builtin builtin, const Value* arguments,
             "  file.read(path)  file.write(path, texte)  file.info(path)\n"
             "  directory.create(path)  directory.list(path)\n"
             "  task.list()  date.info()  help()\n"
+            "  service.list()  service.status(unit)  service.start(unit)\n"
+            "  service.stop(unit)  service.restart(unit)  service.journal()\n"
             "Syntaxe : let x = 1 ; fn f(a) { return a+1 } ; class C { let x=0 fn m() { return this.x } }\n"
             "Tube : device.list() | count";
         return MakeText(core::StringView{HELP_TEXT}, result);

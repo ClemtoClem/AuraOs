@@ -378,4 +378,28 @@ void Canvas::Blit(const Canvas& source, Point destination, std::uint8_t opacity)
     }
 }
 
+void Canvas::DrawPixels(const std::uint32_t* pixels, std::int32_t width,
+                        std::int32_t height, Rect destination) {
+    if (pixels == nullptr || width <= 0 || height <= 0 || destination.Empty()) {
+        return;
+    }
+    const Rect clipped = Rect::Intersection(destination, Rect{0, 0, m_width, m_height});
+    if (clipped.Empty()) {
+        return;
+    }
+    for (std::int32_t y = clipped.y; y < clipped.Bottom(); ++y) {
+        const std::int32_t source_y =
+            ((y - destination.y) * height) / destination.height;
+        for (std::int32_t x = clipped.x; x < clipped.Right(); ++x) {
+            const std::int32_t source_x =
+                ((x - destination.x) * width) / destination.width;
+            const std::uint32_t word =
+                pixels[static_cast<std::size_t>(source_y) *
+                           static_cast<std::size_t>(width) +
+                       static_cast<std::size_t>(source_x)];
+            SetPixel(x, y, Color::Rgb(word));
+        }
+    }
+}
+
 } /* namespace aura::gfx */

@@ -65,6 +65,11 @@ namespace aura::gfx {
         /// Copie le tampon source au point indique, avec transparence.
         void Blit(const Canvas& source, Point destination, std::uint8_t opacity = 255);
 
+        /// Copie une surface XRGB8888 dans un rectangle, avec mise a l'echelle
+        /// au plus proche voisin. Utilise par le compositeur de fenetres.
+        void DrawPixels(const std::uint32_t* pixels, std::int32_t width,
+                        std::int32_t height, Rect destination);
+
     private:
         void BlendPixel(std::int32_t x, std::int32_t y, Color color);
         void DrawGlyph(std::int32_t x, std::int32_t y, std::uint32_t codepoint,

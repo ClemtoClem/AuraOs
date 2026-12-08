@@ -4,6 +4,7 @@
 #include "hal/timer.hpp"
 #include "runtime/input_state.hpp"
 #include "shell/session.hpp"
+#include "systemd/client.hpp"
 #include "sys/abi.hpp"
 
 namespace aura::runtime {
@@ -222,6 +223,8 @@ bool RuntimeHost::Call(NativeNamespace ns, core::StringView method,
         return Mouse(method, arguments, count, arena, result, error);
     case NativeNamespace::Date:
         return Date(method, arguments, count, arena, result, error);
+    case NativeNamespace::Service:
+        return Service(method, arguments, count, arena, result, error);
     case NativeNamespace::None:
         break;
     }
@@ -922,6 +925,48 @@ bool RuntimeHost::Mouse(const core::StringView& method, const Value* arguments,
     }
     SetError(error, "methode mouse inconnue");
     return false;
+}
+
+bool RuntimeHost::Service(const core::StringView& method, const Value* arguments,
+                         std::size_t count, ValueArena& arena, Value& result,
+                         core::Text& error) {
+    systemd::Action action = systemd::Action::Status;
+    bool needs_unit = false;
+    if (method == core::StringView{"start"}) {
+        action = systemd::Action::Start;
+        needs_unit = true;
+    } else if (method == core::StringView{"stop"}) {
+        action = systemd::Action::Stop;
+        needs_unit = true;
+    } else if (method == core::StringView{"restart"}) {
+        action = systemd::Action::Restart;
+        needs_unit = true;
+    } else if (method == core::StringView{"status"}) {
+        action = systemd::Action::Status;
+        needs_unit = true;
+    } else if (method == core::StringView{"list"}) {
+        action = systemd::Action::List;
+    } else if (method == core::StringView{"journal"}) {
+        action = systemd::Action::Journal;
+    } else if (method == core::StringView{"reload"}) {
+        action = systemd::Action::Reload;
+    } else {
+        SetError(error, "methode service inconnue");
+        return false;
+    }
+
+    core::StringView unit;
+    if (needs_unit && !Argument(arena, arguments, count, 0, unit)) {
+        SetError(error, "nom d'unite attendu");
+        return false;
+    }
+
+    core::Text response;
+    if (!systemd::Call(action, unit, response)) {
+        error = response;
+        return false;
+    }
+    return MakeText(arena, response.View(), result);
 }
 
 bool RuntimeHost::Date(const core::StringView& method, const Value* arguments,
