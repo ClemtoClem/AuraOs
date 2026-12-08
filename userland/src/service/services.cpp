@@ -56,6 +56,73 @@ namespace {
     ui::Desktop* g_desktop = nullptr;
     std::int32_t g_logical_width = 800;
     std::int32_t g_logical_height = 600;
+    bool g_launcher_open = false;
+
+    constexpr std::int32_t LAUNCHER_WIDTH = 240;
+    constexpr std::int32_t LAUNCHER_ROW = 34;
+    constexpr std::int32_t LAUNCHER_PADDING = 8;
+
+    [[nodiscard]] gfx::Rect LauncherPanel() {
+        const std::int32_t count = static_cast<std::int32_t>(app::Count());
+        const std::int32_t height = LAUNCHER_PADDING * 2 +
+                                    (count > 0 ? count : 1) * LAUNCHER_ROW;
+        const std::int32_t taskbar = ui::Theme::Dark().taskbar_height;
+        return gfx::Rect{12, g_logical_height - taskbar - height - 8,
+                         LAUNCHER_WIDTH, height};
+    }
+
+    [[nodiscard]] bool LauncherButton(gfx::Point point) {
+        const std::int32_t taskbar = ui::Theme::Dark().taskbar_height;
+        return gfx::Rect{12, g_logical_height - taskbar + 8, 40, 28}
+            .Contains(point);
+    }
+
+    void DrawLauncher(gfx::Canvas& canvas, const ui::Theme& theme) {
+        if (!g_launcher_open) return;
+        const gfx::Rect panel = LauncherPanel();
+        canvas.FillRectBlend(gfx::Rect{panel.x + 4, panel.y + 6, panel.width,
+                                       panel.height},
+                             theme.palette.shadow);
+        canvas.FillRoundedRect(panel, 10, theme.palette.surface);
+        canvas.DrawRoundedRect(panel, 10, theme.palette.border);
+        for (std::size_t index = 0; index < app::Count(); ++index) {
+            const app::Descriptor* descriptor = app::At(index);
+            if (descriptor == nullptr) continue;
+            const gfx::Rect row{
+                panel.x + LAUNCHER_PADDING,
+                panel.y + LAUNCHER_PADDING +
+                    static_cast<std::int32_t>(index) * LAUNCHER_ROW,
+                panel.width - LAUNCHER_PADDING * 2, LAUNCHER_ROW - 4};
+            canvas.FillRoundedRect(row, 6, theme.palette.surface_alt);
+            canvas.DrawText(row.x + 10, row.y + 4, descriptor->name,
+                            theme.palette.text);
+            canvas.DrawTextClipped(gfx::Rect{row.x + 10, row.y + 20,
+                                             row.width - 20, 14},
+                                   row.x + 10, row.y + 20,
+                                   descriptor->description,
+                                   theme.palette.text_dim);
+        }
+    }
+
+    [[nodiscard]] bool HandleLauncherClick(gfx::Point point) {
+        g_launcher_open = false;
+        const gfx::Rect panel = LauncherPanel();
+        if (!panel.Contains(point)) return true;
+        const std::int32_t relative = point.y - panel.y - LAUNCHER_PADDING;
+        if (relative < 0) return true;
+        const std::size_t index =
+            static_cast<std::size_t>(relative / LAUNCHER_ROW);
+        const app::Descriptor* descriptor = app::At(index);
+        if (descriptor != nullptr) {
+            kernel::proc::Pid pid{};
+            core::Text error;
+            if (!app::Launch(core::StringView{descriptor->id},
+                             core::StringView{}, pid, error)) {
+                kernel::sys::Log(error.View().Data(), error.View().Size());
+            }
+        }
+        return true;
+    }
 
     [[nodiscard]] kernel::proc::Pid Self() {
         kernel::proc::Process* process = kernel::proc::Processes().Current();
@@ -327,8 +394,19 @@ namespace {
                         const std::uint8_t appeared = static_cast<std::uint8_t>(buttons & ~previous_buttons);
                         const std::uint8_t released = static_cast<std::uint8_t>(previous_buttons & ~buttons);
                         if (appeared != 0) {
-                            dirty = desktop->Handle(ui::MouseEvent(ui::EventType::MouseDown,
-                                                                   point, buttons)) || dirty;
+                            bool consumed = false;
+                            if (g_launcher_open) {
+                                consumed = HandleLauncherClick(point);
+                            } else if (LauncherButton(point)) {
+                                g_launcher_open = true;
+                                consumed = true;
+                            }
+                            if (!consumed) {
+                                dirty = desktop->Handle(ui::MouseEvent(
+                                            ui::EventType::MouseDown, point,
+                                            buttons)) || dirty;
+                            }
+                            dirty = true;
                         }
                         if (released != 0) {
                             dirty = desktop->Handle(ui::MouseEvent(ui::EventType::MouseUp,
@@ -424,6 +502,7 @@ namespace {
             if (dirty || now - last_draw >= 250) {
                 last_draw = now;
                 desktop->Draw();
+                DrawLauncher(compositor, desktop->GetTheme());
                 const auto presented = kernel::sys::Present(
                     pixels, static_cast<std::uint32_t>(surface_width),
                     static_cast<std::uint32_t>(surface_height),
