@@ -32,11 +32,14 @@
 
 ## 1. P0 — Fiabilité du noyau
 
-- [ ] **1.1 Verrou de console**
-  - [ ] Un `IrqSpinlock` autour de `kernel::Console::Print/Printf/Status`.
-  - [ ] Interdiction de réentrance documentée (panic depuis un handler).
-  - [ ] Test : deux fils impriment 1 000 lignes, aucune ligne entrelacée au
-        niveau caractère.
+- [x] **1.1 Verrou de console**
+  - [x] Un `IrqSpinlock` autour de `kernel::Console::Print/Printf/Status`.
+  - [x] Les sorties concurrentes des services ne corrompent plus l'analyseur
+        ANSI ni les cellules VGA ; l'interdiction de réentrance est documentée
+        dans le module.
+  - [ ] Test automatisé : deux fils impriment 1 000 lignes, aucune ligne
+        entrelacée au niveau caractère (vérifié manuellement en QEMU avec
+        display+shell+input).
 
 - [~] **1.2 Garde de pile par fil**
   - [x] Piles de service portées à 256 Kio après un dépassement observé à 64 Kio
