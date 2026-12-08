@@ -240,7 +240,18 @@ namespace kernel::sched {
 
             const auto elected = m_policy.Dequeue();
             if (elected.IsSome()) {
-                return &(*elected.Unwrap());
+                Thread* chosen = &(*elected.Unwrap());
+                // Un seul fil prêt, et c'est celui qui vient de rendre la main :
+                // le réélire immédiatement affamerait le fil d'amorçage, qui
+                // exécute encore des tests et des initialisations avant le
+                // démarrage des services. On lui rend la main une fois, puis on
+                // le remet en file pour qu'il poursuive son tour.
+                if (chosen == previous && previous != nullptr && previous != m_idle &&
+                    m_policy.ReadyCount() == 0) {
+                    m_policy.Enqueue(*chosen);
+                    return m_idle;
+                }
+                return chosen;
             }
 
             // Plus rien à faire : le fil de repos, qui ne se termine jamais.

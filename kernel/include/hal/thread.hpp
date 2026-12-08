@@ -50,6 +50,6 @@ namespace HAL::Thread {
     extern "C" [[noreturn]] void StartContext(Context* to);
 
     /// Taille de pile par defaut d'un fil noyau.
-    constexpr std::size_t DEFAULT_STACK_SIZE = 64 * 1024;
+    constexpr std::size_t DEFAULT_STACK_SIZE = 256 * 1024;
 
 } /* namespace HAL::Thread */
