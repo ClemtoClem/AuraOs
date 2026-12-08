@@ -9,6 +9,7 @@
 #include "lapic.hpp"
 #include "pic.hpp"
 #include "sched/preempt.hpp"
+#include "cpu/statistics.hpp"
 
 namespace HAL::Interrupt {
 
@@ -216,6 +217,7 @@ void EndOfInterrupt(std::uint32_t irq) {
 
 extern "C" void x86_64_InterruptDispatch(x86_64::Registers* registers) {
     using namespace HAL::Interrupt;
+    ::kernel::cpu::NoteInterrupt();
 
     const auto vector = static_cast<std::uint32_t>(registers->vector);
 
