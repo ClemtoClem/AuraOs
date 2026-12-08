@@ -176,8 +176,19 @@
         `app.terminal_barres_defilement`, `app.presse_papiers`.
   - [ ] Sélection partielle du texte à la souris.
 
-- [ ] **4.2 ter Autres applications**
-  - [ ] Moniteur système (mémoire, uptime, processus, périphériques).
+- [x] **4.2 ter Application Moniteur système** (`dev/app-monitor`)
+  - [x] Onglets Ressources et Processus.
+  - [x] Graphes par cœur : interruptions par intervalle et commutations.
+  - [x] Mémoire libre/utilisée, uptime, état des cœurs.
+  - [x] GPU/affichage détecté par périphérique PCI, disques bloc filtrés,
+        liste des périphériques.
+  - [x] Processus : PID, état, boîte aux lettres, nom.
+  - [x] Lancement depuis le menu du bureau.
+  - [x] Tests `app.registre_monitor`, `syscall.statistiques_cpu`.
+  - [ ] Historique glissant et lissage des graphes.
+  - [ ] GPU par pilote dédié quand le noyau exposera ses compteurs.
+
+- [ ] **4.2 quater Autres applications**
   - [ ] Explorateur de fichiers (ListView + Terminal).
   - [ ] Éditeur de texte minimal.
   - [ ] Visionneur/lecteur multimédia.

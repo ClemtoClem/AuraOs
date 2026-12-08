@@ -6387,6 +6387,12 @@ L'application Terminal reprend le shell Aura et ajoute :
   presse-papiers commun du userland ;
 - redimensionnement de la surface avec la fenêtre et fermeture coopérative.
 
+Le Moniteur système (`applications/monitor`) ouvre deux vues : **Ressources**
+affiche l'uptime, les graphes d'interruptions et de commutations par cœur, la
+mémoire libre/utilisée, le GPU/affichage, les disques et les périphériques ;
+**Processus** liste PID, état, boîte aux lettres et nom. Les deux applications
+sont accessibles par le bouton lanceur de la barre des tâches.
+
 #### Protocole de messages
 
 | Champ | Usage |

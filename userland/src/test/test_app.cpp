@@ -30,6 +30,15 @@ REGISTER_TEST(app, registre_terminal, kernel::test::Phase::Userland, 400) {
     KTEST_EXPECT(app::Find(core::StringView{"absente"}) == nullptr);
 }
 
+REGISTER_TEST(app, registre_monitor, kernel::test::Phase::Userland, 405) {
+    KTEST_EXPECT_GE(app::Count(), 2u);
+    const app::Descriptor* monitor = app::Find(core::StringView{"monitor"});
+    KTEST_ASSERT(monitor != nullptr);
+    KTEST_EXPECT_EQ(core::StringView{monitor->name},
+                    core::StringView{"Moniteur systeme"});
+    KTEST_EXPECT(monitor->entry != nullptr);
+}
+
 REGISTER_TEST(app, terminal_retour_ligne_et_copie, kernel::test::Phase::Userland, 410) {
     alignas(ui::TerminalView) static unsigned char storage[sizeof(ui::TerminalView)]{};
     auto& terminal = *new (static_cast<void*>(storage)) ui::TerminalView();
