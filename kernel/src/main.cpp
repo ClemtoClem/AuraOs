@@ -23,6 +23,9 @@
 #include "kernel/panic.hpp"
 #include "memory/pma/bootstrap.hpp"
 #include "fs/init.hpp"
+#include "gfx/framebuffer.hpp"
+#include "input/input.hpp"
+#include "proc/process.hpp"
 #include "fs/vfs.hpp"
 #include "memory/pma/numa.hpp"
 #include "memory/pma/zone.hpp"
@@ -43,6 +46,7 @@
  * noyau se contente de sa boucle de repos.
  */
 extern "C" [[gnu::weak]] void UserlandMain(void);
+extern "C" [[gnu::weak]] void UserlandStart(void);
 namespace {
 
     using kernel::Console::Color;
@@ -324,6 +328,12 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     }
     kernel::test::Runner::RunPhase(kernel::test::Phase::Heap);
 
+    // --- 4 bis ter. Affichage lineaire ---
+    // La projection MMIO exige l'espace d'adressage du noyau. Un echec n'est
+    // pas fatal : le systeme reste pilotable par la console serie.
+    (void)kernel::gfx::InitialiseFramebuffer(HAL::GetBootInfo());
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Gfx);
+
     // --- 4 bis (suite). Système de fichiers ---
     // Un tmpfs monte sur « / ». Son quota est fixe au huitième de la mémoire
     // utilisable : ses pages ne sont pas évinçables, et sans plafond une seule
@@ -426,6 +436,10 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
         kernel::sched::InitialiseLocalScheduler(kernel::memory::PhysicalMemory()),
         "Ordonnanceur du cœur d'amorçage");
 
+    // --- 4 quinquies bis. Processus et boites aux lettres ---
+    kernel::Console::Status(kernel::proc::InitialiseProcesses(),
+                            "Gestionnaire de processus");
+
     // --- 4 sexies. Routage définitif des interruptions de périphériques ---
     // Il vient ici, et pas plus tôt : sur x86_64 il projette le Local APIC et
     // l'IO-APIC, qui vivent bien au-delà de la fenêtre de périphériques que
@@ -453,6 +467,14 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     // --- 6. Les interruptions peuvent enfin être acceptées ---
     HAL::CPU::EnableInterrupts();
     kernel::Console::Status(HAL::CPU::AreInterruptsEnabled(), "Interruptions activées");
+
+    // --- 6 bis. Entrees physiques ---
+    // Apres la minuterie et l'activation des interruptions : le pilote installe
+    // ses gestionnaires dans la foulée de la configuration du controleur PS/2.
+    const bool input_ok = kernel::input::Initialise();
+    kernel::Console::Printf("  Entrees                   : %s%s\n",
+                            kernel::input::DriverName(),
+                            input_ok ? "" : " (aucune entree physique)");
 
     // --- 6 bis. Tests exigeant les interruptions actives ---
     kernel::test::Runner::RunPhase(kernel::test::Phase::Sync);
@@ -490,6 +512,7 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     // La phase descendra a mesure que le SMP s’étoffe : elle devra suivre le
     // démarrage des cœurs secondaires, qui n'existe pas encore.
     kernel::test::Runner::RunPhase(kernel::test::Phase::Smp);
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Process);
     kernel::Console::PrintLine("");
     PrintMemoryMap();
 
@@ -521,6 +544,15 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
             "Horloge monotone           : %lu kHz (%lu ns de résolution)\n\n",
             static_cast<unsigned long>(cadence / 1000),
             static_cast<unsigned long>(cadence != 0 ? 1'000'000'000ull / cadence : 0));
+    }
+
+    // --- 6 quinquies. Autotests de la couche userland ---
+    // Ils tournent avant le bilan pour etre comptes avec ceux du noyau. Les
+    // services, eux, ne demarrent qu'apres la derniere ligne du noyau : le fil
+    // d'amorcage n'a plus de travail a faire quand ils prennent la main, et
+    // l'ordonnanceur n'a donc pas a lui rendre le processeur.
+    if (UserlandMain != nullptr) {
+        UserlandMain();
     }
 
     kernel::test::Runner::PrintSummary();
@@ -589,9 +621,11 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     }
 
 
-    // --- 7. Main à la couche OS, si elle existe ---
-    if (UserlandMain != nullptr) {
-        UserlandMain();
+    // --- 7. Demarrage effectif des services ---
+    // Apres le bilan et le marqueur de boot : les services sont asynchrones,
+    // et le fil d'amorçage n'a plus de progression a garantir.
+    if (UserlandStart != nullptr) {
+        UserlandStart();
     }
 
     // --- 8. Boucle de repos ---

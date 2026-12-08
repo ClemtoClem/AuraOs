@@ -11,7 +11,7 @@
 
 namespace {
 
-    /// Témoin partage, pour vérifier que l'ordre annonce est bien respecte.
+    /// Témoin partage, pour vérifier que l'ordre annoncé est bien respecté.
     int g_order_witness = 0;
 } /* namespace */
 

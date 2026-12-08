@@ -269,6 +269,7 @@ NUMA_MARKER   := \[NUMA\] nœuds détectés : $(NODES) (
 # contrôle ferme la dernière boucle du jalon SMP : un cœur secondaire qui
 # refuserait de démarrer ne passe plus pour un succès.
 ONLINE_MARKER := \[SMP\] cœurs en ligne : $(CPUS)/$(CPUS)
+USERLAND_MARKER := \[USERLAND\] amorçage terminé
 TEST_TIMEOUT  ?= $(or $(ARCH_TEST_TIMEOUT),30)
 TEST_LOG       = $(LOGDIR)/$(ARCH)-serial.log
 
@@ -428,6 +429,11 @@ test: $(BOOT_ARTIFACT)
 		echo "ÉCHEC"; \
 		echo "  Les $(CPUS) cœurs ne sont pas tous passés en ligne :"; \
 		sed -e 's/\x1b\[[0-9;]*m//g' $(TEST_LOG) | grep -a '\[SMP\]' | sed 's/^/  | /'; \
+	exit 1; \
+	elif ! grep -aq '$(USERLAND_MARKER)' $(TEST_LOG) 2>/dev/null; then \
+		echo "ÉCHEC"; \
+		echo "  Le userland n'a pas atteint la fin de son amorçage :"; \
+		sed -e 's/\x1b\[[0-9;]*m//g' $(TEST_LOG) | tail -25 | sed 's/^/  | /'; \
 	exit 1; \
 	else \
 		echo "OK"; \

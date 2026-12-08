@@ -18,11 +18,13 @@ REGISTER_TEST(console, chaque_erreur_se_decrit, kernel::test::Phase::Core, 90) {
     // silencieux la laisserait diverger à la prochaine valeur ajoutée.
     static constexpr ConsoleError TOUTES[] = {
         ConsoleError::NoOutput,
-          ConsoleError::NotInitialised,
+        ConsoleError::NotInitialised,
         ConsoleError::NoTextMatrix,
-      ConsoleError::OutOfBounds,
-        ConsoleError::InvalidArgument,   ConsoleError::InvalidUtf8,
-        ConsoleError::MalformedSequence, ConsoleError::UnsupportedGlyph,
+        ConsoleError::OutOfBounds,
+        ConsoleError::InvalidArgument,
+        ConsoleError::InvalidUtf8,
+        ConsoleError::MalformedSequence,
+        ConsoleError::UnsupportedGlyph,
         ConsoleError::TransmitTimeout,
     };
 

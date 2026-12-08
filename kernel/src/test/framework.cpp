@@ -22,6 +22,8 @@ const char* PhaseName(Phase phase) {
        return "Vmm";
     case Phase::Heap:
       return "Heap";
+    case Phase::Gfx:
+      return "Gfx";
     case Phase::Dma:
        return "Dma";
     case Phase::Pci:
@@ -31,8 +33,12 @@ const char* PhaseName(Phase phase) {
     case Phase::Device: return "Device";
     case Phase::Smp:
        return "Smp";
+    case Phase::Process:
+      return "Process";
     case Phase::Late:
       return "Late";
+    case Phase::Userland:
+      return "Userland";
     case Phase::Count:
      break;
     }

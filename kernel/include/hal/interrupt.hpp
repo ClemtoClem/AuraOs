@@ -125,9 +125,10 @@ namespace HAL::Interrupt {
 
     /// Lignes materielles standard, exposees de maniere portable.
     enum : std::uint32_t {
-        IRQ_TIMER    = 0,  ///< PIT sur x86_64, Generic Timer (PPI) sur AArch64.
-        IRQ_KEYBOARD = 1,  ///< Clavier PS/2 (x86 uniquement).
-        IRQ_SERIAL   = 4,  ///< UART COM1 sur x86_64, PL011 sur AArch64.
+        IRQ_TIMER    = 0,   ///< PIT sur x86_64, Generic Timer (PPI) sur AArch64.
+        IRQ_KEYBOARD = 1,   ///< Clavier PS/2 (x86 uniquement).
+        IRQ_SERIAL   = 4,   ///< UART COM1 sur x86_64, PL011 sur AArch64.
+        IRQ_MOUSE    = 12,  ///< Souris PS/2 (x86 uniquement).
     };
 
 } /* namespace HAL::Interrupt */

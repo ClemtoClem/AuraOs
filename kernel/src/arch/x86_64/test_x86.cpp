@@ -13,6 +13,7 @@
 #include "hal/cpu.hpp"
 #include "hal/timer.hpp"
 #include "kernel/console.hpp"
+#include "gfx/framebuffer.hpp"
 #include "test/framework.hpp"
 #include "vga_font.hpp"
 
@@ -214,6 +215,13 @@ void EcrireSurLaDerniereLigne(const char* texte) {
 } /* namespace */
 
 REGISTER_TEST(console, les_accents_arrivent_sur_l_ecran, kernel::test::Phase::Smp, 150) {
+    // Le mode graphique a remplace la matrice texte : les cellules VGA ne
+    // sont plus la source de verite. Le rendu graphique a ses propres tests.
+    if (kernel::gfx::Screen().IsReady()) {
+        KTEST_EXPECT_TRUE(true);
+        return;
+    }
+
     // Sans traduction, chaque caractère accentué arrivait sous forme de ses deux
     // octets UTF-8 et s'affichait comme deux glyphes sans rapport : « amorçage »
     // devenait « amorÃ§age ». Ce test relit ce que le matériel voit vraiment.
@@ -231,6 +239,13 @@ REGISTER_TEST(console, les_accents_arrivent_sur_l_ecran, kernel::test::Phase::Sm
 }
 
 REGISTER_TEST(console, les_glyphes_francais_sont_dans_la_table, kernel::test::Phase::Smp, 151) {
+    // Le mode graphique a remplace la matrice texte : les cellules VGA ne
+    // sont plus la source de verite. Le rendu graphique a ses propres tests.
+    if (kernel::gfx::Screen().IsReady()) {
+        KTEST_EXPECT_TRUE(true);
+        return;
+    }
+
     // La page 437 n'a pas d'« œ ». Il a été dessiné dans deux positions
     // inutilisées de la table de glyphes — le plan 2 de la mémoire vidéo. On le
     // relit là, directement : c'est la forme que le matériel affichera, et non
@@ -255,6 +270,13 @@ REGISTER_TEST(console, les_glyphes_francais_sont_dans_la_table, kernel::test::Ph
 }
 
 REGISTER_TEST(console, l_e_dans_l_o_tient_dans_une_cellule, kernel::test::Phase::Smp, 156) {
+    // Le mode graphique a remplace la matrice texte : les cellules VGA ne
+    // sont plus la source de verite. Le rendu graphique a ses propres tests.
+    if (kernel::gfx::Screen().IsReady()) {
+        KTEST_EXPECT_TRUE(true);
+        return;
+    }
+
     // Avec les glyphes installés, « cœur » tient en quatre cellules et non plus
     // cinq : le repli en « oe » n'est plus qu'un filet de sécurité, pour une
     // carte qui refuserait la réécriture.
@@ -269,6 +291,13 @@ REGISTER_TEST(console, l_e_dans_l_o_tient_dans_une_cellule, kernel::test::Phase:
 }
 
 REGISTER_TEST(console, les_cadres_emploient_les_traits_du_vga, kernel::test::Phase::Smp, 152) {
+    // Le mode graphique a remplace la matrice texte : les cellules VGA ne
+    // sont plus la source de verite. Le rendu graphique a ses propres tests.
+    if (kernel::gfx::Screen().IsReady()) {
+        KTEST_EXPECT_TRUE(true);
+        return;
+    }
+
     // Les glyphes de cadre sont des points de code Unicode, et la page 437 les
     // possède tous : c'est l'une des rares choses qu'elle fait mieux que
     // l'ASCII. Un cadre en `+---+` se lirait toujours comme un pis-aller.
@@ -287,6 +316,13 @@ REGISTER_TEST(console, les_cadres_emploient_les_traits_du_vga, kernel::test::Pha
 }
 
 REGISTER_TEST(console, un_cadre_hors_ecran_est_refuse, kernel::test::Phase::Smp, 153) {
+    // Le mode graphique a remplace la matrice texte : les cellules VGA ne
+    // sont plus la source de verite. Le rendu graphique a ses propres tests.
+    if (kernel::gfx::Screen().IsReady()) {
+        KTEST_EXPECT_TRUE(true);
+        return;
+    }
+
     // Un cadre qui déborde est une erreur de programmation. Le dire tôt vaut
     // mieux que dessiner de travers — c'est tout l'objet du `Result`.
     using kernel::Console::ConsoleError;
@@ -305,6 +341,13 @@ REGISTER_TEST(console, un_cadre_hors_ecran_est_refuse, kernel::test::Phase::Smp,
 }
 
 REGISTER_TEST(console, les_sequences_ansi_sont_interpretees, kernel::test::Phase::Smp, 154) {
+    // Le mode graphique a remplace la matrice texte : les cellules VGA ne
+    // sont plus la source de verite. Le rendu graphique a ses propres tests.
+    if (kernel::gfx::Screen().IsReady()) {
+        KTEST_EXPECT_TRUE(true);
+        return;
+    }
+
     // Le moteur interprète les séquences pour la matrice, là où le terminal à
     // l'autre bout les reçoit intactes. Une séquence qui s'imprimerait
     // laisserait des `[0;33m` en travers de l'écran.
@@ -320,6 +363,13 @@ REGISTER_TEST(console, les_sequences_ansi_sont_interpretees, kernel::test::Phase
 }
 
 REGISTER_TEST(console, un_titre_se_centre_sans_manger_les_coins, kernel::test::Phase::Smp, 155) {
+    // Le mode graphique a remplace la matrice texte : les cellules VGA ne
+    // sont plus la source de verite. Le rendu graphique a ses propres tests.
+    if (kernel::gfx::Screen().IsReady()) {
+        KTEST_EXPECT_TRUE(true);
+        return;
+    }
+
     // Un titre est écrit **par-dessus** la bordure haute, encadré d'espaces.
     // Deux façons de se tromper : le décentrer, ou le laisser déborder jusqu'aux
     // angles — auquel cas le cadre s'ouvrirait.

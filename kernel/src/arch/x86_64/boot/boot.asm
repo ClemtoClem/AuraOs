@@ -12,7 +12,7 @@ MULTIBOOT2_MAGIC        equ 0xE85250D6      ; Magic du *header* (dans le binaire
 MULTIBOOT2_ARCHITECTURE equ 0               ; 0 = i386 mode protégé 32 bits
 MULTIBOOT2_BOOT_MAGIC   equ 0x36D76289      ; Magic reçu dans EAX au démarrage
 
-STACK_SIZE              equ 16384           ; 16 Kio de pile pour le boot
+STACK_SIZE              equ 65536           ; 16 Kio de pile pour le boot
 PAGE_PRESENT_WRITE      equ 0b11            ; Présent + Inscriptible
 PAGE_HUGE               equ 0b10000000      ; Page de 2 Mio (bit PS de l'entrée PD)
 
@@ -29,6 +29,17 @@ header_start:
     dd header_end - header_start
     ; Somme de contrôle : la somme des quatre champs doit valoir 0 sur 32 bits.
     dd 0x100000000 - (MULTIBOOT2_MAGIC + MULTIBOOT2_ARCHITECTURE + (header_end - header_start))
+
+    ; Tag framebuffer (type 5) : sans lui, GRUB reste en mode texte et ne
+    ; fournit aucun tag 8. Le noyau demanderait alors un affichage lineaire
+    ; que le chargeur n'a jamais etabli.
+    align 8
+    dw 5
+    dw 0
+    dd 20
+    dd 800
+    dd 600
+    dd 32
 
     ; Tag de fin (type 0, flags 0, taille 8)
     align 8
