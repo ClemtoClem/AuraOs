@@ -57,7 +57,7 @@ namespace aarch64 {
 
         [[nodiscard]] static const char* Name() { return "ARMv8 CRC (crc32c*)"; }
 
-        [[gnu::target("crc")]] [[nodiscard]] static std::uint32_t Update(
+        [[gnu::target("+crc")]] [[nodiscard]] static std::uint32_t Update(
             std::uint32_t crc, const std::uint8_t* data, std::size_t length) {
             // Huit octets par instruction tant que le tampon le permet.
             while (length >= sizeof(std::uint64_t)) {

@@ -19,6 +19,7 @@
 
 #include "arch/current_crc32.hpp"
 #include "lib/crc32.hpp"
+#include "kernel/string.hpp"
 #include "test/framework.hpp"
 
 namespace {
@@ -87,8 +88,10 @@ REGISTER_TEST(crc32, la_detection_est_suivie_d_effet, kernel::test::Phase::Core,
     KTEST_EXPECT_EQ(kernel::lib::Crc32IsAccelerated(), arch::Crc32::IsAvailable());
 
     // Et le nom rapporté doit suivre la même décision.
+    // Comparaison de contenu, pas de pointeurs : deux litteraux identiques ne
+    // sont pas garantis partages par l'editeur de liens.
     const bool nomme_le_materiel =
-        kernel::lib::Crc32Backend() == arch::Crc32::Name();
+        strcmp(kernel::lib::Crc32Backend(), arch::Crc32::Name()) == 0;
     KTEST_EXPECT_EQ(nomme_le_materiel, kernel::lib::Crc32IsAccelerated());
 }
 

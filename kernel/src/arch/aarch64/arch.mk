@@ -17,7 +17,7 @@ ifneq ($(AARCH64_GCC),)
   ARCH_LD       := $(patsubst %g++,%ld,$(AARCH64_GCC))
   ARCH_AS       := $(AARCH64_GCC)
   ARCH_OBJCOPY  := $(patsubst %g++,%objcopy,$(AARCH64_GCC))
-  ARCH_CXXFLAGS := -mgeneral-regs-only -mstrict-align
+  ARCH_CXXFLAGS := -mgeneral-regs-only -mstrict-align -mno-outline-atomics
 else
   ARCH_CXX      := clang++ --target=aarch64-none-elf
   ARCH_CXX_VERSION := 23

@@ -45,12 +45,15 @@ namespace kernel::test {
         Pma,        ///< Gestionnaire de mémoire physique.
         Vmm,        ///< Espaces d'adressage et pagination.
         Heap,       ///< Tas du noyau.
+        Gfx,        ///< Framebuffer et affichage.
         Pci,        ///< Énumération du bus PCI.
         Dma,        ///< DMA et MMIO.
         Iommu,      ///< IOMMU.
         Device,     ///< Modèle de périphériques, devfs.
         Smp,        ///< Caches per-CPU, contention.
+        Process,    ///< Processus, IPC, boites aux lettres.
         Late,       ///< COW, allocation paresseuse, mmap.
+        Userland,   ///< Langage, services, compositeur.
         Count       ///< Sentinelle : nombre de phases.
     };
 
