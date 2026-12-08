@@ -76,6 +76,9 @@ namespace aura::gfx {
         Color warning = Color::Rgb(0xF2B84B);
         Color danger = Color::Rgb(0xE5645B);
         Color selection = Color::Rgb(0x263F63);
+        Color control = Color::Rgb(0x232A36);
+        Color control_hover = Color::Rgb(0x2A3342);
+        Color track = Color::Rgb(0x343E4D);
         Color shadow = Color::Rgba(0, 0, 0, 110);
         Color transparent = Color::Rgba(0, 0, 0, 0);
     };

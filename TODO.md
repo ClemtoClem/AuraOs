@@ -119,7 +119,17 @@
 
 ## 4. P1 — Bureau et expérience utilisateur
 
-- [x] **4.0 Affichage adaptatif et écran de démarrage**
+- [x] **4.0 Bibliothèque de widgets C++ et factories**
+  - [x] Tous les widgets SDL-UI portés en classes `ui::Widget`.
+  - [x] Chaque widget expose un `Builder` dérivé de `ui::Builder`.
+  - [x] `ApplyStyle`/`Build` virtuels et `Configure(fn)` pour les factories
+        applicatives.
+  - [x] `ui.builders_tous_les_widgets` : static_assert sur les 46 builders,
+        construction et dessin d'un échantillon.
+  - [ ] Backends réels pour `Image`/`ImageView` (décodeur), `DocView` et
+        coloration syntaxique de `CodeEdit`.
+
+- [x] **4.0 bis Affichage adaptatif et écran de démarrage**
   - [x] Espace logique plafonné à 1920x1080, rapport d'aspect conservé.
   - [x] `PresentScaled` : lettrage centre et mise à l'échelle vers 800x600,
         1080p ou 4K.

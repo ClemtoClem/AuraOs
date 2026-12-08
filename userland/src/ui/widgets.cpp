@@ -16,7 +16,7 @@ bool Container::Add(Widget& child) {
 
 void Container::Arrange(gfx::Rect bounds) {
     Widget::Arrange(bounds);
-    ArrangeChildren(bounds.Inset(m_padding));
+    ArrangeChildren(bounds.Inset(m_style.padding));
 }
 
 void Container::ArrangeChildren(gfx::Rect content) {
@@ -24,7 +24,7 @@ void Container::ArrangeChildren(gfx::Rect content) {
         return;
     }
     const std::int32_t count = static_cast<std::int32_t>(m_count);
-    const std::int32_t gaps = m_gap * (count - 1);
+    const std::int32_t gaps = m_style.gap * (count - 1);
 
     std::int32_t cursor = 0;
     if (m_direction == Direction::Vertical) {
@@ -35,7 +35,7 @@ void Container::ArrangeChildren(gfx::Rect content) {
             const std::int32_t height = last ? content.height - cursor : each;
             m_children[index]->Arrange(
                 gfx::Rect{content.x, content.y + cursor, content.width, height});
-            cursor += height + m_gap;
+            cursor += height + m_style.gap;
         }
     } else {
         const std::int32_t available = content.width - gaps;
@@ -45,12 +45,13 @@ void Container::ArrangeChildren(gfx::Rect content) {
             const std::int32_t width = last ? content.width - cursor : each;
             m_children[index]->Arrange(
                 gfx::Rect{content.x + cursor, content.y, width, content.height});
-            cursor += width + m_gap;
+            cursor += width + m_style.gap;
         }
     }
 }
 
 void Container::Draw(gfx::Canvas& canvas, const Theme& theme) {
+    PaintBackground(canvas, theme);
     for (std::size_t index = 0; index < m_count; ++index) {
         if (m_children[index]->Visible()) {
             m_children[index]->Draw(canvas, theme);
@@ -96,6 +97,7 @@ void Label::Draw(gfx::Canvas& canvas, const Theme& theme) {
     if (!m_visible) {
         return;
     }
+    PaintBackground(canvas, theme);
     const std::int32_t width = gfx::Canvas::TextWidth(m_text.View(), m_scale);
     std::int32_t x = m_bounds.x;
     if (m_centered) {
@@ -127,6 +129,9 @@ void Button::Draw(gfx::Canvas& canvas, const Theme& theme) {
     }
 
     gfx::Color background = m_primary ? theme.palette.accent : theme.palette.surface_alt;
+    if (m_style.background.alpha != 0) {
+        background = m_style.background;
+    }
     if (m_hovered) {
         background = m_primary ? theme.palette.accent_hover
                                : theme.palette.surface_hover;
@@ -221,7 +226,10 @@ void TextInput::Draw(gfx::Canvas& canvas, const Theme& theme) {
     if (!m_visible) {
         return;
     }
-    canvas.FillRoundedRect(m_bounds, theme.radius, theme.palette.surface);
+    PaintBackground(canvas, theme);
+    if (m_style.background.alpha == 0) {
+        canvas.FillRoundedRect(m_bounds, theme.radius, theme.palette.surface);
+    }
     canvas.DrawRoundedRect(m_bounds, theme.radius,
                            m_focused ? theme.palette.accent : theme.palette.border,
                            m_focused ? 2 : 1);
@@ -346,10 +354,11 @@ std::size_t ListView::VisibleRows() const {
 
 void ListView::EnsureSelectionVisible() {
     const std::size_t rows = VisibleRows();
-    if (m_selected < m_scroll) {
-        m_scroll = m_selected;
-    } else if (m_selected >= m_scroll + rows) {
-        m_scroll = m_selected - rows + 1;
+    const std::int32_t selected = static_cast<std::int32_t>(m_selected);
+    if (selected < m_scroll) {
+        m_scroll = selected;
+    } else if (selected >= m_scroll + static_cast<std::int32_t>(rows)) {
+        m_scroll = selected - static_cast<std::int32_t>(rows) + 1;
     }
 }
 
@@ -362,7 +371,7 @@ void ListView::Draw(gfx::Canvas& canvas, const Theme& theme) {
 
     const std::size_t rows = VisibleRows();
     for (std::size_t row = 0; row < rows; ++row) {
-        const std::size_t index = m_scroll + row;
+        const auto index = static_cast<std::size_t>(m_scroll + static_cast<std::int32_t>(row));
         if (index >= m_count) {
             break;
         }
@@ -386,7 +395,7 @@ bool ListView::OnEvent(const Event& event) {
         const std::int32_t relative = event.position.y - m_bounds.y - 4;
         if (relative >= 0) {
             const std::size_t row = static_cast<std::size_t>(relative / 22);
-            const std::size_t index = m_scroll + row;
+            const auto index = static_cast<std::size_t>(m_scroll + static_cast<std::int32_t>(row));
             if (index < m_count) {
                 m_selected = index;
                 EnsureSelectionVisible();
@@ -401,7 +410,7 @@ bool ListView::OnEvent(const Event& event) {
     if (event.type == EventType::Wheel && m_bounds.Contains(event.position)) {
         if (event.wheel > 0 && m_scroll > 0) {
             --m_scroll;
-        } else if (event.wheel < 0 && m_scroll + VisibleRows() < m_count) {
+        } else if (event.wheel < 0 && m_scroll + static_cast<std::int32_t>(VisibleRows()) < static_cast<std::int32_t>(m_count)) {
             ++m_scroll;
         }
         return true;
@@ -422,6 +431,10 @@ bool ListView::OnEvent(const Event& event) {
 }
 
 gfx::Size ListView::Measure(gfx::Size available) const {
+    return gfx::Size{available.width, available.height};
+}
+
+gfx::Size Container::Measure(gfx::Size available) const {
     return gfx::Size{available.width, available.height};
 }
 

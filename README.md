@@ -6336,7 +6336,60 @@ volontairement réduite à un canevas logiciel déterministe.
   curseur. Le bouton de fermeture masque la fenêtre ; le lanceur de la taskbar
   la restaure.
 
-#### Résolution logique et adaptation 4K
+#### Bibliotheque de widgets C++ et factories
+
+Les widgets de SDL-UI ont ete portes dans `userland/include/ui/` et
+`userland/src/ui/` sous forme de classes C++ deterministes. Tous heritent de
+`ui::Widget` et exposent un `Builder` imbrique derive de `ui::Builder`.
+
+```cpp
+ui::Theme theme = ui::Theme::Dark();
+static ui::Button bouton;
+static ui::Label titre;
+
+ui::Button::Builder(bouton, theme)
+    .Text("Valider")
+    .Primary()
+    .OnActivate(&on_validate, contexte)
+    .Configure(&ma_personnalisation)  // fonction applicative arbitraire
+    .Build();
+
+ui::Label::Builder(titre, theme)
+    .Text("AuraOS")
+    .Role(ui::Role::Accent)
+    .Build();
+```
+
+- `ui::Builder` fournit le style commun : nom, taille, flex, marges, padding,
+  gap, couleurs, bordure, rayon, visibilite, clic et changement.
+- `Build()` et `ApplyStyle()` sont **virtuels** : un builder derive peut
+  imposer ses invariants ou surcharger l'application du style.
+- `Configure(fn)` ajoute une fonction personnalisee `fn(Widget&, const Theme&)`
+  apres le style standard. C'est le point d'extension pour les factories
+  applicatives, sans modifier la bibliotheque.
+- Chaque widget a son propre type de builder ; les methodes specifiques sont
+  chainables (`Button::Builder::Text`, `Slider::Builder::Range`,
+  `TerminalView::Builder::Submit`, `Window::Builder::Content`, etc.).
+
+Widgets disponibles :
+
+| Famille | Widgets |
+| --- | --- |
+| Structure | `Container`, `Panel`, `ScrollView`, `Grid`, `Card`, `Expander`, `Spacer`, `Page`, `Navigator` |
+| Texte/action | `Label`, `Button`, `IconButton`, `Icon`, `TextInput`, `Checkbox`, `Switch`, `Toggle`, `RadioButton`, `Slider` |
+| Donnees | `ListView`/`List`, `Tree`, `Table`, `ItemView`, `Chips`, `TabBar`, `PathBar` |
+| Progression | `ProgressBar`, `ScrollBar`, `Digits`, `Ring` |
+| Documents/media | `TextView`, `CodeEdit`, `HexView`, `MdView`, `DocView`, `Image`, `ImageView`, `MiniPlayer`, `RemoteView` |
+| Surcouches | `MenuBar`, `WindowHeader`, `AppBar`, `PopupMenu`, `Dialog`, `Toast` |
+
+Tous les builders sont verifies a la compilation par
+`ui.builders_tous_les_widgets` : un `static_assert` exige que chaque
+`Xxx::Builder` derive de `ui::Builder`. Le meme test construit et dessine un
+echantillon representatif. Les widgets avances fournissent un rendu simplifie
+et stable (pas de decodeur d'image, de PDF ou de coloration syntaxique dans le
+noyau) ; leurs contrats sont prets pour un backend plus riche.
+
+#### Resolution logique et adaptation 4K
 
 Le compositeur reprend le modèle du renderer SDL3 : il dessine dans un espace
 logique, et la présentation adapte cet espace à la résolution physique.

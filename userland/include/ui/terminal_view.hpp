@@ -54,6 +54,22 @@ namespace aura::ui {
         [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
         void SetFocus(bool focused) override;
 
+        class Builder : public ::aura::ui::Builder {
+        public:
+            Builder(TerminalView& widget, const Theme& theme)
+                : ::aura::ui::Builder(widget, theme), m_self(widget) {}
+            Builder& Prompt(core::StringView prompt) {
+                m_self.SetPrompt(prompt);
+                return *this;
+            }
+            Builder& Submit(TerminalView::SubmitCallback callback, void* context) {
+                m_self.SetSubmitCallback(callback, context);
+                return *this;
+            }
+        private:
+            TerminalView& m_self;
+        };
+
     private:
         void NewLine();
         void EnsureLine();

@@ -139,3 +139,121 @@ REGISTER_TEST(ui, adaptation_4k, kernel::test::Phase::Userland, 140) {
     KTEST_EXPECT_EQ(wide.destination.width, 2560);
     KTEST_EXPECT_EQ(wide.destination.height, 1600);
 }
+
+#include "ui/widgets.hpp"
+#include <type_traits>
+
+namespace {
+    template <typename... Types>
+    struct AllWidgetsHaveBuilders {
+        static constexpr bool value =
+            (std::is_base_of_v<ui::Builder, typename Types::Builder> && ...);
+    };
+
+    void OnBuilderClick(void*) {}
+    void OnBuilderChange(void*) {}
+
+    void CustomizeWidget(ui::Widget& widget, const ui::Theme& theme) {
+        widget.SetBackground(theme.palette.surface_hover);
+        widget.SetBorder(theme.palette.accent, 1);
+    }
+
+    void DrawSmoke(ui::Widget& widget, gfx::Canvas& canvas) {
+        const ui::Theme theme = ui::Theme::Dark();
+        widget.Arrange(gfx::Rect{0, 0, 160, 80});
+        widget.Draw(canvas, theme);
+    }
+} /* namespace */
+
+REGISTER_TEST(ui, builders_tous_les_widgets, kernel::test::Phase::Userland, 150) {
+    static_assert(AllWidgetsHaveBuilders<
+                      ui::Container, ui::Panel, ui::ScrollView, ui::Grid, ui::Card,
+                      ui::Expander, ui::Label, ui::Button, ui::IconButton, ui::Icon,
+                      ui::Checkbox, ui::Switch, ui::Slider, ui::TextInput, ui::Toggle,
+                      ui::RadioButton, ui::Spacer, ui::ProgressBar, ui::ScrollBar,
+                      ui::Digits, ui::ListView, ui::Tree, ui::MenuBar, ui::WindowHeader,
+                      ui::AppBar, ui::TabBar, ui::Chips, ui::PathBar, ui::Table,
+                      ui::ItemView, ui::PopupMenu, ui::Dialog, ui::Toast, ui::MiniPlayer,
+                      ui::Ring, ui::CanvasWidget, ui::TextView, ui::CodeEdit,
+                      ui::HexView, ui::MdView, ui::DocView, ui::ImageView, ui::Image,
+                      ui::Page, ui::Navigator, ui::RemoteView>::value,
+                  "chaque widget doit exposer un Builder derive de ui::Builder");
+
+    auto& panel = *new ui::Panel();
+    auto& label = *new ui::Label();
+    auto& button = *new ui::Button();
+    auto& checkbox = *new ui::Checkbox();
+    auto& toggle_switch = *new ui::Switch();
+    auto& slider = *new ui::Slider();
+    auto& toggle = *new ui::Toggle();
+    auto& progress = *new ui::ProgressBar();
+    auto& input = *new ui::TextInput();
+    auto& tree = *new ui::Tree();
+    auto& menu = *new ui::MenuBar();
+    auto& header = *new ui::WindowHeader();
+    auto& tabs = *new ui::TabBar();
+    auto& chips = *new ui::Chips();
+    auto& table = *new ui::Table();
+    auto& items = *new ui::ItemView();
+    auto& textview = *new ui::TextView();
+    auto& codeedit = *new ui::CodeEdit();
+    auto& hexview = *new ui::HexView();
+    auto& mdview = *new ui::MdView();
+    auto& docview = *new ui::DocView();
+    auto& imageview = *new ui::ImageView();
+    auto& image = *new ui::Image();
+    auto& ring = *new ui::Ring();
+    auto& navigator = *new ui::Navigator();
+    auto& remote = *new ui::RemoteView();
+
+    const ui::Theme& theme = ui::Theme::Dark();
+    ui::Panel::Builder(panel, theme).Padding(8).Gap(4).Build();
+    ui::Label::Builder(label, theme).Text("AuraOS").Role(ui::Role::Accent).Build();
+    ui::Button::Builder(button, theme)
+        .Text("OK")
+        .Primary()
+        .OnActivate(&OnBuilderClick, nullptr)
+        .Configure(&CustomizeWidget)
+        .Build();
+    ui::Checkbox::Builder(checkbox, theme).Label("Actif").Checked().Build();
+    ui::Switch::Builder(toggle_switch, theme).Label("Service").On().Build();
+    ui::Slider::Builder(slider, theme).Range(0, 100).Value(42).Build();
+    ui::Toggle::Builder(toggle, theme).Index(0).Build();
+    ui::ProgressBar::Builder(progress, theme).Value(64).ShowText().Build();
+    ui::TextInput::Builder(input, theme).Text("commande").Placeholder("saisir").Build();
+    ui::Tree::Builder(tree, theme).Size(240, 120).Build();
+    ui::MenuBar::Builder(menu, theme).Size(320, 30).Build();
+    ui::WindowHeader::Builder(header, theme).Size(320, 32).Build();
+    ui::TabBar::Builder(tabs, theme).Size(320, 36).Build();
+    ui::Chips::Builder(chips, theme).Size(320, 40).Build();
+    ui::Table::Builder(table, theme).Size(320, 120).Build();
+    ui::ItemView::Builder(items, theme).Size(320, 120).Build();
+    ui::TextView::Builder(textview, theme).Size(320, 120).Build();
+    ui::CodeEdit::Builder(codeedit, theme).Size(320, 120).Build();
+    ui::HexView::Builder(hexview, theme).Size(320, 120).Build();
+    ui::MdView::Builder(mdview, theme).Size(320, 120).Build();
+    ui::DocView::Builder(docview, theme).Size(320, 120).Build();
+    ui::ImageView::Builder(imageview, theme).Size(320, 120).Build();
+    ui::Image::Builder(image, theme).Size(320, 120).Build();
+    ui::Ring::Builder(ring, theme).Size(120, 120).Build();
+    ui::Navigator::Builder(navigator, theme).Size(320, 240).Build();
+    ui::RemoteView::Builder(remote, theme).Size(320, 120).Build();
+
+    KTEST_EXPECT_EQ(label.Text(), core::StringView{"AuraOS"});
+    KTEST_EXPECT_EQ(button.Text(), core::StringView{"OK"});
+    KTEST_EXPECT(checkbox.Checked());
+    KTEST_EXPECT(toggle_switch.IsOn());
+    KTEST_EXPECT_EQ(progress.Value(), 64u);
+
+    gfx::Canvas canvas{g_pixels, 160, 80, 160};
+    canvas.Clear(gfx::Color::Rgb(0x101010));
+    DrawSmoke(button, canvas);
+    DrawSmoke(checkbox, canvas);
+    DrawSmoke(toggle_switch, canvas);
+    DrawSmoke(progress, canvas);
+    DrawSmoke(ring, canvas);
+    DrawSmoke(tabs, canvas);
+    DrawSmoke(chips, canvas);
+    DrawSmoke(textview, canvas);
+    (void)OnBuilderChange;
+}

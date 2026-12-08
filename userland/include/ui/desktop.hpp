@@ -20,6 +20,7 @@
 
 #include "core/text.hpp"
 #include "gfx/canvas.hpp"
+#include "ui/builder.hpp"
 #include "ui/theme.hpp"
 #include "ui/widget.hpp"
 
@@ -52,6 +53,26 @@ namespace aura::ui {
         [[nodiscard]] gfx::Rect ContentBounds() const;
 
         static constexpr std::int32_t CLOSE_SIZE = 18;
+
+        class Builder : public ::aura::ui::Builder {
+        public:
+            Builder(Window& widget, const Theme& theme)
+                : ::aura::ui::Builder(widget, theme), m_self(widget) {}
+            Builder& Title(core::StringView title) {
+                m_self.SetTitle(title);
+                return *this;
+            }
+            Builder& Content(Widget& content) {
+                m_self.SetContent(content);
+                return *this;
+            }
+            Builder& Close(Window::CloseCallback callback, void* context) {
+                m_self.SetCloseCallback(callback, context);
+                return *this;
+            }
+        private:
+            Window& m_self;
+        };
 
     private:
         [[nodiscard]] gfx::Rect TitleBounds() const;

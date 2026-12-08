@@ -2,29 +2,46 @@
 
 /**
  * @file widget.hpp
- * @brief Le contrat commun des composants d'interface.
+ * @brief Contrat commun et etat de style des widgets Aura.
  *
- * ## Composite, pas usine a gaz
- * Un widget sait se mesurer, se placer, se dessiner et consommer un evenement.
- * Les conteneurs detiennent des enfants par pointeur : l'arbre est construit au
- * demarrage et ne change plus, ce qui rend le rendu deterministe et evite toute
- * allocation dans la boucle d'affichage.
+ * Chaque composant herite de `Widget`, possede un `Builder` imbrique qui
+ * herite de `ui::Builder`, et peut surcharger `Arrange`, `Draw`, `OnEvent`,
+ * `Measure` ainsi que les methodes de configuration de son builder.
  *
- * ## Ce que le contrat n'offre pas
- * Pas de `dynamic_cast`, pas de RTTI : le noyau est compile sans, et le
- * userland suit la meme contrainte. Un conteneur qui a besoin de connaitre le
- * type de son enfant passe par un champ explicite, pas par une introspection de
- * type.
+ * L'arbre reste statique : les widgets ne s'allouent pas entre eux. Le builder
+ * configure une instance existante et rend une reference stable. Les methodes
+ * `Builder::ApplyStyle` et `Builder::Build` sont virtuelles : un widget peut
+ * personnaliser l'application de son style sans modifier les autres.
  */
 
 #include <cstdint>
 
+#include "core/text.hpp"
 #include "gfx/canvas.hpp"
 #include "gfx/geometry.hpp"
 #include "ui/event.hpp"
 #include "ui/theme.hpp"
 
 namespace aura::ui {
+
+    enum class Alignment : std::uint8_t { Start, Center, End };
+    enum class Orientation : std::uint8_t { Horizontal, Vertical };
+
+    /// Etat visuel commun a tous les widgets.
+    struct WidgetStyle {
+        gfx::Color background = gfx::Color{0, 0, 0, 0};
+        gfx::Color foreground = gfx::Color::Rgb(0xE6EAF0);
+        gfx::Color border = gfx::Color{0, 0, 0, 0};
+        gfx::Color accent = gfx::Color::Rgb(0x4C9AFF);
+        std::int32_t border_thickness = 0;
+        std::int32_t radius = 0;
+        std::int32_t padding = 0;
+        std::int32_t margin = 0;
+        std::int32_t gap = 0;
+        std::int32_t flex = 0;
+        Alignment align = Alignment::Start;
+        bool wrap = false;
+    };
 
     class Widget {
     public:
@@ -42,7 +59,6 @@ namespace aura::ui {
             return false;
         }
 
-        /// Taille preferee dans l'espace disponible.
         [[nodiscard]] virtual gfx::Size Measure(gfx::Size available) const {
             return gfx::Size{available.width, available.height};
         }
@@ -60,13 +76,78 @@ namespace aura::ui {
         void SetIdentifier(std::uint32_t identifier) { m_identifier = identifier; }
         [[nodiscard]] std::uint32_t Identifier() const { return m_identifier; }
 
+        // --- Nom et style communs ---
+        void SetName(core::StringView name) { m_name.Assign(name); }
+        [[nodiscard]] core::StringView Name() const { return m_name.View(); }
+        [[nodiscard]] const WidgetStyle& Style() const { return m_style; }
+        [[nodiscard]] WidgetStyle& MutableStyle() { return m_style; }
+        void SetStyle(const WidgetStyle& style) { m_style = style; }
+        void SetBackground(gfx::Color color) { m_style.background = color; }
+        void SetForeground(gfx::Color color) { m_style.foreground = color; }
+        void SetAccent(gfx::Color color) { m_style.accent = color; }
+        void SetBorder(gfx::Color color, std::int32_t thickness = 1) {
+            m_style.border = color;
+            m_style.border_thickness = thickness;
+        }
+        void SetRadius(std::int32_t radius) { m_style.radius = radius; }
+        void SetPadding(std::int32_t padding) { m_style.padding = padding; }
+        void SetMargin(std::int32_t margin) { m_style.margin = margin; }
+        void SetGap(std::int32_t gap) { m_style.gap = gap; }
+        void SetFlex(std::int32_t flex) { m_style.flex = flex; }
+        void SetAlignment(Alignment align) { m_style.align = align; }
+        void SetWrap(bool wrap) { m_style.wrap = wrap; }
+
+        // --- Actions generiques ---
+        using Action = void (*)(void* context, Widget& widget);
+        void SetOnClick(Action action, void* context) {
+            m_on_click = action;
+            m_click_context = context;
+        }
+        [[nodiscard]] bool HasOnClick() const { return m_on_click != nullptr; }
+        void SetOnChange(Action action, void* context) {
+            m_on_change = action;
+            m_change_context = context;
+        }
+
+        [[nodiscard]] gfx::Rect ContentBounds() const {
+            return m_bounds.Inset(m_style.padding);
+        }
+
+        void PaintBackground(gfx::Canvas& canvas, const Theme& theme) const {
+            if (m_style.background.alpha != 0) {
+                if (m_style.radius > 0) {
+                    canvas.FillRoundedRect(m_bounds, m_style.radius, m_style.background);
+                } else {
+                    canvas.FillRect(m_bounds, m_style.background);
+                }
+            }
+            if (m_style.border.alpha != 0 && m_style.border_thickness > 0) {
+                canvas.DrawRoundedRect(m_bounds, m_style.radius, m_style.border,
+                                       m_style.border_thickness);
+            }
+            (void)theme;
+        }
+
     protected:
+        void NotifyClick() {
+            if (m_on_click != nullptr) m_on_click(m_click_context, *this);
+        }
+        void NotifyChange() {
+            if (m_on_change != nullptr) m_on_change(m_change_context, *this);
+        }
+
         gfx::Rect m_bounds{};
+        WidgetStyle m_style{};
         bool m_visible = true;
         bool m_enabled = true;
         bool m_focusable = false;
         bool m_focused = false;
         std::uint32_t m_identifier = 0;
+        core::BasicText<48> m_name{};
+        Action m_on_click = nullptr;
+        void* m_click_context = nullptr;
+        Action m_on_change = nullptr;
+        void* m_change_context = nullptr;
     };
 
 } /* namespace aura::ui */

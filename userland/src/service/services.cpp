@@ -126,15 +126,19 @@ namespace {
 
         LogLine("[display] widgets construits\n");
         desktop->Initialise(compositor);
-        terminal->SetPrompt("aura> ");
-        terminal->SetSubmitCallback(&OnTerminalSubmit, nullptr);
+        ui::TerminalView::Builder(*terminal, desktop->GetTheme())
+            .Prompt("aura> ")
+            .Submit(&OnTerminalSubmit, nullptr)
+            .Build();
         terminal->WriteLine("AuraOS 0.2 - shell objets");
         terminal->WriteLine("Tapez help() pour la liste des commandes.");
         terminal->WriteLine("Les services tournent en processus asynchrones.");
         terminal->WriteLine("");
-        window->SetContent(*terminal);
-        window->SetCloseCallback(&OnWindowClose, nullptr);
-        window->SetTitle("Terminal - Aura Shell");
+        ui::Window::Builder(*window, desktop->GetTheme())
+            .Title("Terminal - Aura Shell")
+            .Content(*terminal)
+            .Close(&OnWindowClose, nullptr)
+            .Build();
 
         const std::int32_t chrome = 34 + 44;
         const std::int32_t width = surface_width - 300;
