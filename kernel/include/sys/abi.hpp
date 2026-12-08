@@ -46,6 +46,7 @@ namespace kernel::sys {
         DirectoryList,
         DeviceList,
         DriverList,
+        CpuStats,
         Shutdown,
         Count,
     };
@@ -135,6 +136,17 @@ namespace kernel::sys {
         char name[NAME_CAPACITY]{};
     };
 
+    /// Instantane des compteurs par coeur (maximum MAX_CPUS).
+    inline constexpr std::size_t MAX_CPU_RECORDS = 64;
+
+    struct CpuStats {
+        std::uint32_t count = 0;
+        std::uint32_t online = 0;
+        std::uint64_t interrupts[MAX_CPU_RECORDS]{};
+        std::uint64_t switches[MAX_CPU_RECORDS]{};
+        std::uint64_t idle_ticks[MAX_CPU_RECORDS]{};
+    };
+
     struct ProcessRecord {
         std::uint32_t pid = 0;
         std::uint32_t state = 0;
@@ -176,6 +188,11 @@ namespace kernel::sys {
         return Invoke(Number::DisplayPresent,
                       Args::Of(reinterpret_cast<std::uintptr_t>(pixels), width,
                                height, stride));
+    }
+
+    inline Result CpuInformation(CpuStats& stats) {
+        return Invoke(Number::CpuStats,
+                      Args::Of(reinterpret_cast<std::uintptr_t>(&stats)));
     }
 
     inline Result PollInput(input::Event& event) {

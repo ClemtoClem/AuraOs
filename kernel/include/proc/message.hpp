@@ -35,6 +35,11 @@ namespace kernel::proc {
         Command,
         Response,
         DeviceEvent,
+        AppOpen,
+        AppDamage,
+        AppClose,
+        AppEvent,
+        SettingsChanged,
         Quit,
     };
 
