@@ -6214,7 +6214,7 @@ $ make CPUS=4 QEMU_SMP="-smp 2" ARCH=x86_64 test
 | Terminal | Grille de 256 lignes, saisie, historique, réponse asynchrone | `ui.terminal_saisie` + test manuel |
 | Shell | Lexer, AST, parseur, interpréteur objet, tubes, classes | 9 tests `language.*` |
 | Services | `display`, `shell`, `input`, `device` comme processus séparés | journal série + test graphique |
-| Tests noyau | 310 vérifications sur 314 cas au total (chiffre variable selon arch) | `make test-all` |
+| Tests noyau | 314 cas au total, tous verts sur les trois architectures (le compte varie avec les tests spécifiques à l'architecture) | `make test-all` |
 
 La capture a été prise dans QEMU, avec un framebuffer 800×600×32 fourni par
 GRUB, après saisie d'une commande dans le terminal :
@@ -6385,6 +6385,13 @@ Namespaces disponibles : `system`, `memory`, `file`, `directory`, `device`,
   quelle que soit l'ordre d'édition de liens.
 - **Pas de pointeur caché dans `Value`** : un indice d'arène, donc une copie de
   valeur reste valide.
+- **Console sérialisée** : un `IrqSpinlock` couvre `Print`, `Printf`, `SetColor`,
+  `Clear` et `Status`. Sans lui, deux services qui écrivaient en même temps
+  pouvaient faire dériver l'analyseur ANSI et envoyer un point de code hors des
+  tables de glyphes ; le panic observé à 0x20 venait de là.
+- **Piles de service de 256 Kio** : la valeur de 64 Kio provoquait un
+  débordement intermittent au démarrage de `display` et `shell`. La marge est
+  volontaire tant que le noyau ne pose pas de garde de pile.
 
 ### 6.6. Frontière d'appels système
 
