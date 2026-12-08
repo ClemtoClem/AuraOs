@@ -3,8 +3,17 @@
 #include "kernel/memory.hpp"
 #include "kernel/string.hpp"
 #include "kernel/terminal.hpp"
+#include "memory/sync/lock_guard.hpp"
+#include "memory/sync/spinlock.hpp"
 
 namespace kernel::Console {
+
+namespace {
+    memory::IrqSpinlock g_console_lock;
+}
+
+void SetColorImpl(Color foreground, Color background);
+void VPrintfImpl(const char* format, va_list arguments);
 
 namespace {
 
@@ -143,15 +152,17 @@ namespace {
 } /* namespace */
 
 void Print(const char* text) {
+    const memory::LockGuard guard(g_console_lock);
     EmitString(text);
 }
 
 void PrintLine(const char* text) {
+    const memory::LockGuard guard(g_console_lock);
     EmitString(text);
     Emit('\n');
 }
 
-void VPrintf(const char* format, va_list arguments) {
+void VPrintfImpl(const char* format, va_list arguments) {
     if (format == nullptr) {
         return;
     }
@@ -289,6 +300,11 @@ void VPrintf(const char* format, va_list arguments) {
     }
 }
 
+void VPrintf(const char* format, va_list arguments) {
+    const memory::LockGuard guard(g_console_lock);
+    VPrintfImpl(format, arguments);
+}
+
 void Printf(const char* format, ...) {
     va_list arguments;
     va_start(arguments, format);
@@ -296,7 +312,7 @@ void Printf(const char* format, ...) {
     va_end(arguments);
 }
 
-void SetColor(Color foreground, Color background) {
+void SetColorImpl(Color foreground, Color background) {
     // Deux effets pour un seul appel, et c'est voulu : la séquence ANSI part
     // dans le flux — où un vrai terminal la rend bien mieux que nous — pendant
     // que le moteur retient l'attribut pour les cellules de l'écran texte.
@@ -304,9 +320,15 @@ void SetColor(Color foreground, Color background) {
     EmitAnsiColor(foreground, background);
 }
 
+void SetColor(Color foreground, Color background) {
+    const memory::LockGuard guard(g_console_lock);
+    SetColorImpl(foreground, background);
+}
+
 void Clear(void) {
     // `ESC [ 2 J` efface, `ESC [ H` ramène en haut à gauche. Le moteur les
     // interprète pour la matrice, le terminal les reçoit tels quels.
+    const memory::LockGuard guard(g_console_lock);
     EmitString("\x1b[2J\x1b[H");
 }
 
@@ -334,15 +356,15 @@ ConsoleResult<void> MoveTo(std::uint16_t row, std::uint16_t column) {
 }
 
 void Status(bool success, const char* label) {
-    // Les appels sont qualifiés : Color appartenant à HAL::Console, une
-    // résolution par ADL rendrait HAL::Console::SetColor tout aussi candidate.
+    const memory::LockGuard guard(g_console_lock);
     Emit('[');
-    kernel::Console::SetColor(success ? Color::LightGreen : Color::LightRed, Color::Black);
-    Print(success ? "  OK  " : "FAILED");
-    kernel::Console::SetColor(Color::LightGray, Color::Black);
+    SetColorImpl(success ? Color::LightGreen : Color::LightRed, Color::Black);
+    EmitString(success ? "  OK  " : "FAILED");
+    SetColorImpl(Color::LightGray, Color::Black);
     Emit(']');
     Emit(' ');
-    PrintLine(label);
+    EmitString(label);
+    Emit('\n');
 }
 
 namespace {
