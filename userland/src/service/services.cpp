@@ -371,7 +371,9 @@ namespace {
 
         std::uint8_t previous_buttons = 0;
         std::uint64_t last_clock = 0;
-        std::uint64_t last_draw = 0;
+        std::uint64_t last_status = 0;
+        core::BasicText<16> displayed_clock{};
+        constexpr std::uint64_t STATUS_PERIOD_MS = 5000;
         gfx::FramePacer pacer;
         pacer.Configure(settings.vsync ? gfx::VSyncMode::EveryRefresh
                                        : gfx::VSyncMode::Disabled);
@@ -486,49 +488,59 @@ namespace {
                     clock.Append(':');
                     if (date.minute < 10) clock.Append('0');
                     clock.AppendUnsigned(date.minute);
-                    desktop->SetClock(clock.View());
+                    // Le texte ne change qu'une fois par minute : inutile de
+                    // recomposer tout le bureau a chaque seconde.
+                    if (!clock.Equals(displayed_clock.View())) {
+                        displayed_clock.Assign(clock.View());
+                        desktop->SetClock(clock.View());
+                        dirty = true;
+                    }
                 }
 
-                kernel::sys::MemoryInfo memory;
-                if (kernel::sys::Memory(memory).IsOk()) {
-                    core::BasicText<64> text;
-                    text.Append("memoire libre : ");
-                    text.AppendUnsigned(memory.free_pages * 4096 / (1024 * 1024));
-                    text.Append(" Mio");
-                    desktop->SetMemory(text.View());
-                }
-                core::BasicText<48> uptime;
-                uptime.Append("uptime : ");
-                uptime.AppendUnsigned(now / 1000);
-                uptime.Append(" s");
-                desktop->SetUptime(uptime.View());
+                if (last_status == 0 ||
+                    now - last_status >= STATUS_PERIOD_MS) {
+                    last_status = now;
 
-                std::uint32_t processes = 0;
-                kernel::sys::ProcessRecord record;
-                while (kernel::sys::Invoke(kernel::sys::Number::ProcessList,
-                                           kernel::sys::Args::Of(
-                                               processes,
-                                               reinterpret_cast<std::uintptr_t>(&record)))
-                           .value != 0) {
-                    ++processes;
+                    kernel::sys::MemoryInfo memory;
+                    if (kernel::sys::Memory(memory).IsOk()) {
+                        core::BasicText<64> text;
+                        text.Append("memoire libre : ");
+                        text.AppendUnsigned(memory.free_pages * 4096 / (1024 * 1024));
+                        text.Append(" Mio");
+                        desktop->SetMemory(text.View());
+                    }
+                    core::BasicText<48> uptime;
+                    uptime.Append("uptime : ");
+                    uptime.AppendUnsigned(now / 1000);
+                    uptime.Append(" s");
+                    desktop->SetUptime(uptime.View());
+
+                    std::uint32_t processes = 0;
+                    kernel::sys::ProcessRecord record;
+                    while (kernel::sys::Invoke(kernel::sys::Number::ProcessList,
+                                               kernel::sys::Args::Of(
+                                                   processes,
+                                                   reinterpret_cast<std::uintptr_t>(&record)))
+                               .value != 0) {
+                        ++processes;
+                    }
+                    std::uint32_t devices = 0;
+                    kernel::sys::DeviceRecord device;
+                    while (kernel::sys::Invoke(kernel::sys::Number::DeviceList,
+                                               kernel::sys::Args::Of(
+                                                   devices,
+                                                   reinterpret_cast<std::uintptr_t>(&device)))
+                               .value != 0) {
+                        ++devices;
+                    }
+                    desktop->SetProcessCount(processes);
+                    desktop->SetDeviceCount(devices);
+                    PruneAppWindows();
+                    dirty = true;
                 }
-                std::uint32_t devices = 0;
-                kernel::sys::DeviceRecord device;
-                while (kernel::sys::Invoke(kernel::sys::Number::DeviceList,
-                                           kernel::sys::Args::Of(
-                                               devices,
-                                               reinterpret_cast<std::uintptr_t>(&device)))
-                           .value != 0) {
-                    ++devices;
-                }
-                desktop->SetProcessCount(processes);
-                desktop->SetDeviceCount(devices);
-                PruneAppWindows();
-                dirty = true;
             }
 
-            if (dirty || now - last_draw >= 250) {
-                last_draw = now;
+            if (dirty) {
                 desktop->Draw();
                 DrawLauncher(compositor, desktop->GetTheme());
                 const auto presented = kernel::sys::Present(
@@ -546,7 +558,13 @@ namespace {
 
             const std::uint64_t before_sleep = static_cast<std::uint64_t>(
                 kernel::sys::UptimeMs().value);
-            const std::uint64_t delay = pacer.DelayMs(before_sleep);
+            std::uint64_t delay = pacer.DelayMs(before_sleep);
+            // Au repos, ne pas reveiller le compositeur a chaque milliseconde :
+            // 60 Hz suffisent pour livrer une entree avec une latence percue
+            // nulle, sans redessiner une image identique.
+            if (!dirty && delay < 16) {
+                delay = 16;
+            }
             (void)kernel::sys::Sleep(delay == 0 ? 1 : delay);
         }
 
@@ -578,7 +596,10 @@ namespace {
         while (!process.StopRequested()) {
             kernel::proc::Message message;
             if (!process.Box().TryReceive(message)) {
-                (void)kernel::sys::Yield();
+                // Dormir plutot que tourner en Yield : le service de shell est
+                // presque toujours inactif et ne doit pas reveiller le noyau
+                // cent fois par seconde.
+                (void)kernel::sys::Sleep(16);
                 continue;
             }
             if (message.kind != kernel::proc::MessageKind::Command) {

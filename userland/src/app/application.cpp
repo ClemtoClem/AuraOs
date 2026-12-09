@@ -120,6 +120,14 @@ bool Context::SendTo(kernel::proc::Pid pid, const kernel::proc::Message& message
 }
 
 void Context::Damage() {
+    m_damage_pending = true;
+}
+
+void Context::FlushDamage() {
+    if (!m_damage_pending) {
+        return;
+    }
+    m_damage_pending = false;
     kernel::proc::Message message;
     message.kind = kernel::proc::MessageKind::AppDamage;
     message.a = reinterpret_cast<std::uintptr_t>(m_canvas.Pixels());
@@ -147,6 +155,9 @@ bool Context::OpenWindow(core::StringView title) {
     message.b = static_cast<std::uint64_t>(m_width);
     message.c = static_cast<std::uint64_t>(m_height);
     message.SetText(title.Data());
+    // Une (re)ouverture de fenetre peut reinitialiser la surface cote
+    // compositeur : l'application doit redessiner avant de signaler son damage.
+    m_damage_pending = true;
     return SendDisplay(message);
 }
 
@@ -275,15 +286,22 @@ void Run(Context& context, Application& application) {
                     event.wheel = static_cast<std::int32_t>(
                         static_cast<std::int64_t>(message.d));
                 }
-                (void)application.OnEvent(event);
+                if (application.OnEvent(event)) {
+                    context.Damage();
+                }
             } else {
                 application.OnMessage(message);
             }
         }
 
         application.OnTick(static_cast<std::uint64_t>(kernel::sys::UptimeMs().value));
-        application.Draw(canvas);
-        context.Damage();
+
+        // Dessiner uniquement sur demande : une application au repos ne doit
+        // ni consommer de CPU ni reveiller le compositeur 60 fois par seconde.
+        if (context.NeedsRedraw()) {
+            application.Draw(canvas);
+            context.FlushDamage();
+        }
         (void)kernel::sys::Sleep(16);
     }
     context.RequestClose();

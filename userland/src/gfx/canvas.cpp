@@ -148,7 +148,9 @@ void Canvas::WritePixel(std::int32_t x, std::int32_t y, Color color,
                                  static_cast<std::size_t>(target_x)];
     std::uint32_t alpha = color.alpha;
     alpha = (alpha * static_cast<std::uint32_t>(m_draw_alpha)) / 255u;
-    if (mode == BlendMode::None) {
+    if (mode == BlendMode::None ||
+        (mode == BlendMode::Blend && alpha == 255u)) {
+        // Opaque : le resultat du melange est la source elle-meme.
         destination = color.Xrgb();
         return;
     }
@@ -218,6 +220,30 @@ void Canvas::FillRect(Rect<std::int32_t> rect, Color color) {
     if (clipped.Empty()) {
         return;
     }
+    // Cas courant d'un rectangle opaque sans viewport : ecrire la ligne
+    // directement evite quatre tests par pixel. Le fond du bureau, les barres
+    // et les glyphes passent tous par ici.
+    if (!m_viewport_set && m_pixels != nullptr &&
+        (m_blend_mode == BlendMode::None ||
+         (m_blend_mode == BlendMode::Blend && color.alpha == 255 &&
+          m_draw_alpha == 255))) {
+        const Rect<std::int32_t> target =
+            Rect<std::int32_t>::Intersection(clipped, m_clip);
+        if (target.Empty()) {
+            return;
+        }
+        const std::uint32_t value = color.Xrgb();
+        for (std::int32_t y = target.y; y < target.Bottom(); ++y) {
+            std::uint32_t* row = m_pixels +
+                                 static_cast<std::size_t>(y) *
+                                     static_cast<std::size_t>(m_stride) +
+                                 static_cast<std::size_t>(target.x);
+            for (std::int32_t x = 0; x < target.width; ++x) {
+                row[x] = value;
+            }
+        }
+        return;
+    }
     for (std::int32_t y = clipped.y; y < clipped.Bottom(); ++y) {
         for (std::int32_t x = clipped.x; x < clipped.Right(); ++x) {
             WritePixel(x, y, color, m_blend_mode);
@@ -228,6 +254,13 @@ void Canvas::FillRect(Rect<std::int32_t> rect, Color color) {
 void Canvas::FillRectBlend(Rect<std::int32_t> rect, Color color) {
     const Rect<std::int32_t> clipped = EffectiveRect(rect);
     if (clipped.Empty()) {
+        return;
+    }
+    if (!m_viewport_set && m_pixels != nullptr &&
+        (m_blend_mode == BlendMode::None ||
+         (m_blend_mode == BlendMode::Blend && color.alpha == 255 &&
+          m_draw_alpha == 255))) {
+        FillRect(rect, color);
         return;
     }
     for (std::int32_t y = clipped.y; y < clipped.Bottom(); ++y) {

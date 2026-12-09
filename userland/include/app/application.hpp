@@ -59,8 +59,17 @@ namespace aura::app {
         bool SendShell(const kernel::proc::Message& message);
         bool SendTo(kernel::proc::Pid pid, const kernel::proc::Message& message);
 
-        /// Signale que la surface a change.
+        /// Signale que la surface a change. Le dessin et l'envoi de
+        /// `AppDamage` sont differes a la fin du tour de boucle, pour que le
+        /// compositeur ne lise jamais une surface a moitie mise a jour.
         void Damage();
+
+        /// Vrai si un redessin est en attente.
+        [[nodiscard]] bool NeedsRedraw() const { return m_damage_pending; }
+
+        /// Envoie `AppDamage` si un redessin a ete demande, puis efface le
+        /// drapeau. A appeler apres `Application::Draw`.
+        void FlushDamage();
 
         /// Ouvre la fenetre correspondant a la surface.
         bool OpenWindow(core::StringView title);
@@ -76,6 +85,7 @@ namespace aura::app {
         kernel::proc::Pid m_display;
         core::BasicText<96> m_title{};
         core::BasicText<128> m_argument{};
+        bool m_damage_pending = true;
     };
 
     /// Enregistrement par section.

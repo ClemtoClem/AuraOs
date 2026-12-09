@@ -507,6 +507,7 @@ void MediaApplication::OnTick(std::uint64_t uptime_ms) {
         uptime_ms - m_last_slide >= SLIDESHOW_PERIOD_MS) {
         NextImage(true);
         UpdateStatus();
+        m_context.Damage();
     }
 }
 
