@@ -6419,6 +6419,11 @@ diaporama des images du repertoire. Les formats audio et video sont reconnus
 mais restent en attente d'un backend noyau. Un degrade d'exemple est cree dans
 `/tmp/aura.bmp` au premier lancement.
 
+L'Explorateur (`applications/explorer`) navigue dans l'arborescence, ouvre un
+fichier par l'application associee (avec modal si plusieurs candidats), cree des
+dossiers, supprime et copie recursivement, et cree ou extrait des archives TAR
+non compressees. Les raccourcis Entree, Retour arriere et Suppr sont actifs.
+
 #### Protocole de messages
 
 | Champ | Usage |

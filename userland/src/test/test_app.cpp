@@ -47,6 +47,14 @@ REGISTER_TEST(app, registre_parametres, kernel::test::Phase::Userland, 409) {
     KTEST_EXPECT(settings->entry != nullptr);
 }
 
+REGISTER_TEST(app, registre_explorateur, kernel::test::Phase::Userland, 406) {
+    const app::Descriptor* explorer = app::Find(core::StringView{"explorer"});
+    KTEST_ASSERT(explorer != nullptr);
+    KTEST_EXPECT_EQ(core::StringView{explorer->name},
+                    core::StringView{"Explorateur"});
+    KTEST_EXPECT(explorer->entry != nullptr);
+}
+
 REGISTER_TEST(app, registre_multimedia, kernel::test::Phase::Userland, 407) {
     const app::Descriptor* media = app::Find(core::StringView{"media"});
     KTEST_ASSERT(media != nullptr);

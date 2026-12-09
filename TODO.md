@@ -215,9 +215,20 @@
   - [ ] Décodeurs PNG/JPEG, audio et vidéo réels (backend noyau absent).
   - [ ] Lecture des fichiers depuis l'explorateur et les associations.
 
-- [ ] **4.2 septies Autres applications**
-  - [ ] Explorateur de fichiers (ListView + Terminal).
+- [~] **4.2 septies Application Explorateur** (`dev/app-explorer`)
+  - [x] Navigation par listes, parent, clavier et double-clic.
+  - [x] Ouverture par application associee, modal si plusieurs candidats.
+  - [x] Création de dossier, suppression récursive, copie/collage récursif.
+  - [x] Création et extraction d'archives TAR (fichiers et répertoires).
+  - [x] Suit le thème système.
+  - [x] Test `app.registre_explorateur`.
+  - [ ] Renommage avec saisie de nom et glisser-déposer.
+  - [ ] Test automatisé du format TAR (les opérations sont vérifiées en QEMU).
+  - [ ] Compression gzip/zip.
+
+- [ ] **4.2 octies Finitions**
   - [ ] Test : chaque application s'ouvre par le lanceur et se ferme.
+  - [ ] Sélection des applications par défaut éditable.
 
 - [ ] **4.3 Thème et accessibilité**
   - [ ] Thème clair/sombre à chaud, contraste suffisant.
