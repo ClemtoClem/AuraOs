@@ -45,6 +45,7 @@ namespace {
         kernel::proc::Pid pid{};
         std::int32_t surface_width = 0;
         std::int32_t surface_height = 0;
+        const std::uint32_t* draw_sequence = nullptr;
     };
 
     alignas(ui::Window) std::uint8_t g_app_window_storage[MAX_APP_WINDOWS][
@@ -233,6 +234,7 @@ namespace {
         app_window.pid = kernel::proc::Pid{};
         app_window.surface_width = 0;
         app_window.surface_height = 0;
+        app_window.draw_sequence = nullptr;
     }
 
     [[nodiscard]] bool OpenAppWindow(const kernel::proc::Message& message) {
@@ -244,8 +246,12 @@ namespace {
                     reinterpret_cast<const std::uint32_t*>(message.a),
                     static_cast<std::int32_t>(message.b),
                     static_cast<std::int32_t>(message.c));
+                existing->view->SetDrawSequence(
+                    reinterpret_cast<const std::uint32_t*>(message.d));
                 existing->surface_width = static_cast<std::int32_t>(message.b);
                 existing->surface_height = static_cast<std::int32_t>(message.c);
+                existing->draw_sequence =
+                    reinterpret_cast<const std::uint32_t*>(message.d);
                 existing->window->SetTitle(core::StringView{message.text});
                 g_desktop->Focus(*existing->window);
             }
@@ -268,6 +274,8 @@ namespace {
         view->SetSurface(reinterpret_cast<const std::uint32_t*>(message.a),
                          static_cast<std::int32_t>(message.b),
                          static_cast<std::int32_t>(message.c));
+        view->SetDrawSequence(
+            reinterpret_cast<const std::uint32_t*>(message.d));
         view->SetEventCallback(&ForwardAppEvent, free_slot);
         ui::Window::Builder(*window, g_desktop->GetTheme())
             .Title(core::StringView{message.text})
@@ -294,6 +302,8 @@ namespace {
         free_slot->pid = pid;
         free_slot->surface_width = static_cast<std::int32_t>(message.b);
         free_slot->surface_height = static_cast<std::int32_t>(message.c);
+        free_slot->draw_sequence =
+            reinterpret_cast<const std::uint32_t*>(message.d);
         g_desktop->SetLauncherWindow(*window);
 
         const gfx::Rect<std::int32_t> content = window->ContentBounds();

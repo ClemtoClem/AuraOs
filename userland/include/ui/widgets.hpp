@@ -1178,6 +1178,9 @@ namespace aura::ui {
             m_surface_width = width;
             m_surface_height = height;
         }
+        void SetDrawSequence(const std::uint32_t* sequence) {
+            m_sequence = sequence;
+        }
         void SetEventCallback(EventFn callback, void* context) {
             m_event = callback;
             m_event_context = context;
@@ -1190,6 +1193,7 @@ namespace aura::ui {
         const std::uint32_t* m_pixels = nullptr;
         std::int32_t m_surface_width = 0;
         std::int32_t m_surface_height = 0;
+        const std::uint32_t* m_sequence = nullptr;
         EventFn m_event = nullptr;
         void* m_event_context = nullptr;
         AURA_DEFAULT_WIDGET_BUILDER(SurfaceView);

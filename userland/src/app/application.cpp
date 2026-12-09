@@ -145,6 +145,7 @@ void Context::FlushDamage() {
     kernel::proc::Message message;
     message.kind = kernel::proc::MessageKind::AppDamage;
     message.a = reinterpret_cast<std::uintptr_t>(m_canvas.Pixels());
+    message.d = reinterpret_cast<std::uintptr_t>(&m_draw_sequence);
     (void)SendDisplay(message);
 }
 
@@ -168,6 +169,7 @@ bool Context::OpenWindow(core::StringView title) {
     message.a = reinterpret_cast<std::uintptr_t>(m_canvas.Pixels());
     message.b = static_cast<std::uint64_t>(m_width);
     message.c = static_cast<std::uint64_t>(m_height);
+    message.d = reinterpret_cast<std::uintptr_t>(&m_draw_sequence);
     message.SetText(title.Data());
     // Une (re)ouverture de fenetre peut reinitialiser la surface cote
     // compositeur : l'application doit redessiner avant de signaler son damage.
@@ -310,7 +312,9 @@ void Run(Context& context, Application& application) {
         // Dessiner uniquement sur demande : une application au repos ne doit
         // ni consommer de CPU ni reveiller le compositeur 60 fois par seconde.
         if (context.NeedsRedraw()) {
+            context.BeginDraw();
             application.Draw(canvas);
+            context.EndDraw();
             context.FlushDamage();
         }
         (void)kernel::sys::Sleep(16);

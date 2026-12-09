@@ -69,8 +69,20 @@ namespace aura::app {
         /// compositeur ne lise jamais une surface a moitie mise a jour.
         void Damage();
 
-        /// Vrai si un redessin est en attente.
+        /// Signale qu'un redessin est en attente...
         [[nodiscard]] bool NeedsRedraw() const { return m_damage_pending; }
+
+        /// Encadre un dessin par le compteur de sequence : le compositeur peut
+        /// ainsi detecter une surface en cours de mise a jour.
+        void BeginDraw() {
+            __atomic_fetch_add(&m_draw_sequence, 1, __ATOMIC_ACQ_REL);
+        }
+        void EndDraw() {
+            __atomic_fetch_add(&m_draw_sequence, 1, __ATOMIC_RELEASE);
+        }
+        [[nodiscard]] const std::uint32_t* DrawSequence() const {
+            return &m_draw_sequence;
+        }
 
         /// Envoie `AppDamage` si un redessin a ete demande, puis efface le
         /// drapeau. A appeler apres `Application::Draw`.
@@ -91,6 +103,7 @@ namespace aura::app {
         core::BasicText<96> m_title{};
         core::BasicText<128> m_argument{};
         bool m_damage_pending = true;
+        std::uint32_t m_draw_sequence = 0;
     };
 
     /// Enregistrement par section.
