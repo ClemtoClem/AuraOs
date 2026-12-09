@@ -259,9 +259,10 @@
   - [x] Ombres portees par couches (blur, spread, offset).
   - [x] ResolveFonts recursif avec bornes min/max.
   - [x] Flex shrink iteratif avec freezing min/max.
-  - [x] Parametres, Moniteur, Multimedia, Editeur et Terminal migres vers
-        Ui/NodeBuilder (arene, IDs, en-tete, CanvasView).
-  - [ ] Migrer Explorateur vers Ui/NodeBuilder.
+  - [x] Parametres, Moniteur, Multimedia, Editeur, Terminal et Explorateur
+        migres vers Ui/NodeBuilder (arene, IDs, en-tete, CanvasView).
+  - [x] Toutes les applications ont leur arbre Ui. Les contenus specialises
+        restent des CanvasView/TerminalView.
 
 - [ ] **4.2 octies Finitions**
   - [ ] Test : chaque application s'ouvre par le lanceur et se ferme.

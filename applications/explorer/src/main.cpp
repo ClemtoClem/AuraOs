@@ -11,6 +11,7 @@
 #include "config/settings.hpp"
 #include "core/text.hpp"
 #include "sys/abi.hpp"
+#include "ui/factory.hpp"
 #include "ui/theme.hpp"
 
 namespace {
@@ -51,6 +52,19 @@ namespace {
         void Refresh();
         void Open(core::StringView path);
         void GoParent();
+        void Build();
+        void ApplyTheme();
+        static void DrawBody(void* context, gfx::Canvas& canvas,
+                             gfx::Rect<std::int32_t> bounds, const ui::Theme& theme);
+        static bool HandleBody(void* context, const ui::Event& event);
+        static void OnParent(void* context, ui::Widget&);
+        static void OnOpen(void* context, ui::Widget&);
+        static void OnNew(void* context, ui::Widget&);
+        static void OnDelete(void* context, ui::Widget&);
+        static void OnCopy(void* context, ui::Widget&);
+        static void OnPaste(void* context, ui::Widget&);
+        static void OnArchive(void* context, ui::Widget&);
+        static void OnExtract(void* context, ui::Widget&);
         void OpenSelected();
         void CreateFolder();
         void DeleteSelected();
@@ -60,7 +74,6 @@ namespace {
         void ExtractSelected();
         void Select(std::size_t index, bool double_click);
         void SetStatus(core::StringView text);
-        [[nodiscard]] gfx::Rect<std::int32_t> Button(std::size_t index) const;
         [[nodiscard]] gfx::Rect<std::int32_t> ListArea() const;
         [[nodiscard]] std::int32_t VisibleRows() const;
         [[nodiscard]] std::uint64_t Now() const;
@@ -91,6 +104,13 @@ namespace {
         ui::Theme m_theme = ui::Theme::Dark();
         std::uint64_t m_last_theme = 0;
         char m_copy_buffer[MAX_COPY]{};
+        alignas(16) unsigned char m_arena[64 * 1024]{};
+        ui::Ui m_ui;
+        ui::Widget* m_root_widget = nullptr;
+        ui::Widget* m_header_widget = nullptr;
+        ui::Widget* m_status_widget = nullptr;
+        gfx::Rect<std::int32_t> m_body_bounds{};
+        gfx::Rect<std::int32_t> m_list_bounds{};
     };
 
     [[nodiscard]] bool IsDirectoryKind(std::uint32_t kind) {
@@ -195,10 +215,13 @@ namespace {
 
 } /* namespace */
 
-ExplorerApplication::ExplorerApplication(app::Context& context) : m_context(context) {
+ExplorerApplication::ExplorerApplication(app::Context& context)
+    : m_context(context), m_ui(m_arena, sizeof(m_arena), ui::Theme::Dark()) {
     config::SystemSettings settings;
     (void)config::LoadSettings(settings);
     m_theme = ui::Theme::Named(core::StringView{settings.theme});
+    m_ui.SetTheme(m_theme);
+    Build();
     const core::StringView argument = context.Argument();
     if (!argument.Empty()) {
         kernel::sys::FileStat stat;
@@ -215,18 +238,175 @@ std::uint64_t ExplorerApplication::Now() const {
     return static_cast<std::uint64_t>(kernel::sys::UptimeMs().value);
 }
 
-void ExplorerApplication::SetStatus(core::StringView text) {
-    m_status.Assign(text);
+void ExplorerApplication::Build() {
+    ui::NodeBuilder root = ui::Box()
+                               .Background(m_theme.palette.background)
+                               .Ref(m_root_widget);
+    root.Add(ui::Column()
+                 .Padding(6)
+                 .Gap(4)
+                 .Background(m_theme.palette.surface)
+                 .Ref(m_header_widget)
+                 .Children({
+                     ui::Row().Gap(4).Grow(1).Children({
+                         ui::factory::Button("Parent")
+                             .OnClick(&ExplorerApplication::OnParent, this)
+                             .Grow(1),
+                         ui::factory::Button("Ouvrir")
+                             .OnClick(&ExplorerApplication::OnOpen, this)
+                             .Grow(1),
+                         ui::factory::Button("Nouveau")
+                             .OnClick(&ExplorerApplication::OnNew, this)
+                             .Grow(1),
+                         ui::factory::Button("Suppr")
+                             .OnClick(&ExplorerApplication::OnDelete, this)
+                             .Grow(1),
+                     }),
+                     ui::Row().Gap(4).Grow(1).Children({
+                         ui::factory::Button("Copier")
+                             .OnClick(&ExplorerApplication::OnCopy, this)
+                             .Grow(1),
+                         ui::factory::Button("Coller")
+                             .OnClick(&ExplorerApplication::OnPaste, this)
+                             .Grow(1),
+                         ui::factory::Button("Archiver")
+                             .OnClick(&ExplorerApplication::OnArchive, this)
+                             .Grow(1),
+                         ui::factory::Button("Extraire")
+                             .OnClick(&ExplorerApplication::OnExtract, this)
+                             .Grow(1),
+                     }),
+                 }));
+    root.Add(ui::factory::Canvas(&ExplorerApplication::DrawBody,
+                                 &ExplorerApplication::HandleBody, this)
+                 .Grow(1));
+    root.Add(ui::Text("").Margin(4).Ref(m_status_widget));
+    m_ui.Root(root);
 }
 
-gfx::Rect<std::int32_t> ExplorerApplication::Button(std::size_t index) const {
-    return gfx::Rect<std::int32_t>{8 + static_cast<std::int32_t>(index) * (BUTTON_WIDTH + 2), 6,
-                     BUTTON_WIDTH, 24};
+void ExplorerApplication::ApplyTheme() {
+    m_ui.SetTheme(m_theme);
+    if (m_root_widget != nullptr) m_root_widget->SetBackground(m_theme.palette.background);
+    if (m_header_widget != nullptr) m_header_widget->SetBackground(m_theme.palette.surface);
+    if (m_root_widget != nullptr) m_root_widget->InvalidateLayout();
+}
+
+void ExplorerApplication::DrawBody(void* context, gfx::Canvas& canvas,
+                                   gfx::Rect<std::int32_t> bounds,
+                                   const ui::Theme& theme) {
+    auto* application = static_cast<ExplorerApplication*>(context);
+    application->m_body_bounds = bounds;
+    canvas.FillRect(bounds, theme.palette.background);
+    const gfx::Rect<std::int32_t> pathbar{bounds.x, bounds.y, bounds.width, PATHBAR};
+    canvas.FillRect(pathbar, theme.palette.surface_alt);
+    canvas.DrawTextClipped(gfx::Rect<std::int32_t>{pathbar.x + 8, pathbar.y + 5,
+                                                   pathbar.width - 200, 16},
+                           pathbar.x + 8, pathbar.y + 5,
+                           application->m_path.View(), theme.palette.text);
+    core::BasicText<48> count;
+    count.AppendUnsigned(application->m_count);
+    count.Append(" element(s)");
+    canvas.DrawText(pathbar.Right() - 140, pathbar.y + 5, count.View(),
+                    theme.palette.text_dim);
+
+    application->m_list_bounds = gfx::Rect<std::int32_t>{
+        bounds.x + 8, bounds.y + PATHBAR + 6, bounds.width - 16,
+        bounds.height - PATHBAR - 10};
+    canvas.FillRect(application->m_list_bounds, theme.palette.surface);
+    const std::int32_t rows = application->VisibleRows();
+    for (std::int32_t row = 0; row < rows; ++row) {
+        const std::size_t index = application->m_scroll +
+                                  static_cast<std::size_t>(row);
+        if (index >= application->m_count) break;
+        const gfx::Rect<std::int32_t> line{
+            application->m_list_bounds.x,
+            application->m_list_bounds.y + row * ROW_HEIGHT,
+            application->m_list_bounds.width, ROW_HEIGHT};
+        if (index == application->m_selection) {
+            canvas.FillRect(line, theme.palette.selection);
+        }
+        const bool directory =
+            IsDirectoryKind(application->m_entries[index].kind);
+        canvas.DrawText(line.x + 10, line.y + 2, directory ? "[D]" : "   ",
+                        theme.palette.accent);
+        canvas.DrawTextClipped(
+            gfx::Rect<std::int32_t>{line.x + 40, line.y + 2, line.width - 170,
+                                    16},
+            line.x + 40, line.y + 2,
+            core::StringView{application->m_entries[index].name},
+            theme.palette.text);
+        if (!directory) {
+            core::BasicText<32> size;
+            size.AppendUnsigned(application->m_entries[index].size);
+            size.Append(" o");
+            canvas.DrawTextClipped(
+                gfx::Rect<std::int32_t>{line.Right() - 120, line.y + 2, 110, 16},
+                line.Right() - 120, line.y + 2, size.View(),
+                theme.palette.text_dim);
+        }
+        canvas.FillRect(
+            gfx::Rect<std::int32_t>{line.x, line.Bottom() - 1, line.width, 1},
+            theme.palette.border);
+    }
+}
+
+bool ExplorerApplication::HandleBody(void* context, const ui::Event& event) {
+    auto* application = static_cast<ExplorerApplication*>(context);
+    if (!application->m_list_bounds.Contains(event.position)) return false;
+    if (event.type == ui::EventType::MouseDown) {
+        const std::size_t row = static_cast<std::size_t>(
+            (event.position.y - application->m_list_bounds.y) / ROW_HEIGHT);
+        const std::size_t index = application->m_scroll + row;
+        if (index < application->m_count) application->Select(index, false);
+        return true;
+    }
+    return false;
+}
+
+void ExplorerApplication::OnParent(void* context, ui::Widget&) {
+    static_cast<ExplorerApplication*>(context)->GoParent();
+}
+
+void ExplorerApplication::OnOpen(void* context, ui::Widget&) {
+    auto* application = static_cast<ExplorerApplication*>(context);
+    application->OpenSelected();
+    application->m_context.Damage();
+}
+
+void ExplorerApplication::OnNew(void* context, ui::Widget&) {
+    static_cast<ExplorerApplication*>(context)->CreateFolder();
+}
+
+void ExplorerApplication::OnDelete(void* context, ui::Widget&) {
+    static_cast<ExplorerApplication*>(context)->DeleteSelected();
+}
+
+void ExplorerApplication::OnCopy(void* context, ui::Widget&) {
+    static_cast<ExplorerApplication*>(context)->CopySelected();
+}
+
+void ExplorerApplication::OnPaste(void* context, ui::Widget&) {
+    static_cast<ExplorerApplication*>(context)->Paste();
+}
+
+void ExplorerApplication::OnArchive(void* context, ui::Widget&) {
+    static_cast<ExplorerApplication*>(context)->ArchiveSelected();
+}
+
+void ExplorerApplication::OnExtract(void* context, ui::Widget&) {
+    static_cast<ExplorerApplication*>(context)->ExtractSelected();
+}
+
+void ExplorerApplication::SetStatus(core::StringView text) {
+    m_status.Assign(text);
+    if (m_status_widget != nullptr) {
+        static_cast<ui::Label*>(m_status_widget)->SetText(m_status.View());
+        m_status_widget->InvalidateLayout();
+    }
 }
 
 gfx::Rect<std::int32_t> ExplorerApplication::ListArea() const {
-    return gfx::Rect<std::int32_t>{8, TOOLBAR + PATHBAR + 8, m_context.Width() - 16,
-                     m_context.Height() - TOOLBAR - PATHBAR - 8 - STATUS - 6};
+    return m_list_bounds;
 }
 
 std::int32_t ExplorerApplication::VisibleRows() const {
@@ -802,89 +982,31 @@ bool ExplorerApplication::ExtractArchive(core::StringView archive,
 // ============================================================================
 
 void ExplorerApplication::Draw(gfx::Canvas& canvas) {
-    const ui::Theme& theme = m_theme;
-    const std::int32_t width = m_context.Width();
-    const std::int32_t height = m_context.Height();
-    canvas.Clear(theme.palette.background);
-
-    canvas.FillRect(gfx::Rect<std::int32_t>{0, 0, width, TOOLBAR}, theme.palette.surface);
-    canvas.FillRect(gfx::Rect<std::int32_t>{0, TOOLBAR - 1, width, 1}, theme.palette.border);
-    const char* labels[] = {"Parent", "Ouvrir", "Nouveau", "Suppr",
-                            "Copier", "Coller", "Archiver", "Extraire"};
-    for (std::size_t index = 0; index < 8; ++index) {
-        const gfx::Rect<std::int32_t> button = Button(index);
-        const bool enabled =
-            index == 0 || index == 2 || index == 5 || m_count != 0;
-        canvas.FillRoundedRect(button, 5,
-                               enabled ? theme.palette.surface_alt
-                                       : theme.palette.surface);
-        canvas.DrawText(button.x + 8, button.y + 5, labels[index],
-                        enabled ? theme.palette.text : theme.palette.text_dim);
-    }
-
-    canvas.FillRect(gfx::Rect<std::int32_t>{0, TOOLBAR, width, PATHBAR}, theme.palette.surface_alt);
-    canvas.DrawTextClipped(gfx::Rect<std::int32_t>{10, TOOLBAR + 6, width - 260, 16}, 10,
-                           TOOLBAR + 6, m_path.View(), theme.palette.text);
-    core::BasicText<48> count;
-    count.AppendUnsigned(m_count);
-    count.Append(" element(s)");
-    canvas.DrawText(width - 150, TOOLBAR + 6, count.View(),
-                    theme.palette.text_dim);
-
-    const gfx::Rect<std::int32_t> area = ListArea();
-    canvas.FillRect(area, theme.palette.surface);
-    const std::int32_t rows = VisibleRows();
-    for (std::int32_t row = 0; row < rows; ++row) {
-        const std::size_t index = m_scroll + static_cast<std::size_t>(row);
-        if (index >= m_count) break;
-        const gfx::Rect<std::int32_t> line{area.x, area.y + row * ROW_HEIGHT, area.width,
-                             ROW_HEIGHT};
-        if (index == m_selection) {
-            canvas.FillRect(line, theme.palette.selection);
-        }
-        const bool directory = IsDirectoryKind(m_entries[index].kind);
-        canvas.DrawText(line.x + 10, line.y + 2,
-                        directory ? "[D]" : "   ", theme.palette.accent);
-        canvas.DrawTextClipped(gfx::Rect<std::int32_t>{line.x + 40, line.y + 2,
-                                         line.width - 170, 16},
-                               line.x + 40, line.y + 2,
-                               core::StringView{m_entries[index].name},
-                               theme.palette.text);
-        if (!directory) {
-            core::BasicText<32> size;
-            size.AppendUnsigned(m_entries[index].size);
-            size.Append(" o");
-            canvas.DrawTextClipped(gfx::Rect<std::int32_t>{line.Right() - 120, line.y + 2, 110,
-                                             16},
-                                   line.Right() - 120, line.y + 2, size.View(),
-                                   theme.palette.text_dim);
-        }
-        canvas.FillRect(gfx::Rect<std::int32_t>{area.x, line.Bottom() - 1, area.width, 1},
-                        theme.palette.border);
-    }
-
-    canvas.FillRect(gfx::Rect<std::int32_t>{0, height - STATUS, width, STATUS},
-                    theme.palette.surface);
-    canvas.DrawText(10, height - STATUS + 3, m_status.View(),
-                    theme.palette.text_dim);
+    canvas.Clear(m_theme.palette.background);
+    m_ui.Render(canvas);
 
     if (m_modal) {
-        const gfx::Rect<std::int32_t> panel{width / 2 - 180, height / 2 - 80, 360,
-                              static_cast<std::int32_t>(m_candidate_count) * 28 + 52};
-        canvas.FillRectBlend(gfx::Rect<std::int32_t>{panel.x + 5, panel.y + 5, panel.width,
-                                       panel.height},
-                             theme.palette.shadow);
-        canvas.FillRoundedRect(panel, 10, theme.palette.surface);
-        canvas.DrawRoundedRect(panel, 10, theme.palette.accent);
+        const std::int32_t width = m_context.Width();
+        const std::int32_t height = m_context.Height();
+        const gfx::Rect<std::int32_t> panel{
+            width / 2 - 180, height / 2 - 80, 360,
+            static_cast<std::int32_t>(m_candidate_count) * 28 + 52};
+        canvas.FillRectBlend(
+            gfx::Rect<std::int32_t>{panel.x + 5, panel.y + 5, panel.width,
+                                    panel.height},
+            m_theme.palette.shadow);
+        canvas.FillRoundedRect(panel, 10, m_theme.palette.surface);
+        canvas.DrawRoundedRect(panel, 10, m_theme.palette.accent);
         canvas.DrawText(panel.x + 14, panel.y + 12, "Ouvrir avec",
-                        theme.palette.text);
+                        m_theme.palette.text);
         for (std::size_t index = 0; index < m_candidate_count; ++index) {
-            const gfx::Rect<std::int32_t> row{panel.x + 12, panel.y + 38 +
-                                                 static_cast<std::int32_t>(index) * 28,
-                                panel.width - 24, 24};
-            canvas.FillRoundedRect(row, 5, theme.palette.surface_alt);
+            const gfx::Rect<std::int32_t> row{
+                panel.x + 12,
+                panel.y + 38 + static_cast<std::int32_t>(index) * 28,
+                panel.width - 24, 24};
+            canvas.FillRoundedRect(row, 5, m_theme.palette.surface_alt);
             canvas.DrawText(row.x + 10, row.y + 4, m_candidates[index]->name,
-                            theme.palette.text);
+                            m_theme.palette.text);
         }
     }
 }
@@ -894,18 +1016,19 @@ bool ExplorerApplication::OnEvent(const ui::Event& event) {
     const std::int32_t height = m_context.Height();
     if (m_modal) {
         if (event.type == ui::EventType::MouseDown) {
-            const gfx::Rect<std::int32_t> panel{width / 2 - 180, height / 2 - 80, 360,
-                                  static_cast<std::int32_t>(m_candidate_count) * 28 + 52};
+            const gfx::Rect<std::int32_t> panel{
+                width / 2 - 180, height / 2 - 80, 360,
+                static_cast<std::int32_t>(m_candidate_count) * 28 + 52};
             if (!panel.Contains(event.position)) {
                 m_modal = false;
                 m_context.Damage();
                 return true;
             }
             for (std::size_t index = 0; index < m_candidate_count; ++index) {
-                const gfx::Rect<std::int32_t> row{panel.x + 12,
-                                    panel.y + 38 +
-                                        static_cast<std::int32_t>(index) * 28,
-                                    panel.width - 24, 24};
+                const gfx::Rect<std::int32_t> row{
+                    panel.x + 12,
+                    panel.y + 38 + static_cast<std::int32_t>(index) * 28,
+                    panel.width - 24, 24};
                 if (row.Contains(event.position)) {
                     LaunchCandidate(index);
                     m_context.Damage();
@@ -916,34 +1039,6 @@ bool ExplorerApplication::OnEvent(const ui::Event& event) {
         return true;
     }
 
-    if (event.type == ui::EventType::MouseDown) {
-        for (std::size_t index = 0; index < 8; ++index) {
-            if (!Button(index).Contains(event.position)) continue;
-            switch (index) {
-            case 0: GoParent(); break;
-            case 1: OpenSelected(); break;
-            case 2: CreateFolder(); break;
-            case 3: DeleteSelected(); break;
-            case 4: CopySelected(); break;
-            case 5: Paste(); break;
-            case 6: ArchiveSelected(); break;
-            case 7: ExtractSelected(); break;
-            default: break;
-            }
-            m_context.Damage();
-            return true;
-        }
-        const gfx::Rect<std::int32_t> area = ListArea();
-        if (area.Contains(event.position)) {
-            const std::size_t row = static_cast<std::size_t>(
-                (event.position.y - area.y) / ROW_HEIGHT);
-            const std::size_t index = m_scroll + row;
-            if (index < m_count) {
-                Select(index, false);
-            }
-            return true;
-        }
-    }
     if (event.type == ui::EventType::Wheel && m_count != 0) {
         if (event.wheel > 0 && m_scroll > 0) {
             --m_scroll;
@@ -984,7 +1079,9 @@ bool ExplorerApplication::OnEvent(const ui::Event& event) {
             return true;
         }
     }
-    return false;
+    const bool handled = m_ui.Handle(event);
+    if (handled) m_context.Damage();
+    return handled;
 }
 
 void ExplorerApplication::OnMessage(const kernel::proc::Message& message) {
@@ -1005,6 +1102,7 @@ void ExplorerApplication::OnTick(std::uint64_t uptime_ms) {
     const ui::Theme theme = ui::Theme::Named(core::StringView{settings.theme});
     if (theme.palette.background != m_theme.palette.background) {
         m_theme = theme;
+        ApplyTheme();
         m_context.Damage();
     }
 }

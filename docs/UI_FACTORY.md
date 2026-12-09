@@ -42,11 +42,10 @@ Les unités sont entières : le userland AArch64/RISC-V est compilé avec
 - Ombres par couches (`Shadow`).
 - `ResolveFonts` récursif avec bornes min/max.
 - Flex shrink itératif avec freezing min/max.
-- Paramètres, Moniteur, Multimédia, Éditeur et Terminal migrés vers
-  `Ui`/`NodeBuilder`.
+- Paramètres, Moniteur, Multimédia, Éditeur, Terminal et Explorateur migrés
+  vers `Ui`/`NodeBuilder`.
 
 ## Restant
 
-- Migrer l'Explorateur.
 - Le noyau ne sauvegarde pas encore le contexte FP/SIMD ; les unités de
   layout restent entières pour cette raison.
