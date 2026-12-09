@@ -13,7 +13,7 @@
 // trappes et appeler kmain.
 // ============================================================================
 
-#define STACK_SIZE 16384
+#define STACK_SIZE 262144
 
     .section .text.boot, "ax"
     .global _start
