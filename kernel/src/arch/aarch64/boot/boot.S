@@ -12,7 +12,7 @@
 //   4. armer la table des vecteurs, puis appeler kmain.
 // ============================================================================
 
-#define STACK_SIZE  16384
+#define STACK_SIZE  262144
 
 // --- En-tete d'image Linux AArch64 ---
 // Decalage de chargement depuis la base de la RAM (0x4000_0000 sur la machine

@@ -12,7 +12,7 @@ MULTIBOOT2_MAGIC        equ 0xE85250D6      ; Magic du *header* (dans le binaire
 MULTIBOOT2_ARCHITECTURE equ 0               ; 0 = i386 mode protégé 32 bits
 MULTIBOOT2_BOOT_MAGIC   equ 0x36D76289      ; Magic reçu dans EAX au démarrage
 
-STACK_SIZE              equ 65536           ; 16 Kio de pile pour le boot
+STACK_SIZE              equ 262144          ; 256 Kio : tests userland et appels imbriques
 PAGE_PRESENT_WRITE      equ 0b11            ; Présent + Inscriptible
 PAGE_HUGE               equ 0b10000000      ; Page de 2 Mio (bit PS de l'entrée PD)
 
