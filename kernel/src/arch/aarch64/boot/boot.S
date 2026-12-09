@@ -92,6 +92,12 @@ aarch64_secondary_entry:
 
     mov     sp, x0                      // la pile, avant tout appel
 
+    // FP/SIMD doit etre ouvert avant le premier SwitchContext : celui-ci
+    // sauvegarde q0..q31 et une trappe ici tuerait le coeur secondaire.
+    mov     x1, #(3 << 20)
+    msr     cpacr_el1, x1
+    isb
+
     // Table des vecteurs : une exception prise pendant l'initialisation doit
     // déjà être rattrapable.
     ldr     x1, =exception_vectors

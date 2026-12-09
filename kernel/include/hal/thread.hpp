@@ -18,6 +18,13 @@ namespace HAL::Thread {
     struct Context {
         /// Pointeur de pile du fil, pointant sur son bloc de registres empiles.
         std::uint64_t stack_pointer;
+
+        /// Etat FP/SIMD optionnel. AArch64 l'utilise pour q0..q31, FPCR et FPSR ;
+        /// les autres architectures l'ignorent tant que leur ABI n'expose pas
+        /// de registres vectoriels au userland.
+        alignas(16) std::uint8_t fpu[512]{};
+        std::uint64_t fpcr = 0;
+        std::uint64_t fpsr = 0;
     };
 
     /// Point d'entree d'un fil d'execution.
