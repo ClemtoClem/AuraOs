@@ -17,10 +17,8 @@ ifneq ($(AARCH64_GCC),)
   ARCH_LD       := $(patsubst %g++,%ld,$(AARCH64_GCC))
   ARCH_AS       := $(AARCH64_GCC)
   ARCH_OBJCOPY  := $(patsubst %g++,%objcopy,$(AARCH64_GCC))
-  # Le noyau reste en registres generaux : il n'initialise pas FP/SIMD sur tous
-# les chemins secondaires. Le userland, lui, peut utiliser FP/SIMD ; son
-# contexte est sauvegarde par SwitchContext.
-ARCH_KERNEL_CXXFLAGS := -mgeneral-regs-only
+  # FP/SIMD est autorise partout : CPACR_EL1.FPEN est ouvert avant kmain sur
+# chaque coeur et SwitchContext sauvegarde q0..q31.
 ARCH_CXXFLAGS := -mstrict-align -mno-outline-atomics
 else
   ARCH_CXX      := clang++ --target=aarch64-none-elf
@@ -35,8 +33,7 @@ else
   # l'echec qu'en renvoyant nullptr. C'est deliberé, et -fcheck-new fait deja
   # verifier ce retour par le compilateur avant tout appel de constructeur.
   # GCC se contente de -fcheck-new ; clang emet en plus ce diagnostic.
-  ARCH_KERNEL_CXXFLAGS := -mgeneral-regs-only
-ARCH_CXXFLAGS := -mstrict-align -Wno-new-returns-null
+  ARCH_CXXFLAGS := -mstrict-align -Wno-new-returns-null
 endif
 
 # --- Assembleur ---
