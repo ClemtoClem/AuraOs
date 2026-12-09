@@ -204,9 +204,19 @@
   - [x] Tests `settings.aller_retour_json`, `settings.themes_nommes`,
         `app.registre_parametres`.
 
-- [ ] **4.2 sexies Autres applications**
+- [~] **4.2 sexies Application Multimédia** (`dev/app-media`)
+  - [x] Décodeur BMP 24/32 bits sans allocation, lignes haut/bas.
+  - [x] Visionneuse avec mise à l'échelle et ajustement du cadre.
+  - [x] Diaporama des images BMP du répertoire, précédent/suivant/molette.
+  - [x] Image d'exemple générée dans `/tmp/aura.bmp` au premier lancement.
+  - [x] Audio/vidéo reconnus et affichés avec la limite « backend absent ».
+  - [x] Tests `media.bmp_2x2`, `media.bmp_invalide`,
+        `app.registre_multimedia`.
+  - [ ] Décodeurs PNG/JPEG, audio et vidéo réels (backend noyau absent).
+  - [ ] Lecture des fichiers depuis l'explorateur et les associations.
+
+- [ ] **4.2 septies Autres applications**
   - [ ] Explorateur de fichiers (ListView + Terminal).
-  - [ ] Visionneur/lecteur multimédia.
   - [ ] Test : chaque application s'ouvre par le lanceur et se ferme.
 
 - [ ] **4.3 Thème et accessibilité**

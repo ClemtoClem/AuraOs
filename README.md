@@ -6413,6 +6413,12 @@ Le compositeur relit ce fichier chaque seconde : le theme bascule sans
 redemarrage. Le service d'entree applique AZERTY/QWERTY (lettres et quelques
 signes) et l'horloge ajoute une heure lorsque UTC est desactive.
 
+Le lecteur Multimedia (`applications/media`) decode les BMP 24/32 bits non
+compresses, les affiche avec conservation du rapport d'aspect et propose un
+diaporama des images du repertoire. Les formats audio et video sont reconnus
+mais restent en attente d'un backend noyau. Un degrade d'exemple est cree dans
+`/tmp/aura.bmp` au premier lancement.
+
 #### Protocole de messages
 
 | Champ | Usage |

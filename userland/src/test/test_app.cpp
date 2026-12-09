@@ -47,6 +47,17 @@ REGISTER_TEST(app, registre_parametres, kernel::test::Phase::Userland, 409) {
     KTEST_EXPECT(settings->entry != nullptr);
 }
 
+REGISTER_TEST(app, registre_multimedia, kernel::test::Phase::Userland, 407) {
+    const app::Descriptor* media = app::Find(core::StringView{"media"});
+    KTEST_ASSERT(media != nullptr);
+    KTEST_EXPECT(media->entry != nullptr);
+    const app::Descriptor* first = nullptr;
+    std::size_t count = 0;
+    first = app::CandidatesFor(core::StringView{"/tmp/photo.bmp"}, first, count);
+    KTEST_ASSERT(first != nullptr);
+    KTEST_EXPECT_EQ(core::StringView{first->id}, core::StringView{"media"});
+}
+
 REGISTER_TEST(app, registre_editeur_et_associations,
               kernel::test::Phase::Userland, 408) {
     const app::Descriptor* editor = app::Find(core::StringView{"editor"});
