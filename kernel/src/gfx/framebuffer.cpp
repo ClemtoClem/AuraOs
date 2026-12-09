@@ -147,6 +147,108 @@ namespace {
         }
     }
 
+    /// Meme mise a l'echelle, mais limitee a un rectangle de la destination.
+    /// Les coordonnees de depart restent absolues : le damier de letterbox et
+    /// les autres regions deja presentees ne bougent pas.
+    template <typename Span>
+    void ScaleImageRegion(Span span, const std::uint8_t* source,
+                          std::uint32_t stride_bytes, std::uint32_t width,
+                          std::uint32_t height,
+                          std::uint32_t destination_width,
+                          std::uint32_t destination_height,
+                          std::uint32_t offset_x, std::uint32_t offset_y,
+                          std::uint32_t destination_x,
+                          std::uint32_t destination_y,
+                          std::uint32_t region_width,
+                          std::uint32_t region_height, std::uint64_t pitch,
+                          std::uint32_t bytes_per_pixel) {
+        const std::uint64_t step_x =
+            (static_cast<std::uint64_t>(width) << 32) / destination_width;
+        const std::uint64_t step_y =
+            (static_cast<std::uint64_t>(height) << 32) / destination_height;
+        std::uint64_t fixed_x0 =
+            (static_cast<std::uint64_t>(destination_x) * width << 32) /
+            destination_width;
+        std::uint64_t fixed_y0 =
+            (static_cast<std::uint64_t>(destination_y) * height << 32) /
+            destination_height;
+
+        for (std::uint32_t y = 0; y < region_height; ++y) {
+            const std::uint32_t source_y =
+                static_cast<std::uint32_t>(fixed_y0 >> 32);
+            fixed_y0 += step_y;
+
+            const auto* row =
+                source + static_cast<std::uint64_t>(source_y) * stride_bytes;
+            const std::uint64_t row_offset =
+                static_cast<std::uint64_t>(offset_y + destination_y + y) * pitch +
+                static_cast<std::uint64_t>(offset_x + destination_x) *
+                    bytes_per_pixel;
+
+            std::uint64_t fixed_x = fixed_x0;
+            std::uint32_t run_start = 0;
+            std::uint32_t run_source = 0;
+            std::uint32_t run_colour = 0;
+            for (std::uint32_t x = 0; x < region_width; ++x) {
+                const std::uint32_t source_x =
+                    static_cast<std::uint32_t>(fixed_x >> 32);
+                fixed_x += step_x;
+
+                if (x == 0) {
+                    run_source = source_x;
+                    run_colour = LoadXrgb(row, source_x);
+                    continue;
+                }
+                if (source_x != run_source) {
+                    span.Store(row_offset + static_cast<std::uint64_t>(run_start) *
+                                                bytes_per_pixel,
+                               x - run_start, run_colour);
+                    run_start   = x;
+                    run_source  = source_x;
+                    run_colour  = LoadXrgb(row, source_x);
+                }
+            }
+
+            span.Store(row_offset +
+                           static_cast<std::uint64_t>(run_start) * bytes_per_pixel,
+                       region_width - run_start, run_colour);
+        }
+    }
+
+    /// Calcul de la zone d'image logique dans l'ecran physique.
+    struct ScaledDestination {
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::uint32_t offset_x = 0;
+        std::uint32_t offset_y = 0;
+    };
+
+    [[nodiscard]] ScaledDestination ComputeScaledDestination(
+        std::uint32_t screen_width, std::uint32_t screen_height,
+        std::uint32_t width, std::uint32_t height) {
+        ScaledDestination destination{};
+        destination.width = screen_width;
+        destination.height = screen_height;
+        const std::uint64_t source_ratio =
+            static_cast<std::uint64_t>(width) * screen_height;
+        const std::uint64_t screen_ratio =
+            static_cast<std::uint64_t>(height) * screen_width;
+        if (source_ratio > screen_ratio) {
+            destination.height = static_cast<std::uint32_t>(
+                static_cast<std::uint64_t>(height) * screen_width / width);
+        } else {
+            destination.width = static_cast<std::uint32_t>(
+                static_cast<std::uint64_t>(width) * screen_height / height);
+        }
+        if (destination.width == 0) destination.width = 1;
+        if (destination.height == 0) destination.height = 1;
+        if (destination.width > screen_width) destination.width = screen_width;
+        if (destination.height > screen_height) destination.height = screen_height;
+        destination.offset_x = (screen_width - destination.width) / 2;
+        destination.offset_y = (screen_height - destination.height) / 2;
+        return destination;
+    }
+
 } /* namespace */
 
 const char* Describe(GfxError error) {
@@ -312,26 +414,12 @@ GfxResult<void> Framebuffer::PresentScaled(const void* pixels, std::uint32_t wid
     // Rapport d'aspect conserve, comme le mode LETTERBOX de SDL3 : l'image
     // logique est agrandie ou reduite au maximum, puis centree. Les bandes
     // noires ne sont effacees que si elles existent.
-    std::uint32_t destination_width = m_info.width;
-    std::uint32_t destination_height = m_info.height;
-    const std::uint64_t source_ratio =
-        static_cast<std::uint64_t>(width) * m_info.height;
-    const std::uint64_t screen_ratio =
-        static_cast<std::uint64_t>(height) * m_info.width;
-    if (source_ratio > screen_ratio) {
-        destination_height = static_cast<std::uint32_t>(
-            static_cast<std::uint64_t>(height) * m_info.width / width);
-    } else {
-        destination_width = static_cast<std::uint32_t>(
-            static_cast<std::uint64_t>(width) * m_info.height / height);
-    }
-    if (destination_width == 0) destination_width = 1;
-    if (destination_height == 0) destination_height = 1;
-    if (destination_width > m_info.width) destination_width = m_info.width;
-    if (destination_height > m_info.height) destination_height = m_info.height;
-
-    const std::uint32_t offset_x = (m_info.width - destination_width) / 2;
-    const std::uint32_t offset_y = (m_info.height - destination_height) / 2;
+    const ScaledDestination destination =
+        ComputeScaledDestination(m_info.width, m_info.height, width, height);
+    const std::uint32_t destination_width = destination.width;
+    const std::uint32_t destination_height = destination.height;
+    const std::uint32_t offset_x = destination.offset_x;
+    const std::uint32_t offset_y = destination.offset_y;
     const Pixel black = Pixel::FromXrgb(0);
 
     if (offset_y != 0) {
@@ -419,6 +507,194 @@ GfxResult<void> Framebuffer::PresentScaled(const void* pixels, std::uint32_t wid
         ScaleImage(Bgr24Span{base}, source, stride_bytes, width, height,
                    destination_width, destination_height, offset_x, offset_y,
                    m_info.pitch, bytes_per_pixel);
+    }
+    HAL::IO::Barrier();
+    return lib::Ok<void>{};
+}
+
+GfxResult<void> Framebuffer::PresentScaledRegion(
+    const void* pixels, std::uint32_t width, std::uint32_t height,
+    std::uint32_t stride_bytes, std::int32_t x, std::int32_t y,
+    std::int32_t region_width, std::int32_t region_height) {
+    if (!m_info.ready || m_base == 0) {
+        return lib::Err(GfxError::NotInitialised);
+    }
+    if (pixels == nullptr || width == 0 || height == 0) {
+        return lib::Err(GfxError::InvalidSize);
+    }
+    if (stride_bytes < static_cast<std::uint64_t>(width) * sizeof(std::uint32_t)) {
+        return lib::Err(GfxError::InvalidSize);
+    }
+    if (x < 0 || y < 0 || region_width <= 0 || region_height <= 0) {
+        return lib::Err(GfxError::InvalidSize);
+    }
+    const std::uint64_t x_end =
+        static_cast<std::uint64_t>(x) + static_cast<std::uint64_t>(region_width);
+    const std::uint64_t y_end =
+        static_cast<std::uint64_t>(y) + static_cast<std::uint64_t>(region_height);
+    if (x_end > width || y_end > height) {
+        return lib::Err(GfxError::InvalidSize);
+    }
+
+    const ScaledDestination destination =
+        ComputeScaledDestination(m_info.width, m_info.height, width, height);
+
+    // Le rectangle source est elargi aux pixels de destination qu'il touche :
+    // une colonne logique peut couvrir plusieurs colonnes physiques.
+    std::uint32_t destination_x0 = destination.offset_x +
+        static_cast<std::uint32_t>(
+            (static_cast<std::uint64_t>(x) * destination.width) / width);
+    std::uint32_t destination_x1 = destination.offset_x +
+        static_cast<std::uint32_t>(
+            (static_cast<std::uint64_t>(x_end) * destination.width + width - 1) /
+            width);
+    std::uint32_t destination_y0 = destination.offset_y +
+        static_cast<std::uint32_t>(
+            (static_cast<std::uint64_t>(y) * destination.height) / height);
+    std::uint32_t destination_y1 = destination.offset_y +
+        static_cast<std::uint32_t>(
+            (static_cast<std::uint64_t>(y_end) * destination.height + height - 1) /
+            height);
+
+    const std::uint32_t destination_right =
+        destination.offset_x + destination.width;
+    const std::uint32_t destination_bottom =
+        destination.offset_y + destination.height;
+    if (destination_x0 < destination.offset_x) destination_x0 = destination.offset_x;
+    if (destination_y0 < destination.offset_y) destination_y0 = destination.offset_y;
+    if (destination_x1 > destination_right) destination_x1 = destination_right;
+    if (destination_y1 > destination_bottom) destination_y1 = destination_bottom;
+    if (destination_x0 >= destination_x1 || destination_y0 >= destination_y1) {
+        return lib::Ok<void>{};
+    }
+
+    auto* base = reinterpret_cast<volatile std::uint8_t*>(m_base);
+    const std::uint32_t bytes_per_pixel =
+        static_cast<std::uint32_t>(m_info.bpp / 8u);
+    const auto* source = static_cast<const std::uint8_t*>(pixels);
+
+    // Cas 1:1 exact, typique du 1080p : copier uniquement le rectangle.
+    if (destination.width == width && destination.height == height &&
+        destination.offset_x == 0 && destination.offset_y == 0) {
+        if (m_info.bpp == 32) {
+            for (std::int32_t row = 0; row < region_height; ++row) {
+                const auto* input = source +
+                    static_cast<std::uint64_t>(y + row) * stride_bytes;
+                auto* output = reinterpret_cast<volatile std::uint32_t*>(
+                    base + static_cast<std::uint64_t>(y + row) * m_info.pitch +
+                    static_cast<std::uint64_t>(x) * 4u);
+                for (std::int32_t column = 0; column < region_width; ++column) {
+                    output[column] = LoadXrgb(input, static_cast<std::uint32_t>(x + column));
+                }
+            }
+        } else if (m_info.bpp == 16) {
+            const auto* input = source;
+            for (std::int32_t row = 0; row < region_height; ++row) {
+                const auto* line = input + static_cast<std::uint64_t>(y + row) * stride_bytes;
+                auto* output = reinterpret_cast<volatile std::uint16_t*>(
+                    base + static_cast<std::uint64_t>(y + row) * m_info.pitch +
+                    static_cast<std::uint64_t>(x) * 2u);
+                for (std::int32_t column = 0; column < region_width; ++column) {
+                    output[column] = ToRgb565Word(
+                        LoadXrgb(line, static_cast<std::uint32_t>(x + column)));
+                }
+            }
+        } else {
+            for (std::int32_t row = 0; row < region_height; ++row) {
+                const auto* line = source +
+                    static_cast<std::uint64_t>(y + row) * stride_bytes;
+                auto* output = base + static_cast<std::uint64_t>(y + row) * m_info.pitch +
+                    static_cast<std::uint64_t>(x) * 3u;
+                for (std::int32_t column = 0; column < region_width; ++column) {
+                    const std::uint32_t word = LoadXrgb(
+                        line, static_cast<std::uint32_t>(x + column));
+                    output[0] = static_cast<std::uint8_t>(word);
+                    output[1] = static_cast<std::uint8_t>(word >> 8);
+                    output[2] = static_cast<std::uint8_t>(word >> 16);
+                    output += 3;
+                }
+            }
+        }
+        HAL::IO::Barrier();
+        return lib::Ok<void>{};
+    }
+
+    // Cas 4K : le rectangle logique est agrandi exactement deux fois.
+    if (destination.width == width * 2 && destination.height == height * 2) {
+        if (m_info.bpp == 32 && (m_info.pitch % 8u) == 0 &&
+            (destination.offset_x % 2u) == 0 && (destination.offset_y % 2u) == 0) {
+            for (std::int32_t row = 0; row < region_height; ++row) {
+                const auto* line = source +
+                    static_cast<std::uint64_t>(y + row) * stride_bytes;
+                const std::uint64_t first =
+                    (static_cast<std::uint64_t>(destination.offset_y) +
+                     static_cast<std::uint64_t>(y + row) * 2u) *
+                        m_info.pitch +
+                    static_cast<std::uint64_t>(destination.offset_x) * 4u +
+                    static_cast<std::uint64_t>(x) * 8u;
+                auto* output0 = reinterpret_cast<volatile std::uint64_t*>(base + first);
+                auto* output1 = reinterpret_cast<volatile std::uint64_t*>(
+                    base + first + m_info.pitch);
+                for (std::int32_t column = 0; column < region_width; ++column) {
+                    const std::uint64_t word = LoadXrgb(
+                        line, static_cast<std::uint32_t>(x + column));
+                    const std::uint64_t pair = word | (word << 32);
+                    output0[column] = pair;
+                    output1[column] = pair;
+                }
+            }
+            HAL::IO::Barrier();
+            return lib::Ok<void>{};
+        }
+        if (m_info.bpp == 16 && (m_info.pitch % 4u) == 0 &&
+            (destination.offset_x % 2u) == 0 && (destination.offset_y % 2u) == 0) {
+            for (std::int32_t row = 0; row < region_height; ++row) {
+                const auto* line = source +
+                    static_cast<std::uint64_t>(y + row) * stride_bytes;
+                const std::uint64_t first =
+                    (static_cast<std::uint64_t>(destination.offset_y) +
+                     static_cast<std::uint64_t>(y + row) * 2u) *
+                        m_info.pitch +
+                    static_cast<std::uint64_t>(destination.offset_x) * 2u +
+                    static_cast<std::uint64_t>(x) * 4u;
+                auto* output0 = reinterpret_cast<volatile std::uint32_t*>(base + first);
+                auto* output1 = reinterpret_cast<volatile std::uint32_t*>(
+                    base + first + m_info.pitch);
+                for (std::int32_t column = 0; column < region_width; ++column) {
+                    const std::uint32_t value = ToRgb565Word(
+                        LoadXrgb(line, static_cast<std::uint32_t>(x + column)));
+                    const std::uint32_t pair = value | (value << 16);
+                    output0[column] = pair;
+                    output1[column] = pair;
+                }
+            }
+            HAL::IO::Barrier();
+            return lib::Ok<void>{};
+        }
+    }
+
+    const std::uint32_t destination_x = destination_x0 - destination.offset_x;
+    const std::uint32_t destination_y = destination_y0 - destination.offset_y;
+    const std::uint32_t destination_width = destination_x1 - destination_x0;
+    const std::uint32_t destination_height = destination_y1 - destination_y0;
+    if (m_info.bpp == 32) {
+        ScaleImageRegion(Xrgb32Span{base}, source, stride_bytes, width, height,
+                         destination.width, destination.height,
+                         destination.offset_x, destination.offset_y,
+                         destination_x, destination_y, destination_width,
+                         destination_height, m_info.pitch, bytes_per_pixel);
+    } else if (m_info.bpp == 16) {
+        ScaleImageRegion(Rgb565Span{base}, source, stride_bytes, width, height,
+                         destination.width, destination.height,
+                         destination.offset_x, destination.offset_y,
+                         destination_x, destination_y, destination_width,
+                         destination_height, m_info.pitch, bytes_per_pixel);
+    } else {
+        ScaleImageRegion(Bgr24Span{base}, source, stride_bytes, width, height,
+                         destination.width, destination.height,
+                         destination.offset_x, destination.offset_y,
+                         destination_x, destination_y, destination_width,
+                         destination_height, m_info.pitch, bytes_per_pixel);
     }
     HAL::IO::Barrier();
     return lib::Ok<void>{};

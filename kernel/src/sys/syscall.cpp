@@ -131,6 +131,27 @@ namespace {
         return Result::Success();
     }
 
+    Result DisplayPresentRegion(const Args& args) {
+        const auto* pixels = reinterpret_cast<const void*>(
+            static_cast<std::uintptr_t>(args.a0));
+        const auto width = static_cast<std::uint32_t>(args.a1);
+        const auto height = static_cast<std::uint32_t>(args.a2);
+        const auto stride = static_cast<std::uint32_t>(args.a3);
+        const auto* damage = reinterpret_cast<const DisplayDamage*>(
+            static_cast<std::uintptr_t>(args.a4));
+        if (pixels == nullptr || damage == nullptr || width == 0 || height == 0 ||
+            width > 8192 || height > 8192) {
+            return Result::Failure(Error::InvalidArgument);
+        }
+        const auto presented = gfx::Screen().PresentScaledRegion(
+            pixels, width, height, stride, damage->x, damage->y,
+            damage->width, damage->height);
+        if (presented.IsError()) {
+            return Result::Failure(Error::InvalidArgument);
+        }
+        return Result::Success();
+    }
+
     Result InputPoll(const Args& args) {
         auto* event = reinterpret_cast<input::Event*>(
             static_cast<std::uintptr_t>(args.a0));
@@ -407,6 +428,7 @@ namespace {
         &MemoryInformation,
         &DisplayInformation,
         &DisplayPresent,
+        &DisplayPresentRegion,
         &InputPoll,
         &ProcessList,
         &ProcessStop,

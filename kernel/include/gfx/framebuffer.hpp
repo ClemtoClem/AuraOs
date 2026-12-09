@@ -128,6 +128,18 @@ namespace kernel::gfx {
                                                     std::uint32_t height,
                                                     std::uint32_t stride_bytes);
 
+        /**
+         * @brief Presente seulement un rectangle logique de l'image.
+         *
+         * Le reste de l'ecran conserve ce qui a deja ete presente. Le rectangle
+         * est exprime dans l'espace de l'image source et elargi dans l'espace
+         * physique pour couvrir tous les pixels qu'il touche.
+         */
+        [[nodiscard]] GfxResult<void> PresentScaledRegion(
+            const void* pixels, std::uint32_t width, std::uint32_t height,
+            std::uint32_t stride_bytes, std::int32_t x, std::int32_t y,
+            std::int32_t region_width, std::int32_t region_height);
+
         /// Remplit l'ecran d'une couleur. Utilise au demarrage et par les tests.
         [[nodiscard]] GfxResult<void> Fill(Pixel colour);
 

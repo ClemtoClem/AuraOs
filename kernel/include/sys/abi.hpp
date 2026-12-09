@@ -25,6 +25,16 @@
 
 namespace kernel::sys {
 
+    /// Rectangle d'une presentation partielle, en coordonnees de l'image
+    /// logique. Les quatre champs sont transmis par pointeur pour ne pas
+    /// depasser les six arguments d'un appel systeme.
+    struct DisplayDamage {
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+        std::int32_t width = 0;
+        std::int32_t height = 0;
+    };
+
     enum class Number : std::uint32_t {
         Version = 1,
         Log,
@@ -32,6 +42,7 @@ namespace kernel::sys {
         MemoryInfo,
         DisplayInfo,
         DisplayPresent,
+        DisplayPresentRegion,
         InputPoll,
         ProcessList,
         ProcessStop,
@@ -188,6 +199,16 @@ namespace kernel::sys {
         return Invoke(Number::DisplayPresent,
                       Args::Of(reinterpret_cast<std::uintptr_t>(pixels), width,
                                height, stride));
+    }
+
+    /// Presente uniquement un rectangle logique de l'image.
+    inline Result PresentRegion(const void* pixels, std::uint32_t width,
+                                std::uint32_t height, std::uint32_t stride,
+                                const DisplayDamage& damage) {
+        return Invoke(Number::DisplayPresentRegion,
+                      Args::Of(reinterpret_cast<std::uintptr_t>(pixels), width,
+                               height, stride,
+                               reinterpret_cast<std::uintptr_t>(&damage)));
     }
 
     inline Result CpuInformation(CpuStats& stats) {

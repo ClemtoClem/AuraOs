@@ -36,6 +36,11 @@ REGISTER_TEST(gfx, surface_lineaire, kernel::test::Phase::Gfx, 10) {
     // Mise a l'echelle logique : une petite image doit remplir l'ecran sans
     // depasser et sans laisser de bande non initialisee.
     KTEST_EXPECT(screen.PresentScaled(image, 2, 2, 8).IsOk());
+    // La presentation partielle doit accepter un rectangle valide et refuser
+    // un debordement, sans dependre de la resolution physique.
+    KTEST_EXPECT(screen.PresentScaledRegion(image, 2, 2, 8, 1, 1, 1, 1).IsOk());
+    KTEST_EXPECT(screen.PresentScaledRegion(image, 2, 2, 8, 2, 0, 1, 1).IsError());
+    KTEST_EXPECT(screen.PresentScaledRegion(image, 2, 2, 8, 0, 0, 0, 1).IsError());
     // L'image de test vient de couvrir tout l'ecran : le splash doit retrouver
     // son fond avant que l'amorcage ne continue.
     kernel::gfx::Splash::Refresh();
