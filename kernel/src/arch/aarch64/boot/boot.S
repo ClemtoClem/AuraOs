@@ -173,9 +173,8 @@ aarch64_secondary_entry:
     ldr     x1, =boot_stack_top
     mov     sp, x1
 
-    // Autoriser l'accès aux registres FP/SIMD : même compilé en
-    // -mgeneral-regs-only, le noyau doit pouvoir sauvegarder ce contexte pour
-    // les futures tâches utilisateur, et une trappe ici serait fatale.
+    // Autoriser l'acces aux registres FP/SIMD : le userland peut desormais
+    // utiliser des flottants, et une trappe ici serait fatale.
     mov     x1, #(3 << 20)          // CPACR_EL1.FPEN = 0b11
     msr     cpacr_el1, x1
     isb

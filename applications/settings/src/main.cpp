@@ -1,6 +1,6 @@
 /**
  * @file main.cpp
- * @brief Parametres systeme, construits avec les builders du module ui.
+ * @brief Parametres systeme construits avec la factory Ui/NodeBuilder.
  */
 
 #include "app/application.hpp"
@@ -9,6 +9,7 @@
 
 #include "config/settings.hpp"
 #include "core/text.hpp"
+#include "ui/factory.hpp"
 #include "ui/layout.hpp"
 #include "ui/theme.hpp"
 #include "ui/widgets.hpp"
@@ -39,7 +40,7 @@ namespace {
             std::size_t index = 0;
         };
 
-        static void OnSetting(void* context);
+        static void OnSetting(void* context, ui::Widget&);
         static void CopyString(char* destination, std::size_t capacity,
                                const char* source);
 
@@ -56,16 +57,13 @@ namespace {
         ui::Theme m_theme = ui::Theme::Dark();
         std::uint64_t m_last_settings = 0;
 
-        ui::Container m_root{ui::Container::Direction::Vertical};
-        ui::Label m_title;
-        ui::Label m_subtitle;
-        ui::Container m_rows[SETTING_COUNT];
-        ui::Label m_labels[SETTING_COUNT]{};
-        ui::Button m_buttons[SETTING_COUNT]{};
-        ui::Label m_status;
-        ui::Label m_path;
+        alignas(16) unsigned char m_arena[32 * 1024]{};
+        ui::Ui m_ui;
+        ui::Widget* m_rows[SETTING_COUNT]{};
+        ui::Widget* m_labels[SETTING_COUNT]{};
+        ui::Widget* m_buttons[SETTING_COUNT]{};
+        ui::Widget* m_status = nullptr;
         Binding m_bindings[SETTING_COUNT]{};
-        ui::LayoutHost m_layout;
     };
 
     void SettingsApplication::CopyString(char* destination, std::size_t capacity,
@@ -109,63 +107,52 @@ namespace {
     }
 
     SettingsApplication::SettingsApplication(app::Context& context)
-        : m_context(context) {
+        : m_context(context), m_ui(m_arena, sizeof(m_arena), ui::Theme::Dark()) {
         (void)config::LoadSettings(m_settings);
         m_theme = ui::Theme::Named(core::StringView{m_settings.theme});
+        m_ui.SetTheme(m_theme);
         Build();
-        m_layout.SetRoot(m_root);
-        m_layout.SetViewport(
-            gfx::Rect<std::int32_t>{0, 0, m_context.Width(), m_context.Height()});
-        (void)m_layout.Update();
     }
 
     void SettingsApplication::Build() {
-        ui::Container::Builder(m_root, m_theme)
-            .Padding(14)
-            .Gap(8)
-            .Background(m_theme.palette.background)
-            .Build();
-        ui::Label::Builder(m_title, m_theme)
-            .Text("Parametres systeme")
-            .Build();
-        ui::Label::Builder(m_subtitle, m_theme)
-            .Text("Les changements sont appliques a chaud.")
-            .Build();
-        m_root.Add(m_title);
-        m_root.Add(m_subtitle);
+        ui::NodeBuilder root = ui::Box()
+                                   .Padding(14)
+                                   .Gap(8)
+                                   .Background(m_theme.palette.background);
+        root.Add(ui::Text("Parametres systeme").Bold().FontSize(32));
+        root.Add(ui::Text("Les changements sont appliques a chaud."));
 
         for (std::size_t index = 0; index < SETTING_COUNT; ++index) {
-            m_rows[index].SetDirection(ui::Container::Direction::Horizontal);
-            m_rows[index].SetGap(8);
-            m_rows[index].SetFlex(1);
-            m_rows[index].SetBackground(m_theme.palette.surface);
-            m_rows[index].SetRadius(8);
-            m_rows[index].SetPadding(6);
-
-            ui::Label::Builder(m_labels[index], m_theme)
-                .Text(LabelFor(index))
-                .Flex(1)
-                .Build();
             m_bindings[index] = Binding{this, index};
-            ui::Button::Builder(m_buttons[index], m_theme)
-                .Text(Value(index))
-                .OnActivate(&SettingsApplication::OnSetting, &m_bindings[index])
-                .Flex(1)
-                .Build();
-            m_rows[index].Add(m_labels[index]);
-            m_rows[index].Add(m_buttons[index]);
-            m_root.Add(m_rows[index]);
+            ui::Widget* row = nullptr;
+            ui::Widget* label = nullptr;
+            ui::Widget* button = nullptr;
+            root.Add(ui::Row()
+                         .Gap(8)
+                         .Flex(1)
+                         .Padding(6)
+                         .Radius(8)
+                         .Background(m_theme.palette.surface)
+                         .Children({
+                             ui::Text(LabelFor(index)).Grow(1).Ref(label),
+                             ui::factory::Button(Value(index))
+                                 .OnClick(&SettingsApplication::OnSetting,
+                                          &m_bindings[index])
+                                 .Grow(1)
+                                 .Ref(button),
+                         })
+                         .Ref(row));
+            m_rows[index] = row;
+            m_labels[index] = label;
+            m_buttons[index] = button;
         }
 
-        ui::Label::Builder(m_status, m_theme).Text("").Build();
-        ui::Label::Builder(m_path, m_theme)
-            .Text(config::SETTINGS_PATH)
-            .Build();
-        m_root.Add(m_status);
-        m_root.Add(m_path);
+        root.Add(ui::Text("").Ref(m_status));
+        root.Add(ui::Text(config::SETTINGS_PATH));
+        m_ui.Root(root);
     }
 
-    void SettingsApplication::OnSetting(void* context) {
+    void SettingsApplication::OnSetting(void* context, ui::Widget&) {
         auto* binding = static_cast<Binding*>(context);
         if (binding != nullptr && binding->application != nullptr) {
             binding->application->Toggle(binding->index);
@@ -175,9 +162,11 @@ namespace {
     void SettingsApplication::Persist() {
         core::Text error;
         if (config::SaveSettings(m_settings, config::SETTINGS_PATH, &error)) {
-            m_status.SetText("enregistre");
-        } else {
-            m_status.SetText(error.View());
+            if (m_status != nullptr) {
+                static_cast<ui::Label*>(m_status)->SetText("enregistre");
+            }
+        } else if (m_status != nullptr) {
+            static_cast<ui::Label*>(m_status)->SetText(error.View());
         }
     }
 
@@ -216,35 +205,36 @@ namespace {
 
     void SettingsApplication::RefreshTexts() {
         for (std::size_t index = 0; index < SETTING_COUNT; ++index) {
-            m_labels[index].SetText(LabelFor(index));
-            m_buttons[index].SetText(Value(index));
+            if (m_labels[index] != nullptr) {
+                static_cast<ui::Label*>(m_labels[index])
+                    ->SetText(LabelFor(index));
+            }
+            if (m_buttons[index] != nullptr) {
+                static_cast<ui::Button*>(m_buttons[index])
+                    ->SetText(Value(index));
+            }
         }
-        m_root.InvalidateLayout();
-        m_layout.Invalidate();
+        m_ui.RootWidget().InvalidateLayout();
     }
 
     void SettingsApplication::ApplyTheme() {
-        const ui::Theme theme =
-            ui::Theme::Named(core::StringView{m_settings.theme});
-        if (theme.palette.background == m_theme.palette.background) return;
-        m_theme = theme;
-        m_root.SetBackground(m_theme.palette.background);
+        m_ui.SetTheme(m_theme);
+        m_ui.RootWidget().SetBackground(m_theme.palette.background);
         for (std::size_t index = 0; index < SETTING_COUNT; ++index) {
-            m_rows[index].SetBackground(m_theme.palette.surface);
+            if (m_rows[index] != nullptr) {
+                m_rows[index]->SetBackground(m_theme.palette.surface);
+            }
         }
-        m_layout.Invalidate();
+        m_ui.RootWidget().InvalidateLayout();
     }
 
     void SettingsApplication::Draw(gfx::Canvas& canvas) {
         canvas.Clear(m_theme.palette.background);
-        m_layout.SetViewport(
-            gfx::Rect<std::int32_t>{0, 0, m_context.Width(), m_context.Height()});
-        (void)m_layout.Update();
-        m_root.Draw(canvas, m_theme);
+        m_ui.Render(canvas);
     }
 
     bool SettingsApplication::OnEvent(const ui::Event& event) {
-        const bool handled = m_root.OnEvent(event);
+        const bool handled = m_ui.Handle(event);
         if (handled) m_context.Damage();
         return handled;
     }
@@ -253,7 +243,6 @@ namespace {
         if (message.kind == kernel::proc::MessageKind::AppEvent) {
             m_context.Resize(static_cast<std::int32_t>(message.a),
                              static_cast<std::int32_t>(message.b));
-            m_layout.Invalidate();
             m_context.Damage();
         } else if (message.kind == kernel::proc::MessageKind::AppClose) {
             m_context.RequestClose();
@@ -275,6 +264,7 @@ namespace {
             return;
         }
         m_settings = latest;
+        m_theme = ui::Theme::Named(core::StringView{m_settings.theme});
         ApplyTheme();
         RefreshTexts();
         m_context.Damage();

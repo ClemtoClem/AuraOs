@@ -4,9 +4,9 @@
  * @file css.hpp
  * @brief Valeurs de style inspirees du moteur C de SDL-UI.
  *
- * Toutes les unites sont entieres : AuraOS compile le userland AArch64/RISC-V
- * avec `-mgeneral-regs-only`, donc aucun flottant ne doit entrer dans le
- * layout. Les pourcentages sont exprimes en points de pourcentage (50 = 50 %).
+ * Les unites restent entieres pour un layout deterministe et sans dependance
+ * a la sauvegarde des registres flottants du noyau. Les pourcentages sont
+ * exprimes en points de pourcentage (50 = 50 %).
  */
 
 #include <cstdint>

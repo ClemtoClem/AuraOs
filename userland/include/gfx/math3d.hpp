@@ -5,7 +5,7 @@
  * @brief Vecteurs et matrices 3D en virgule fixe Q16.16.
  *
  * Aucun flottant : les architectures sans registres vectoriels compilent ce
- * module avec `-mgeneral-regs-only`. Les matrices sont en ligne majeure.
+ * module en virgule fixe, sans dependre de la sauvegarde FP du noyau.
  */
 
 #include <cstdint>

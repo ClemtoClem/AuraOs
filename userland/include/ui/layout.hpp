@@ -13,6 +13,9 @@
 
 namespace aura::ui {
 
+    /// Resout les tailles de police heritees dans tout l'arbre.
+    void ResolveFonts(Widget& root, std::int32_t base_font);
+
     class LayoutHost {
     public:
         void SetRoot(Widget& root) {

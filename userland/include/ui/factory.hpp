@@ -245,6 +245,9 @@ namespace aura::ui {
             return *this;
         }
         NodeBuilder& FontSize(std::int32_t pixels) {
+            WidgetStyle& style = m_widget->MutableStyle();
+            style.font_size = Dimension::Px(pixels);
+            style.flags |= static_cast<std::uint64_t>(StyleFlag::FontSize);
             m_widget->SetFontSize(pixels);
             return *this;
         }

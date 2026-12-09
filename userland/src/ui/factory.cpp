@@ -1,4 +1,5 @@
 #include "ui/factory.hpp"
+#include "ui/layout.hpp"
 
 namespace aura::ui {
 
@@ -59,6 +60,7 @@ void Ui::Update() {
     context.parent_font = m_theme.font_scale * 16;
     context.root_font = context.parent_font;
     if (context.root_w <= 0 || context.root_h <= 0) return;
+    ResolveFonts(*m_root, context.root_font);
     m_root->ArrangeWithContext(
         gfx::Rect<std::int32_t>{0, 0, context.root_w, context.root_h}, context);
 }
@@ -74,6 +76,7 @@ void Ui::Render(gfx::Canvas& canvas) {
     context.parent_h = canvas.Height();
     context.parent_font = m_theme.font_scale * 16;
     context.root_font = context.parent_font;
+    ResolveFonts(*m_root, context.root_font);
     m_root->ArrangeWithContext(
         gfx::Rect<std::int32_t>{0, 0, canvas.Width(), canvas.Height()}, context);
     m_root->Draw(canvas, m_theme);

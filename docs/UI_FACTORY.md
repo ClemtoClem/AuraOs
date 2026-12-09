@@ -36,9 +36,16 @@ ui.Handle(event);
 Les unités sont entières : le userland AArch64/RISC-V est compilé avec
 `-mgeneral-regs-only`. Les pourcentages sont des entiers (50 = 50 %).
 
-## À compléter
+## Complété
 
-- `Overflow::Scroll` et la molette dans les conteneurs.
-- Peinture des ombres (`Shadow`).
+- `Overflow::Hidden/Scroll`, molette et barre de défilement.
+- Ombres par couches (`Shadow`).
 - `ResolveFonts` récursif avec bornes min/max.
-- Migration des applications vers `Ui`/`NodeBuilder`.
+- Flex shrink itératif avec freezing min/max.
+- Paramètres migrés vers `Ui`/`NodeBuilder`.
+
+## Restant
+
+- Migrer Terminal, Éditeur, Explorateur, Moniteur et Multimédia.
+- Le noyau ne sauvegarde pas encore le contexte FP/SIMD ; les unités de
+  layout restent entières pour cette raison.

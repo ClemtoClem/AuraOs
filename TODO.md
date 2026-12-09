@@ -255,7 +255,13 @@
   - [x] `Position`/`Anchor`, enfants absolus, `Justify`.
   - [x] Dimensions px/% parent/root/viewport sans flottants.
   - [x] Tests `factory.arbre_et_ids`, `factory.overlay_de_style`.
-  - [ ] Scroll/overflow, ombres et migration complete des applications.
+  - [x] Overflow Hidden/Scroll, molette, barre de defilement.
+  - [x] Ombres portees par couches (blur, spread, offset).
+  - [x] ResolveFonts recursif avec bornes min/max.
+  - [x] Flex shrink iteratif avec freezing min/max.
+  - [x] Parametres migres vers Ui/NodeBuilder ; reste Terminal, Editeur,
+        Explorateur, Moniteur et Multimedia.
+  - [ ] Migration complete des applications.
 
 - [ ] **4.2 octies Finitions**
   - [ ] Test : chaque application s'ouvre par le lanceur et se ferme.

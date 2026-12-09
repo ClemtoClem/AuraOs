@@ -61,8 +61,8 @@ namespace aura::ui {
         bool OnEvent(const Event& event) override;
         [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
-        [[nodiscard]] std::size_t ChildCount() const { return m_count; }
-        [[nodiscard]] Widget* ChildAt(std::size_t index) const {
+        [[nodiscard]] std::size_t ChildCount() const override { return m_count; }
+        [[nodiscard]] Widget* ChildAt(std::size_t index) const override {
             return index < m_count ? m_children[index] : nullptr;
         }
         void SetPadding(std::int32_t padding) {
@@ -77,6 +77,12 @@ namespace aura::ui {
             m_direction = direction;
             InvalidateLayout();
         }
+        void SetScrollY(std::int32_t offset) {
+            m_style.scroll_y = offset < 0 ? 0 : offset;
+            InvalidateLayout();
+        }
+        [[nodiscard]] std::int32_t ScrollY() const { return m_style.scroll_y; }
+        [[nodiscard]] std::int32_t ContentHeight() const { return m_content_height; }
         [[nodiscard]] Direction GetDirection() const { return m_direction; }
 
         class Builder : public ::aura::ui::Builder {
@@ -252,12 +258,13 @@ namespace aura::ui {
         explicit Label(core::StringView text) { SetText(text); }
         void SetText(core::StringView text) { m_text.Assign(text); }
         [[nodiscard]] core::StringView Text() const { return m_text.View(); }
+        [[nodiscard]] std::int32_t Scale() const { return m_scale; }
         void SetRole(Role role) { m_role = role; }
         void SetCentered(bool centered) { m_centered = centered; }
         void SetScale(std::int32_t scale) { m_scale = scale < 1 ? 1 : scale; }
         void SetBold(bool bold) override { m_bold = bold; }
         void SetFontSize(std::int32_t pixels) override {
-            m_scale = pixels / 16;
+            m_scale = (pixels + 15) / 16;
             if (m_scale < 1) m_scale = 1;
         }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;

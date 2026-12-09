@@ -105,6 +105,8 @@ namespace aura::ui {
         Anchor anchor = Anchor::None;
         Overflow overflow = Overflow::Visible;
         Dimension font_size{};
+        Dimension min_font_size{};
+        Dimension max_font_size{};
         std::int32_t resolved_font_size = 16;
         bool bold = false;
         Shadow shadow{};
@@ -187,6 +189,16 @@ namespace aura::ui {
         virtual void SetBold(bool) {}
         virtual void SetFontSize(std::int32_t) {}
         virtual bool AddChild(Widget&) { return false; }
+        [[nodiscard]] virtual std::size_t ChildCount() const { return 0; }
+        [[nodiscard]] virtual Widget* ChildAt(std::size_t) const { return nullptr; }
+        void SetMinFontSize(Dimension size) {
+            m_style.min_font_size = size;
+            Mark(StyleFlag::FontSize);
+        }
+        void SetMaxFontSize(Dimension size) {
+            m_style.max_font_size = size;
+            Mark(StyleFlag::FontSize);
+        }
 
         void SetWidth(Dimension width) {
             m_style.width = width;
@@ -331,6 +343,28 @@ namespace aura::ui {
         }
 
         void PaintBackground(gfx::Canvas& canvas, const Theme& theme) const {
+            if (m_style.shadow.enabled && !m_bounds.Empty()) {
+                gfx::Color shadow = m_style.shadow.color;
+                if (shadow.alpha == 0) shadow = theme.palette.shadow;
+                const std::int32_t layers = 3;
+                for (std::int32_t layer = layers; layer >= 1; --layer) {
+                    const std::int32_t expand =
+                        m_style.shadow.spread +
+                        (m_style.shadow.blur * layer) / layers;
+                    gfx::Color tint = shadow;
+                    tint.alpha = static_cast<std::uint8_t>(
+                        (static_cast<std::uint32_t>(shadow.alpha) *
+                         static_cast<std::uint32_t>(layer)) /
+                        static_cast<std::uint32_t>(layers + 1));
+                    canvas.FillRoundedRect(
+                        gfx::Rect<std::int32_t>{
+                            m_bounds.x + m_style.shadow.offset_x - expand,
+                            m_bounds.y + m_style.shadow.offset_y - expand,
+                            m_bounds.width + expand * 2,
+                            m_bounds.height + expand * 2},
+                        m_style.radius + expand, tint);
+                }
+            }
             if (m_style.background.alpha != 0) {
                 if (m_style.radius > 0) {
                     canvas.FillRoundedRect(m_bounds, m_style.radius, m_style.background);

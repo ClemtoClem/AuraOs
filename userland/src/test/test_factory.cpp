@@ -57,6 +57,29 @@ REGISTER_TEST(factory, arbre_et_ids, kernel::test::Phase::Userland, 190) {
     KTEST_EXPECT_FALSE(context.Overflowed());
 }
 
+namespace {
+
+    void CountClick(void* context, ui::Widget&) {
+        ++*static_cast<int*>(context);
+    }
+
+}
+
+REGISTER_TEST(factory, bouton_action, kernel::test::Phase::Userland, 193) {
+    ui::Button button;
+    int clicks = 0;
+    button.SetText("OK");
+    button.SetOnClick(&CountClick, &clicks);
+    button.Arrange(gfx::Rect<std::int32_t>{0, 0, 80, 30});
+    const ui::Event down = ui::MouseEvent(ui::EventType::MouseDown,
+                                          gfx::Point<std::int32_t>{10, 10}, ui::LEFT);
+    const ui::Event up = ui::MouseEvent(ui::EventType::MouseUp,
+                                        gfx::Point<std::int32_t>{10, 10}, 0);
+    KTEST_EXPECT(button.OnEvent(down));
+    KTEST_EXPECT(button.OnEvent(up));
+    KTEST_EXPECT_EQ(clicks, 1);
+}
+
 REGISTER_TEST(factory, overlay_de_style, kernel::test::Phase::Userland, 195) {
     ui::WidgetStyle style;
     style.background = gfx::Color::Rgb(0x123456);
