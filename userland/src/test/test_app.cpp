@@ -115,7 +115,7 @@ REGISTER_TEST(app, terminal_barres_defilement, kernel::test::Phase::Userland, 41
     aura::gfx::Canvas canvas{pixels, 400, 240, 400};
 
     terminal.SetWrap(false);
-    terminal.Arrange(aura::gfx::Rect{0, 0, 400, 240});
+    terminal.Arrange(aura::gfx::Rect<std::int32_t>{0, 0, 400, 240});
     for (int line = 0; line < 60; ++line) {
         terminal.WriteLine(core::StringView{"ligne de test numero 0000000000"});
     }

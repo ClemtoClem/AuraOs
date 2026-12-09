@@ -131,7 +131,7 @@ namespace aura::ui {
                 m_customizer(m_widget, m_theme);
             }
             if (m_width > 0 && m_height > 0) {
-                m_widget.Arrange(gfx::Rect{m_widget.Bounds().x, m_widget.Bounds().y,
+                m_widget.Arrange(gfx::Rect<std::int32_t>{m_widget.Bounds().x, m_widget.Bounds().y,
                                            m_width, m_height});
             }
             return m_widget;

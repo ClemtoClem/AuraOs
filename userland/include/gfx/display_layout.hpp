@@ -29,8 +29,8 @@
 namespace aura::gfx {
 
     struct DisplayLayout {
-        Size logical{};
-        Rect destination{};
+        Size<std::int32_t> logical{};
+        Rect<std::int32_t> destination{};
 
         [[nodiscard]] constexpr std::int32_t ScaleX10() const {
             return logical.width > 0
@@ -39,7 +39,7 @@ namespace aura::gfx {
         }
 
         /// Ramene un point physique dans l'espace logique, en le bornant.
-        [[nodiscard]] constexpr Point ToLogical(Point physical) const {
+        [[nodiscard]] constexpr Point<std::int32_t> ToLogical(Point<std::int32_t> physical) const {
             if (destination.width <= 0 || destination.height <= 0) {
                 return Point{};
             }
@@ -65,7 +65,7 @@ namespace aura::gfx {
         }
 
         /// Convertit un rectangle logique vers la zone physique correspondante.
-        [[nodiscard]] constexpr Rect ToPhysical(Rect logical_rect) const {
+        [[nodiscard]] constexpr Rect<std::int32_t> ToPhysical(Rect<std::int32_t> logical_rect) const {
             if (logical.width <= 0 || logical.height <= 0) {
                 return Rect{};
             }
@@ -79,7 +79,7 @@ namespace aura::gfx {
     };
 
     /// Calcule l'espace logique pour une resolution physique.
-    [[nodiscard]] constexpr DisplayLayout LayoutFor(Size physical) {
+    [[nodiscard]] constexpr DisplayLayout LayoutFor(Size<std::int32_t> physical) {
         DisplayLayout layout{};
         if (physical.width <= 0 || physical.height <= 0) {
             layout.logical = Size{800, 600};

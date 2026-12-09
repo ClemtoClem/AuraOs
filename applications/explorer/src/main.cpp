@@ -60,8 +60,8 @@ namespace {
         void ExtractSelected();
         void Select(std::size_t index, bool double_click);
         void SetStatus(core::StringView text);
-        [[nodiscard]] gfx::Rect Button(std::size_t index) const;
-        [[nodiscard]] gfx::Rect ListArea() const;
+        [[nodiscard]] gfx::Rect<std::int32_t> Button(std::size_t index) const;
+        [[nodiscard]] gfx::Rect<std::int32_t> ListArea() const;
         [[nodiscard]] std::int32_t VisibleRows() const;
         [[nodiscard]] std::uint64_t Now() const;
         void RefreshCandidates();
@@ -219,13 +219,13 @@ void ExplorerApplication::SetStatus(core::StringView text) {
     m_status.Assign(text);
 }
 
-gfx::Rect ExplorerApplication::Button(std::size_t index) const {
-    return gfx::Rect{8 + static_cast<std::int32_t>(index) * (BUTTON_WIDTH + 2), 6,
+gfx::Rect<std::int32_t> ExplorerApplication::Button(std::size_t index) const {
+    return gfx::Rect<std::int32_t>{8 + static_cast<std::int32_t>(index) * (BUTTON_WIDTH + 2), 6,
                      BUTTON_WIDTH, 24};
 }
 
-gfx::Rect ExplorerApplication::ListArea() const {
-    return gfx::Rect{8, TOOLBAR + PATHBAR + 8, m_context.Width() - 16,
+gfx::Rect<std::int32_t> ExplorerApplication::ListArea() const {
+    return gfx::Rect<std::int32_t>{8, TOOLBAR + PATHBAR + 8, m_context.Width() - 16,
                      m_context.Height() - TOOLBAR - PATHBAR - 8 - STATUS - 6};
 }
 
@@ -807,12 +807,12 @@ void ExplorerApplication::Draw(gfx::Canvas& canvas) {
     const std::int32_t height = m_context.Height();
     canvas.Clear(theme.palette.background);
 
-    canvas.FillRect(gfx::Rect{0, 0, width, TOOLBAR}, theme.palette.surface);
-    canvas.FillRect(gfx::Rect{0, TOOLBAR - 1, width, 1}, theme.palette.border);
+    canvas.FillRect(gfx::Rect<std::int32_t>{0, 0, width, TOOLBAR}, theme.palette.surface);
+    canvas.FillRect(gfx::Rect<std::int32_t>{0, TOOLBAR - 1, width, 1}, theme.palette.border);
     const char* labels[] = {"Parent", "Ouvrir", "Nouveau", "Suppr",
                             "Copier", "Coller", "Archiver", "Extraire"};
     for (std::size_t index = 0; index < 8; ++index) {
-        const gfx::Rect button = Button(index);
+        const gfx::Rect<std::int32_t> button = Button(index);
         const bool enabled =
             index == 0 || index == 2 || index == 5 || m_count != 0;
         canvas.FillRoundedRect(button, 5,
@@ -822,8 +822,8 @@ void ExplorerApplication::Draw(gfx::Canvas& canvas) {
                         enabled ? theme.palette.text : theme.palette.text_dim);
     }
 
-    canvas.FillRect(gfx::Rect{0, TOOLBAR, width, PATHBAR}, theme.palette.surface_alt);
-    canvas.DrawTextClipped(gfx::Rect{10, TOOLBAR + 6, width - 260, 16}, 10,
+    canvas.FillRect(gfx::Rect<std::int32_t>{0, TOOLBAR, width, PATHBAR}, theme.palette.surface_alt);
+    canvas.DrawTextClipped(gfx::Rect<std::int32_t>{10, TOOLBAR + 6, width - 260, 16}, 10,
                            TOOLBAR + 6, m_path.View(), theme.palette.text);
     core::BasicText<48> count;
     count.AppendUnsigned(m_count);
@@ -831,13 +831,13 @@ void ExplorerApplication::Draw(gfx::Canvas& canvas) {
     canvas.DrawText(width - 150, TOOLBAR + 6, count.View(),
                     theme.palette.text_dim);
 
-    const gfx::Rect area = ListArea();
+    const gfx::Rect<std::int32_t> area = ListArea();
     canvas.FillRect(area, theme.palette.surface);
     const std::int32_t rows = VisibleRows();
     for (std::int32_t row = 0; row < rows; ++row) {
         const std::size_t index = m_scroll + static_cast<std::size_t>(row);
         if (index >= m_count) break;
-        const gfx::Rect line{area.x, area.y + row * ROW_HEIGHT, area.width,
+        const gfx::Rect<std::int32_t> line{area.x, area.y + row * ROW_HEIGHT, area.width,
                              ROW_HEIGHT};
         if (index == m_selection) {
             canvas.FillRect(line, theme.palette.selection);
@@ -845,7 +845,7 @@ void ExplorerApplication::Draw(gfx::Canvas& canvas) {
         const bool directory = IsDirectoryKind(m_entries[index].kind);
         canvas.DrawText(line.x + 10, line.y + 2,
                         directory ? "[D]" : "   ", theme.palette.accent);
-        canvas.DrawTextClipped(gfx::Rect{line.x + 40, line.y + 2,
+        canvas.DrawTextClipped(gfx::Rect<std::int32_t>{line.x + 40, line.y + 2,
                                          line.width - 170, 16},
                                line.x + 40, line.y + 2,
                                core::StringView{m_entries[index].name},
@@ -854,24 +854,24 @@ void ExplorerApplication::Draw(gfx::Canvas& canvas) {
             core::BasicText<32> size;
             size.AppendUnsigned(m_entries[index].size);
             size.Append(" o");
-            canvas.DrawTextClipped(gfx::Rect{line.Right() - 120, line.y + 2, 110,
+            canvas.DrawTextClipped(gfx::Rect<std::int32_t>{line.Right() - 120, line.y + 2, 110,
                                              16},
                                    line.Right() - 120, line.y + 2, size.View(),
                                    theme.palette.text_dim);
         }
-        canvas.FillRect(gfx::Rect{area.x, line.Bottom() - 1, area.width, 1},
+        canvas.FillRect(gfx::Rect<std::int32_t>{area.x, line.Bottom() - 1, area.width, 1},
                         theme.palette.border);
     }
 
-    canvas.FillRect(gfx::Rect{0, height - STATUS, width, STATUS},
+    canvas.FillRect(gfx::Rect<std::int32_t>{0, height - STATUS, width, STATUS},
                     theme.palette.surface);
     canvas.DrawText(10, height - STATUS + 3, m_status.View(),
                     theme.palette.text_dim);
 
     if (m_modal) {
-        const gfx::Rect panel{width / 2 - 180, height / 2 - 80, 360,
+        const gfx::Rect<std::int32_t> panel{width / 2 - 180, height / 2 - 80, 360,
                               static_cast<std::int32_t>(m_candidate_count) * 28 + 52};
-        canvas.FillRectBlend(gfx::Rect{panel.x + 5, panel.y + 5, panel.width,
+        canvas.FillRectBlend(gfx::Rect<std::int32_t>{panel.x + 5, panel.y + 5, panel.width,
                                        panel.height},
                              theme.palette.shadow);
         canvas.FillRoundedRect(panel, 10, theme.palette.surface);
@@ -879,7 +879,7 @@ void ExplorerApplication::Draw(gfx::Canvas& canvas) {
         canvas.DrawText(panel.x + 14, panel.y + 12, "Ouvrir avec",
                         theme.palette.text);
         for (std::size_t index = 0; index < m_candidate_count; ++index) {
-            const gfx::Rect row{panel.x + 12, panel.y + 38 +
+            const gfx::Rect<std::int32_t> row{panel.x + 12, panel.y + 38 +
                                                  static_cast<std::int32_t>(index) * 28,
                                 panel.width - 24, 24};
             canvas.FillRoundedRect(row, 5, theme.palette.surface_alt);
@@ -894,7 +894,7 @@ bool ExplorerApplication::OnEvent(const ui::Event& event) {
     const std::int32_t height = m_context.Height();
     if (m_modal) {
         if (event.type == ui::EventType::MouseDown) {
-            const gfx::Rect panel{width / 2 - 180, height / 2 - 80, 360,
+            const gfx::Rect<std::int32_t> panel{width / 2 - 180, height / 2 - 80, 360,
                                   static_cast<std::int32_t>(m_candidate_count) * 28 + 52};
             if (!panel.Contains(event.position)) {
                 m_modal = false;
@@ -902,7 +902,7 @@ bool ExplorerApplication::OnEvent(const ui::Event& event) {
                 return true;
             }
             for (std::size_t index = 0; index < m_candidate_count; ++index) {
-                const gfx::Rect row{panel.x + 12,
+                const gfx::Rect<std::int32_t> row{panel.x + 12,
                                     panel.y + 38 +
                                         static_cast<std::int32_t>(index) * 28,
                                     panel.width - 24, 24};
@@ -933,7 +933,7 @@ bool ExplorerApplication::OnEvent(const ui::Event& event) {
             m_context.Damage();
             return true;
         }
-        const gfx::Rect area = ListArea();
+        const gfx::Rect<std::int32_t> area = ListArea();
         if (area.Contains(event.position)) {
             const std::size_t row = static_cast<std::size_t>(
                 (event.position.y - area.y) / ROW_HEIGHT);

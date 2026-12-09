@@ -214,7 +214,7 @@ void TerminalView::ScrollToBottom() {
     m_scroll_x = 0;
 }
 
-void TerminalView::UpdateScrollFromVertical(gfx::Point point) {
+void TerminalView::UpdateScrollFromVertical(gfx::Point<std::int32_t> point) {
     const std::int32_t travel = m_vertical_track.height - MIN_THUMB;
     if (travel <= 0 || m_total_rows <= m_visible_rows) {
         m_scroll = 0;
@@ -230,7 +230,7 @@ void TerminalView::UpdateScrollFromVertical(gfx::Point point) {
     m_scroll = maximum - position;
 }
 
-void TerminalView::UpdateScrollFromHorizontal(gfx::Point point) {
+void TerminalView::UpdateScrollFromHorizontal(gfx::Point<std::int32_t> point) {
     if (m_wrap || m_max_columns <= m_visible_columns) {
         m_scroll_x = 0;
         return;
@@ -357,12 +357,12 @@ bool TerminalView::OnEvent(const Event& event) {
 }
 
 void TerminalView::DrawScrollbars(gfx::Canvas& canvas, const Theme& theme,
-                                  gfx::Rect content, gfx::Rect text_area,
+                                  gfx::Rect<std::int32_t> content, gfx::Rect<std::int32_t> text_area,
                                   std::uint32_t total_rows,
                                   std::int32_t max_columns) {
     const bool vertical = total_rows > m_visible_rows;
     if (vertical) {
-        m_vertical_track = gfx::Rect{content.Right() - SCROLLBAR, text_area.y,
+        m_vertical_track = gfx::Rect<std::int32_t>{content.Right() - SCROLLBAR, text_area.y,
                                      SCROLLBAR, text_area.height};
         canvas.FillRoundedRect(m_vertical_track, SCROLLBAR / 2,
                                theme.palette.surface_alt);
@@ -381,16 +381,16 @@ void TerminalView::DrawScrollbars(gfx::Canvas& canvas, const Theme& theme,
                       (static_cast<std::uint64_t>(maximum - m_scroll) * static_cast<std::uint64_t>(travel)) /
                       maximum);
         canvas.FillRoundedRect(
-            gfx::Rect{m_vertical_track.x, m_vertical_track.y + offset, SCROLLBAR,
+            gfx::Rect<std::int32_t>{m_vertical_track.x, m_vertical_track.y + offset, SCROLLBAR,
                       thumb},
             SCROLLBAR / 2, theme.palette.text_dim);
     } else {
-        m_vertical_track = gfx::Rect{};
+        m_vertical_track = gfx::Rect<std::int32_t>{};
     }
 
     const bool horizontal = !m_wrap && max_columns > m_visible_columns;
     if (horizontal) {
-        m_horizontal_track = gfx::Rect{text_area.x,
+        m_horizontal_track = gfx::Rect<std::int32_t>{text_area.x,
                                        content.Bottom() - SCROLLBAR,
                                        text_area.width, SCROLLBAR};
         canvas.FillRoundedRect(m_horizontal_track, SCROLLBAR / 2,
@@ -410,11 +410,11 @@ void TerminalView::DrawScrollbars(gfx::Canvas& canvas, const Theme& theme,
                 : static_cast<std::int32_t>(
                       (static_cast<std::int64_t>(m_scroll_x) * travel) / maximum);
         canvas.FillRoundedRect(
-            gfx::Rect{m_horizontal_track.x + offset, m_horizontal_track.y, thumb,
+            gfx::Rect<std::int32_t>{m_horizontal_track.x + offset, m_horizontal_track.y, thumb,
                       SCROLLBAR},
             SCROLLBAR / 2, theme.palette.text_dim);
     } else {
-        m_horizontal_track = gfx::Rect{};
+        m_horizontal_track = gfx::Rect<std::int32_t>{};
     }
 }
 
@@ -424,7 +424,7 @@ void TerminalView::Draw(gfx::Canvas& canvas, const Theme& theme) {
     }
 
     canvas.FillRoundedRect(m_bounds, 4, theme.palette.background);
-    const gfx::Rect content = m_bounds.Inset(TEXT_INSET);
+    const gfx::Rect<std::int32_t> content = m_bounds.Inset(TEXT_INSET);
     const std::int32_t input_height = 18;
 
     // Le calcul des barres se fait avant le texte : la zone utile depend de
@@ -443,7 +443,7 @@ void TerminalView::Draw(gfx::Canvas& canvas, const Theme& theme) {
                                  (content.height - input_height) / CELL_HEIGHT);
     const bool needs_horizontal = !m_wrap && max_columns > provisional_columns;
 
-    gfx::Rect text_area = content;
+    gfx::Rect<std::int32_t> text_area = content;
     text_area.height -= input_height;
     if (needs_vertical) text_area.width -= SCROLLBAR + 4;
     if (needs_horizontal) text_area.height -= SCROLLBAR + 4;
@@ -487,7 +487,7 @@ void TerminalView::Draw(gfx::Canvas& canvas, const Theme& theme) {
                         available < static_cast<std::size_t>(m_visible_columns)
                             ? available
                             : static_cast<std::size_t>(m_visible_columns);
-                    const gfx::Rect area{
+                    const gfx::Rect<std::int32_t> area{
                         text_area.x,
                         text_area.y + static_cast<std::int32_t>(drawn) * CELL_HEIGHT,
                         text_area.width, CELL_HEIGHT};
@@ -506,7 +506,7 @@ void TerminalView::Draw(gfx::Canvas& canvas, const Theme& theme) {
             const std::uint32_t index = start + visible;
             if (index >= m_count) break;
             const std::size_t line = (m_head + index) % MAX_LINES;
-            const gfx::Rect area{text_area.x,
+            const gfx::Rect<std::int32_t> area{text_area.x,
                                  text_area.y +
                                      static_cast<std::int32_t>(visible) * CELL_HEIGHT,
                                  text_area.width, CELL_HEIGHT};
@@ -519,7 +519,7 @@ void TerminalView::Draw(gfx::Canvas& canvas, const Theme& theme) {
 
     const std::int32_t input_y = content.Bottom() - input_height +
                                  (input_height - CELL_HEIGHT) / 2;
-    const gfx::Rect input_area{content.x, input_y, content.width, CELL_HEIGHT};
+    const gfx::Rect<std::int32_t> input_area{content.x, input_y, content.width, CELL_HEIGHT};
     canvas.DrawTextClipped(input_area, input_area.x, input_y, m_prompt.View(),
                            theme.palette.success);
     const std::int32_t prompt_width = gfx::Canvas::TextWidth(m_prompt.View());
@@ -531,7 +531,7 @@ void TerminalView::Draw(gfx::Canvas& canvas, const Theme& theme) {
                                     static_cast<std::int32_t>(m_input.Size()) *
                                         CELL_WIDTH;
         if (cursor < content.Right()) {
-            canvas.FillRect(gfx::Rect{cursor, input_y, CELL_WIDTH, CELL_HEIGHT},
+            canvas.FillRect(gfx::Rect<std::int32_t>{cursor, input_y, CELL_WIDTH, CELL_HEIGHT},
                             m_busy ? theme.palette.warning : theme.palette.accent);
         }
     }
@@ -539,8 +539,8 @@ void TerminalView::Draw(gfx::Canvas& canvas, const Theme& theme) {
     DrawScrollbars(canvas, theme, content, text_area, m_total_rows, max_columns);
 }
 
-gfx::Size TerminalView::Measure(gfx::Size available) const {
-    return gfx::Size{available.width, available.height};
+gfx::Size<std::int32_t> TerminalView::Measure(gfx::Size<std::int32_t> available) const {
+    return gfx::Size<std::int32_t>{available.width, available.height};
 }
 
 void TerminalView::SetFocus(bool focused) {

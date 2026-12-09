@@ -59,7 +59,7 @@ void Canvas::SetSize(std::int32_t width, std::int32_t height) {
 }
 
 void Canvas::Clear(Color color) {
-    FillRect(Rect{0, 0, m_width, m_height}, color);
+    FillRect(Rect<std::int32_t>{0, 0, m_width, m_height}, color);
 }
 
 void Canvas::SetPixel(std::int32_t x, std::int32_t y, Color color) {
@@ -100,8 +100,8 @@ Color Canvas::Pixel(std::int32_t x, std::int32_t y) const {
                                static_cast<std::size_t>(x)]);
 }
 
-void Canvas::FillRect(Rect rect, Color color) {
-    const Rect clipped = Rect::Intersection(rect, Rect{0, 0, m_width, m_height});
+void Canvas::FillRect(Rect<std::int32_t> rect, Color color) {
+    const Rect<std::int32_t> clipped = Rect<std::int32_t>::Intersection(rect, Rect<std::int32_t>{0, 0, m_width, m_height});
     if (clipped.Empty()) {
         return;
     }
@@ -112,8 +112,8 @@ void Canvas::FillRect(Rect rect, Color color) {
     }
 }
 
-void Canvas::FillRectBlend(Rect rect, Color color) {
-    const Rect clipped = Rect::Intersection(rect, Rect{0, 0, m_width, m_height});
+void Canvas::FillRectBlend(Rect<std::int32_t> rect, Color color) {
+    const Rect<std::int32_t> clipped = Rect<std::int32_t>::Intersection(rect, Rect<std::int32_t>{0, 0, m_width, m_height});
     if (clipped.Empty()) {
         return;
     }
@@ -124,20 +124,20 @@ void Canvas::FillRectBlend(Rect rect, Color color) {
     }
 }
 
-void Canvas::DrawRect(Rect rect, Color color, std::int32_t thickness) {
+void Canvas::DrawRect(Rect<std::int32_t> rect, Color color, std::int32_t thickness) {
     if (thickness <= 0) {
         return;
     }
-    FillRect(Rect{rect.x, rect.y, rect.width, thickness}, color);
-    FillRect(Rect{rect.x, rect.Bottom() - thickness, rect.width, thickness}, color);
-    FillRect(Rect{rect.x, rect.y + thickness, thickness, rect.height - 2 * thickness},
+    FillRect(Rect<std::int32_t>{rect.x, rect.y, rect.width, thickness}, color);
+    FillRect(Rect<std::int32_t>{rect.x, rect.Bottom() - thickness, rect.width, thickness}, color);
+    FillRect(Rect<std::int32_t>{rect.x, rect.y + thickness, thickness, rect.height - 2 * thickness},
              color);
-    FillRect(Rect{rect.Right() - thickness, rect.y + thickness, thickness,
+    FillRect(Rect<std::int32_t>{rect.Right() - thickness, rect.y + thickness, thickness,
                   rect.height - 2 * thickness},
              color);
 }
 
-void Canvas::FillRoundedRect(Rect rect, std::int32_t radius, Color color) {
+void Canvas::FillRoundedRect(Rect<std::int32_t> rect, std::int32_t radius, Color color) {
     if (rect.Empty()) {
         return;
     }
@@ -159,11 +159,11 @@ void Canvas::FillRoundedRect(Rect rect, std::int32_t radius, Color color) {
             const std::int32_t dy = row - (rect.height - radius);
             inset = radius - Isqrt(radius * radius - dy * dy);
         }
-        FillRect(Rect{rect.x + inset, rect.y + row, rect.width - 2 * inset, 1}, color);
+        FillRect(Rect<std::int32_t>{rect.x + inset, rect.y + row, rect.width - 2 * inset, 1}, color);
     }
 }
 
-void Canvas::DrawRoundedRect(Rect rect, std::int32_t radius, Color color,
+void Canvas::DrawRoundedRect(Rect<std::int32_t> rect, std::int32_t radius, Color color,
                              std::int32_t thickness) {
     if (thickness <= 0 || rect.Empty()) {
         return;
@@ -187,17 +187,17 @@ void Canvas::DrawRoundedRect(Rect rect, std::int32_t radius, Color color,
             inset = radius - Isqrt(radius * radius - dy * dy);
         }
         if (row < thickness || row >= rect.height - thickness) {
-            FillRect(Rect{rect.x + inset, rect.y + row, rect.width - 2 * inset, 1},
+            FillRect(Rect<std::int32_t>{rect.x + inset, rect.y + row, rect.width - 2 * inset, 1},
                      color);
         } else {
-            FillRect(Rect{rect.x + inset, rect.y + row, thickness, 1}, color);
-            FillRect(Rect{rect.Right() - inset - thickness, rect.y + row, thickness, 1},
+            FillRect(Rect<std::int32_t>{rect.x + inset, rect.y + row, thickness, 1}, color);
+            FillRect(Rect<std::int32_t>{rect.Right() - inset - thickness, rect.y + row, thickness, 1},
                      color);
         }
     }
 }
 
-void Canvas::DrawLine(Point from, Point to, Color color, std::int32_t thickness) {
+void Canvas::DrawLine(Point<std::int32_t> from, Point<std::int32_t> to, Color color, std::int32_t thickness) {
     std::int32_t x = from.x;
     std::int32_t y = from.y;
     const std::int32_t dx = to.x > x ? to.x - x : x - to.x;
@@ -207,7 +207,7 @@ void Canvas::DrawLine(Point from, Point to, Color color, std::int32_t thickness)
     std::int32_t error = dx - dy;
 
     for (;;) {
-        FillRect(Rect{x - thickness / 2, y - thickness / 2, thickness, thickness},
+        FillRect(Rect<std::int32_t>{x - thickness / 2, y - thickness / 2, thickness, thickness},
                  color);
         if (x == to.x && y == to.y) {
             break;
@@ -294,7 +294,7 @@ void Canvas::DrawGlyph(std::int32_t x, std::int32_t y, std::uint32_t codepoint,
             if ((bits & (0x80u >> column)) == 0) {
                 continue;
             }
-            FillRect(Rect{x + static_cast<std::int32_t>(column) * scale,
+            FillRect(Rect<std::int32_t>{x + static_cast<std::int32_t>(column) * scale,
                           y + static_cast<std::int32_t>(row) * scale, scale, scale},
                      color);
         }
@@ -320,7 +320,7 @@ void Canvas::DrawText(std::int32_t x, std::int32_t y, core::StringView text,
     }
 }
 
-void Canvas::DrawTextClipped(Rect clip, std::int32_t x, std::int32_t y,
+void Canvas::DrawTextClipped(Rect<std::int32_t> clip, std::int32_t x, std::int32_t y,
                              core::StringView text, Color color,
                              std::int32_t scale) {
     if (scale < 1) {
@@ -335,7 +335,7 @@ void Canvas::DrawTextClipped(Rect clip, std::int32_t x, std::int32_t y,
             y += static_cast<std::int32_t>(kernel::gfx::FONT_HEIGHT) * scale;
             continue;
         }
-        const Rect cell{cursor, y, 8 * scale, 16 * scale};
+        const Rect<std::int32_t> cell{cursor, y, 8 * scale, 16 * scale};
         if (cell.Intersects(clip) && cell.y >= clip.y && cell.Bottom() <= clip.Bottom()) {
             DrawGlyph(cursor, y, codepoint, color, scale);
         }
@@ -373,7 +373,7 @@ std::uint64_t Canvas::Checksum() const {
     return hash;
 }
 
-void Canvas::Blit(const Canvas& source, Point destination, std::uint8_t opacity) {
+void Canvas::Blit(const Canvas& source, Point<std::int32_t> destination, std::uint8_t opacity) {
     if (!source.IsValid()) {
         return;
     }
@@ -388,11 +388,11 @@ void Canvas::Blit(const Canvas& source, Point destination, std::uint8_t opacity)
 }
 
 void Canvas::DrawPixels(const std::uint32_t* pixels, std::int32_t width,
-                        std::int32_t height, Rect destination) {
+                        std::int32_t height, Rect<std::int32_t> destination) {
     if (pixels == nullptr || width <= 0 || height <= 0 || destination.Empty()) {
         return;
     }
-    const Rect clipped = Rect::Intersection(destination, Rect{0, 0, m_width, m_height});
+    const Rect<std::int32_t> clipped = Rect<std::int32_t>::Intersection(destination, Rect<std::int32_t>{0, 0, m_width, m_height});
     if (clipped.Empty()) {
         return;
     }

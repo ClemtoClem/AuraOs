@@ -60,7 +60,7 @@ namespace aura::ui {
         bool shift = false;
         bool control = false;
         bool alt = false;
-        gfx::Point position{};
+        gfx::Point<std::int32_t> position{};
         std::int32_t wheel = 0;
         std::uint8_t buttons = 0;
     };
@@ -78,7 +78,7 @@ namespace aura::ui {
         return event;
     }
 
-    [[nodiscard]] inline Event MouseEvent(EventType type, gfx::Point position,
+    [[nodiscard]] inline Event MouseEvent(EventType type, gfx::Point<std::int32_t> position,
                                           std::uint8_t buttons) {
         Event event{};
         event.type = type;

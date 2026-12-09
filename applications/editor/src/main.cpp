@@ -57,7 +57,7 @@ namespace {
         [[nodiscard]] std::size_t Column(std::size_t index) const;
         [[nodiscard]] std::size_t LineCount() const;
         [[nodiscard]] std::size_t IndexAt(std::size_t line, std::size_t column) const;
-        [[nodiscard]] gfx::Rect EditorBounds() const;
+        [[nodiscard]] gfx::Rect<std::int32_t> EditorBounds() const;
         void EnsureVisible();
         void Status(core::StringView text);
 
@@ -265,8 +265,8 @@ void EditorApplication::MoveEnd() {
     m_preferred_column = Column(m_cursor);
 }
 
-gfx::Rect EditorApplication::EditorBounds() const {
-    return gfx::Rect{0, TOOLBAR_HEIGHT, m_context.Width(),
+gfx::Rect<std::int32_t> EditorApplication::EditorBounds() const {
+    return gfx::Rect<std::int32_t>{0, TOOLBAR_HEIGHT, m_context.Width(),
                      m_context.Height() - TOOLBAR_HEIGHT - STATUS_HEIGHT};
 }
 
@@ -297,18 +297,18 @@ void EditorApplication::Draw(gfx::Canvas& canvas) {
     const std::int32_t width = m_context.Width();
     const std::int32_t height = m_context.Height();
     canvas.Clear(theme.palette.background);
-    canvas.FillRect(gfx::Rect{0, 0, width, TOOLBAR_HEIGHT}, theme.palette.surface);
-    canvas.FillRect(gfx::Rect{0, TOOLBAR_HEIGHT - 1, width, 1}, theme.palette.border);
+    canvas.FillRect(gfx::Rect<std::int32_t>{0, 0, width, TOOLBAR_HEIGHT}, theme.palette.surface);
+    canvas.FillRect(gfx::Rect<std::int32_t>{0, TOOLBAR_HEIGHT - 1, width, 1}, theme.palette.border);
 
     canvas.DrawText(12, 9, m_path.View(), theme.palette.text);
-    const gfx::Rect save_button{width - 118, 6, 106, 24};
+    const gfx::Rect<std::int32_t> save_button{width - 118, 6, 106, 24};
     canvas.FillRoundedRect(save_button, 5,
                            m_save_hover ? theme.palette.selection
                                         : theme.palette.surface_alt);
     canvas.DrawText(save_button.x + 12, save_button.y + 5,
                     "Enregistrer", theme.palette.text);
 
-    const gfx::Rect area = EditorBounds().Inset(8);
+    const gfx::Rect<std::int32_t> area = EditorBounds().Inset(8);
     m_visible_rows = area.height / CELL_HEIGHT;
     if (m_visible_rows < 1) m_visible_rows = 1;
     EnsureVisible();
@@ -331,7 +331,7 @@ void EditorApplication::Draw(gfx::Canvas& canvas) {
         if (position < m_length || row == 0) {
             const std::size_t length = end - position;
             canvas.DrawTextClipped(
-                gfx::Rect{area.x, y, area.width, CELL_HEIGHT}, area.x, y,
+                gfx::Rect<std::int32_t>{area.x, y, area.width, CELL_HEIGHT}, area.x, y,
                 core::StringView{m_buffer + position, length}, theme.palette.text);
         }
         if (end >= m_length) break;
@@ -339,11 +339,11 @@ void EditorApplication::Draw(gfx::Canvas& canvas) {
     }
 
     if (cursor_y >= area.y && cursor_y < area.Bottom()) {
-        canvas.FillRect(gfx::Rect{cursor_x, cursor_y, 2, CELL_HEIGHT},
+        canvas.FillRect(gfx::Rect<std::int32_t>{cursor_x, cursor_y, 2, CELL_HEIGHT},
                         theme.palette.accent);
     }
 
-    canvas.FillRect(gfx::Rect{0, height - STATUS_HEIGHT, width, STATUS_HEIGHT},
+    canvas.FillRect(gfx::Rect<std::int32_t>{0, height - STATUS_HEIGHT, width, STATUS_HEIGHT},
                     theme.palette.surface);
     core::BasicText<120> status;
     status.Append(m_modified ? "modifie" : "propre");
@@ -362,7 +362,7 @@ void EditorApplication::Draw(gfx::Canvas& canvas) {
 
 bool EditorApplication::OnEvent(const ui::Event& event) {
     const std::int32_t width = m_context.Width();
-    const gfx::Rect save_button{width - 118, 6, 106, 24};
+    const gfx::Rect<std::int32_t> save_button{width - 118, 6, 106, 24};
     if (event.type == ui::EventType::MouseMove) {
         m_save_hover = save_button.Contains(event.position);
         return m_save_hover;
@@ -373,7 +373,7 @@ bool EditorApplication::OnEvent(const ui::Event& event) {
             m_context.Damage();
             return true;
         }
-        const gfx::Rect area = EditorBounds().Inset(8);
+        const gfx::Rect<std::int32_t> area = EditorBounds().Inset(8);
         if (area.Contains(event.position)) {
             const std::size_t row =
                 static_cast<std::size_t>((event.position.y - area.y) / CELL_HEIGHT);

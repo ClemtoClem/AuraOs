@@ -53,10 +53,10 @@ namespace aura::ui {
 
         bool Add(Widget& child);
         void ClearChildren();
-        void Arrange(gfx::Rect bounds) override;
+        void Arrange(gfx::Rect<std::int32_t> bounds) override;
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         [[nodiscard]] std::size_t ChildCount() const { return m_count; }
         [[nodiscard]] Widget* ChildAt(std::size_t index) const {
@@ -92,7 +92,7 @@ namespace aura::ui {
         };
 
     protected:
-        void ArrangeChildren(gfx::Rect content);
+        void ArrangeChildren(gfx::Rect<std::int32_t> content);
         Widget* m_children[MAX_CHILDREN]{};
         std::size_t m_count = 0;
         Direction m_direction = Direction::Vertical;
@@ -145,7 +145,7 @@ namespace aura::ui {
         Grid() : Container(Direction::Vertical) {}
         void SetColumns(std::int32_t min_width, std::int32_t max_columns);
         [[nodiscard]] std::int32_t ColumnCount() const { return m_columns; }
-        void Arrange(gfx::Rect bounds) override;
+        void Arrange(gfx::Rect<std::int32_t> bounds) override;
         class Builder : public ::aura::ui::Builder {
         public:
             Builder(Grid& widget, const Theme& theme)
@@ -201,7 +201,7 @@ namespace aura::ui {
         void SetExpanded(bool expanded) { m_expanded = expanded; }
         [[nodiscard]] bool Expanded() const { return m_expanded; }
         void Toggle() { m_expanded = !m_expanded; }
-        void Arrange(gfx::Rect bounds) override;
+        void Arrange(gfx::Rect<std::int32_t> bounds) override;
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
         class Builder : public ::aura::ui::Builder {
@@ -242,7 +242,7 @@ namespace aura::ui {
         void SetCentered(bool centered) { m_centered = centered; }
         void SetScale(std::int32_t scale) { m_scale = scale < 1 ? 1 : scale; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
         class Builder : public ::aura::ui::Builder {
         public:
             Builder(Label& widget, const Theme& theme)
@@ -288,7 +288,7 @@ namespace aura::ui {
         void SetPrimary(bool primary) { m_primary = primary; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
         void SetFocus(bool focused) override;
         [[nodiscard]] bool Hovered() const { return m_hovered; }
         class Builder : public ::aura::ui::Builder {
@@ -333,7 +333,7 @@ namespace aura::ui {
         void SetIcon(Icon icon) { m_icon = icon; }
         [[nodiscard]] Icon GetIcon() const { return m_icon; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(IconButton);
     private:
@@ -346,7 +346,7 @@ namespace aura::ui {
         void SetGlyph(Glyph glyph) { m_glyph = glyph; }
         void SetColor(gfx::Color color) { m_color = color; m_has_color = true; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(Icon);
     private:
@@ -363,7 +363,7 @@ namespace aura::ui {
         [[nodiscard]] bool Checked() const { return m_checked; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
         class Builder : public ::aura::ui::Builder {
         public:
             Builder(Checkbox& widget, const Theme& theme)
@@ -392,7 +392,7 @@ namespace aura::ui {
         [[nodiscard]] bool IsOn() const { return m_on; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
         class Builder : public ::aura::ui::Builder {
         public:
             Builder(Switch& widget, const Theme& theme)
@@ -427,7 +427,7 @@ namespace aura::ui {
         }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
         class Builder : public ::aura::ui::Builder {
         public:
             Builder(Slider& widget, const Theme& theme)
@@ -474,7 +474,7 @@ namespace aura::ui {
         void Clear();
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
         void SetFocus(bool focused) override;
         class Builder : public ::aura::ui::Builder {
         public:
@@ -518,7 +518,7 @@ namespace aura::ui {
         [[nodiscard]] std::size_t Count() const { return m_count; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
         class Builder : public ::aura::ui::Builder {
         public:
             Builder(Toggle& widget, const Theme& theme)
@@ -581,7 +581,7 @@ namespace aura::ui {
         void SetShowText(bool show) { m_show_text = show; }
         void SetIndeterminate(bool indeterminate) { m_indeterminate = indeterminate; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
         class Builder : public ::aura::ui::Builder {
         public:
             Builder(ProgressBar& widget, const Theme& theme)
@@ -612,7 +612,7 @@ namespace aura::ui {
         void SetOrientation(Orientation orientation) { m_orientation = orientation; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(ScrollBar);
     private:
@@ -630,7 +630,7 @@ namespace aura::ui {
         void SetScroll(bool) {}
         void SetAutoPoint(bool) {}
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(Digits);
     private:
@@ -656,7 +656,7 @@ namespace aura::ui {
         [[nodiscard]] std::int32_t Scroll() const { return m_scroll; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
         class Builder : public ::aura::ui::Builder {
         public:
             Builder(ListView& widget, const Theme& theme)
@@ -702,7 +702,7 @@ namespace aura::ui {
         void SetSelected(std::size_t index) { m_selected = index; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(Tree);
     private:
@@ -732,7 +732,7 @@ namespace aura::ui {
         void Close() { m_open = -1; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(MenuBar);
     private:
@@ -772,7 +772,7 @@ namespace aura::ui {
         }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(WindowHeader);
     private:
@@ -799,7 +799,7 @@ namespace aura::ui {
         }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(AppBar);
     private:
@@ -824,7 +824,7 @@ namespace aura::ui {
                          void* context = nullptr);
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(TabBar);
     private:
@@ -852,7 +852,7 @@ namespace aura::ui {
         [[nodiscard]] std::int32_t SelectedIndex() const { return m_selected; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(Chips);
     private:
@@ -878,7 +878,7 @@ namespace aura::ui {
         }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(PathBar);
     private:
@@ -900,7 +900,7 @@ namespace aura::ui {
         [[nodiscard]] std::size_t RowCount() const { return m_row_count; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(Table);
     private:
@@ -926,7 +926,7 @@ namespace aura::ui {
         void SetSelected(std::size_t index, bool selected);
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(ItemView);
     private:
@@ -948,7 +948,7 @@ namespace aura::ui {
         void Add(core::StringView text);
         void AddSeparator();
         void Clear() { m_count = 0; }
-        void Show(gfx::Point position) {
+        void Show(gfx::Point<std::int32_t> position) {
             m_position = position;
             m_open = true;
         }
@@ -961,7 +961,7 @@ namespace aura::ui {
     private:
         Item m_items[MAX_ITEMS]{};
         std::size_t m_count = 0;
-        gfx::Point m_position{};
+        gfx::Point<std::int32_t> m_position{};
         bool m_open = false;
     };
 
@@ -1044,7 +1044,7 @@ namespace aura::ui {
 
     class CanvasWidget : public Widget {
     public:
-        using DrawFn = void (*)(gfx::Canvas& canvas, gfx::Rect bounds,
+        using DrawFn = void (*)(gfx::Canvas& canvas, gfx::Rect<std::int32_t> bounds,
                                 const Theme& theme, void* context);
         using EventFn = bool (*)(const Event& event, void* context);
         void SetCallbacks(DrawFn draw, EventFn event, void* context) {
@@ -1108,7 +1108,7 @@ namespace aura::ui {
         [[nodiscard]] std::size_t TopLine() const { return m_top_line; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
     protected:
         core::BasicText<4096> m_text{};
         std::size_t m_top_line = 0;
@@ -1212,7 +1212,7 @@ namespace aura::ui {
         void SetFile(core::StringView path) { m_path.Assign(path); }
         void SetFit(ImageFit fit) { m_fit = fit; }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
 
         AURA_DEFAULT_WIDGET_BUILDER(Image);
     private:
@@ -1241,7 +1241,7 @@ namespace aura::ui {
         [[nodiscard]] Page* Current() const {
             return m_depth == 0 ? nullptr : m_pages[m_depth - 1];
         }
-        void Arrange(gfx::Rect bounds) override;
+        void Arrange(gfx::Rect<std::int32_t> bounds) override;
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
 

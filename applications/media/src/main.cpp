@@ -47,10 +47,10 @@ namespace {
         void NextImage(bool forward);
         [[nodiscard]] bool LoadBmp(core::StringView path);
         [[nodiscard]] core::StringView Extension(core::StringView path) const;
-        void DrawImage(gfx::Canvas& canvas, gfx::Rect area, const ui::Theme& theme);
-        void DrawPlaceholder(gfx::Canvas& canvas, gfx::Rect area,
+        void DrawImage(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area, const ui::Theme& theme);
+        void DrawPlaceholder(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area,
                              const ui::Theme& theme);
-        [[nodiscard]] gfx::Rect Button(std::size_t index) const;
+        [[nodiscard]] gfx::Rect<std::int32_t> Button(std::size_t index) const;
 
         app::Context& m_context;
         core::BasicText<192> m_path{};
@@ -300,15 +300,15 @@ void MediaApplication::NextImage(bool forward) {
     m_last_slide = static_cast<std::uint64_t>(kernel::sys::UptimeMs().value);
 }
 
-gfx::Rect MediaApplication::Button(std::size_t index) const {
+gfx::Rect<std::int32_t> MediaApplication::Button(std::size_t index) const {
     const std::int32_t width = m_context.Width();
     const std::int32_t button_width = 100;
     const std::int32_t x = width - 14 -
                            static_cast<std::int32_t>(3 - index) * (button_width + 6);
-    return gfx::Rect{x, 7, button_width, 24};
+    return gfx::Rect<std::int32_t>{x, 7, button_width, 24};
 }
 
-void MediaApplication::DrawImage(gfx::Canvas& canvas, gfx::Rect area,
+void MediaApplication::DrawImage(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area,
                                  const ui::Theme& theme) {
     if (m_image_width <= 0 || m_image_height <= 0) return;
     const std::int32_t available_width = area.width;
@@ -322,14 +322,14 @@ void MediaApplication::DrawImage(gfx::Canvas& canvas, gfx::Rect area,
     }
     if (width < 1) width = 1;
     if (height < 1) height = 1;
-    const gfx::Rect destination{area.x + (available_width - width) / 2,
+    const gfx::Rect<std::int32_t> destination{area.x + (available_width - width) / 2,
                                 area.y + (available_height - height) / 2, width,
                                 height};
     canvas.FillRect(destination.Inset(-2), theme.palette.border);
     canvas.DrawPixels(m_pixels, m_image_width, m_image_height, destination);
 }
 
-void MediaApplication::DrawPlaceholder(gfx::Canvas& canvas, gfx::Rect area,
+void MediaApplication::DrawPlaceholder(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area,
                                        const ui::Theme& theme) {
     canvas.FillRoundedRect(area, 10, theme.palette.surface);
     canvas.DrawRoundedRect(area, 10, theme.palette.border);
@@ -344,17 +344,17 @@ void MediaApplication::DrawPlaceholder(gfx::Canvas& canvas, gfx::Rect area,
 void MediaApplication::Draw(gfx::Canvas& canvas) {
     const ui::Theme& theme = m_theme;
     canvas.Clear(theme.palette.background);
-    canvas.FillRect(gfx::Rect{0, 0, m_context.Width(), TOOLBAR},
+    canvas.FillRect(gfx::Rect<std::int32_t>{0, 0, m_context.Width(), TOOLBAR},
                     theme.palette.surface);
-    canvas.FillRect(gfx::Rect{0, TOOLBAR - 1, m_context.Width(), 1},
+    canvas.FillRect(gfx::Rect<std::int32_t>{0, TOOLBAR - 1, m_context.Width(), 1},
                     theme.palette.border);
     canvas.DrawTextClipped(
-        gfx::Rect{12, 10, m_context.Width() - 360, 18}, 12, 10, m_path.View(),
+        gfx::Rect<std::int32_t>{12, 10, m_context.Width() - 360, 18}, 12, 10, m_path.View(),
         theme.palette.text);
 
     const char* labels[] = {"Precedent", "Diaporama", "Suivant"};
     for (std::size_t index = 0; index < 3; ++index) {
-        const gfx::Rect button = Button(index);
+        const gfx::Rect<std::int32_t> button = Button(index);
         const bool active = index == 1 && m_slideshow;
         canvas.FillRoundedRect(button, 5,
                                active ? theme.palette.selection
@@ -363,7 +363,7 @@ void MediaApplication::Draw(gfx::Canvas& canvas) {
                         theme.palette.text);
     }
 
-    const gfx::Rect area{14, TOOLBAR + 10, m_context.Width() - 28,
+    const gfx::Rect<std::int32_t> area{14, TOOLBAR + 10, m_context.Width() - 28,
                          m_context.Height() - TOOLBAR - 30};
     if (m_is_image) {
         DrawImage(canvas, area, theme);

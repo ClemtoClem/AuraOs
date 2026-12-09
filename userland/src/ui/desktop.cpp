@@ -14,17 +14,17 @@ Window::Window(core::StringView title) : Window() {
     m_title.Assign(title);
 }
 
-gfx::Rect Window::TitleBounds() const {
-    return gfx::Rect{m_bounds.x, m_bounds.y, m_bounds.width, 32};
+gfx::Rect<std::int32_t> Window::TitleBounds() const {
+    return gfx::Rect<std::int32_t>{m_bounds.x, m_bounds.y, m_bounds.width, 32};
 }
 
-gfx::Rect Window::CloseBounds() const {
-    return gfx::Rect{m_bounds.Right() - CLOSE_SIZE - 8, m_bounds.y + 7, CLOSE_SIZE,
+gfx::Rect<std::int32_t> Window::CloseBounds() const {
+    return gfx::Rect<std::int32_t>{m_bounds.Right() - CLOSE_SIZE - 8, m_bounds.y + 7, CLOSE_SIZE,
                      CLOSE_SIZE};
 }
 
-gfx::Rect Window::ContentBounds() const {
-    return gfx::Rect{m_bounds.x + 1, m_bounds.y + 33, m_bounds.width - 2,
+gfx::Rect<std::int32_t> Window::ContentBounds() const {
+    return gfx::Rect<std::int32_t>{m_bounds.x + 1, m_bounds.y + 33, m_bounds.width - 2,
                      m_bounds.height - 34};
 }
 
@@ -35,11 +35,11 @@ void Window::SetFocus(bool focused) {
     }
 }
 
-void Window::MoveTo(gfx::Point position) {
-    Arrange(gfx::Rect{position.x, position.y, m_bounds.width, m_bounds.height});
+void Window::MoveTo(gfx::Point<std::int32_t> position) {
+    Arrange(gfx::Rect<std::int32_t>{position.x, position.y, m_bounds.width, m_bounds.height});
 }
 
-void Window::Arrange(gfx::Rect bounds) {
+void Window::Arrange(gfx::Rect<std::int32_t> bounds) {
     Widget::Arrange(bounds);
     if (m_content != nullptr) {
         m_content->Arrange(ContentBounds());
@@ -51,27 +51,27 @@ void Window::Draw(gfx::Canvas& canvas, const Theme& theme) {
         return;
     }
 
-    canvas.FillRectBlend(gfx::Rect{m_bounds.x + 6, m_bounds.y + 8, m_bounds.width,
+    canvas.FillRectBlend(gfx::Rect<std::int32_t>{m_bounds.x + 6, m_bounds.y + 8, m_bounds.width,
                                    m_bounds.height},
                          theme.palette.shadow);
     canvas.FillRoundedRect(m_bounds, 6, m_active ? theme.palette.accent_active
                                                 : theme.palette.border);
     canvas.FillRect(ContentBounds(), theme.palette.surface);
-    canvas.FillRect(gfx::Rect{m_bounds.x + 1, m_bounds.y + 1, m_bounds.width - 2, 31},
+    canvas.FillRect(gfx::Rect<std::int32_t>{m_bounds.x + 1, m_bounds.y + 1, m_bounds.width - 2, 31},
                     m_active ? theme.palette.surface_alt : theme.palette.surface);
 
     // Bouton de fermeture.
-    const gfx::Rect close = CloseBounds();
+    const gfx::Rect<std::int32_t> close = CloseBounds();
     const gfx::Color close_color =
         m_pressed_close ? theme.palette.danger
                         : (m_hover_close ? theme.palette.danger
                                          : theme.palette.surface_hover);
     canvas.FillRoundedRect(close, 4, close_color);
-    canvas.DrawLine(gfx::Point{close.x + 5, close.y + 5},
-                    gfx::Point{close.Right() - 6, close.Bottom() - 6},
+    canvas.DrawLine(gfx::Point<std::int32_t>{close.x + 5, close.y + 5},
+                    gfx::Point<std::int32_t>{close.Right() - 6, close.Bottom() - 6},
                     theme.palette.text);
-    canvas.DrawLine(gfx::Point{close.Right() - 6, close.y + 5},
-                    gfx::Point{close.x + 5, close.Bottom() - 6},
+    canvas.DrawLine(gfx::Point<std::int32_t>{close.Right() - 6, close.y + 5},
+                    gfx::Point<std::int32_t>{close.x + 5, close.Bottom() - 6},
                     theme.palette.text);
 
     if (!m_title.Empty()) {
@@ -97,7 +97,7 @@ bool Window::OnEvent(const Event& event) {
             }
             if (TitleBounds().Contains(event.position)) {
                 m_dragging = true;
-                m_drag_offset = gfx::Point{event.position.x - m_bounds.x,
+                m_drag_offset = gfx::Point<std::int32_t>{event.position.x - m_bounds.x,
                                            event.position.y - m_bounds.y};
                 return true;
             }
@@ -112,7 +112,7 @@ bool Window::OnEvent(const Event& event) {
     if (event.type == EventType::MouseMove) {
         m_hover_close = CloseBounds().Contains(event.position);
         if (m_dragging) {
-            MoveTo(gfx::Point{event.position.x - m_drag_offset.x,
+            MoveTo(gfx::Point<std::int32_t>{event.position.x - m_drag_offset.x,
                               event.position.y - m_drag_offset.y});
             return true;
         }
@@ -154,7 +154,7 @@ bool Window::OnEvent(const Event& event) {
 
 void Desktop::Initialise(gfx::Canvas& canvas) {
     m_canvas = &canvas;
-    m_cursor = gfx::Point{canvas.Width() / 2, canvas.Height() / 2};
+    m_cursor = gfx::Point<std::int32_t>{canvas.Width() / 2, canvas.Height() / 2};
     DrawBackground();
 }
 
@@ -221,7 +221,7 @@ void Desktop::Raise(std::size_t index) {
     Focus(*window);
 }
 
-Window* Desktop::WindowAt(gfx::Point point) const {
+Window* Desktop::WindowAt(gfx::Point<std::int32_t> point) const {
     for (std::size_t index = m_count; index != 0; --index) {
         Window* window = m_windows[index - 1];
         if (window != nullptr && window->Visible() &&
@@ -246,7 +246,7 @@ bool Desktop::Handle(const Event& event) {
 
     if (event.type == EventType::MouseDown && m_canvas != nullptr &&
         event.position.y >= m_canvas->Height() - m_theme.taskbar_height) {
-        const gfx::Rect launcher{12, m_canvas->Height() - m_theme.taskbar_height + 8,
+        const gfx::Rect<std::int32_t> launcher{12, m_canvas->Height() - m_theme.taskbar_height + 8,
                                  40, 28};
         if (launcher.Contains(event.position) && m_launcher != nullptr) {
             m_launcher->SetVisible(true);
@@ -259,7 +259,7 @@ bool Desktop::Handle(const Event& event) {
             if (window == nullptr || !window->Visible()) {
                 continue;
             }
-            const gfx::Rect tile{tile_x, m_canvas->Height() - m_theme.taskbar_height + 6,
+            const gfx::Rect<std::int32_t> tile{tile_x, m_canvas->Height() - m_theme.taskbar_height + 6,
                                  170, 32};
             if (tile.Contains(event.position)) {
                 Focus(*window);
@@ -313,17 +313,17 @@ void Desktop::DrawBackground() {
         const auto amount = static_cast<std::uint8_t>(
             (static_cast<std::uint32_t>(y) * 255u) /
             static_cast<std::uint32_t>(m_canvas->Height()));
-        m_canvas->FillRect(gfx::Rect{0, y, m_canvas->Width(), 1},
+        m_canvas->FillRect(gfx::Rect<std::int32_t>{0, y, m_canvas->Width(), 1},
                            top.Mix(bottom, amount));
     }
 
     // Grille discrete : donne une echelle au bureau sans distraire.
     for (std::int32_t x = 0; x < m_canvas->Width(); x += 48) {
-        m_canvas->FillRect(gfx::Rect{x, 0, 1, m_canvas->Height()},
+        m_canvas->FillRect(gfx::Rect<std::int32_t>{x, 0, 1, m_canvas->Height()},
                            m_theme.palette.background_alt);
     }
     for (std::int32_t y = 0; y < m_canvas->Height(); y += 48) {
-        m_canvas->FillRect(gfx::Rect{0, y, m_canvas->Width(), 1},
+        m_canvas->FillRect(gfx::Rect<std::int32_t>{0, y, m_canvas->Width(), 1},
                            m_theme.palette.background_alt);
     }
 }
@@ -333,16 +333,16 @@ void Desktop::DrawStatus() {
         return;
     }
     const std::int32_t width = 230;
-    const gfx::Rect panel{m_canvas->Width() - width - 20,
+    const gfx::Rect<std::int32_t> panel{m_canvas->Width() - width - 20,
                           m_theme.topbar_height + 18, width, 174};
-    m_canvas->FillRectBlend(gfx::Rect{panel.x + 4, panel.y + 6, panel.width,
+    m_canvas->FillRectBlend(gfx::Rect<std::int32_t>{panel.x + 4, panel.y + 6, panel.width,
                                        panel.height},
                             m_theme.palette.shadow);
     m_canvas->FillRoundedRect(panel, 10, m_theme.palette.surface);
     m_canvas->DrawRoundedRect(panel, 10, m_theme.palette.border);
 
     m_canvas->DrawText(panel.x + 14, panel.y + 12, "SYSTEME", m_theme.palette.accent);
-    m_canvas->FillRect(gfx::Rect{panel.x + 14, panel.y + 32, panel.width - 28, 1},
+    m_canvas->FillRect(gfx::Rect<std::int32_t>{panel.x + 14, panel.y + 32, panel.width - 28, 1},
                        m_theme.palette.border);
     m_canvas->DrawText(panel.x + 14, panel.y + 42, m_uptime.View(),
                        m_theme.palette.text_dim);
@@ -361,14 +361,14 @@ void Desktop::DrawStatus() {
                        m_theme.palette.text_dim);
 
     m_canvas->DrawText(panel.x + 14, panel.y + 124, "charge du tas", m_theme.palette.text_dim);
-    gfx::Rect bar{panel.x + 14, panel.y + 144, panel.width - 28, 8};
+    gfx::Rect<std::int32_t> bar{panel.x + 14, panel.y + 144, panel.width - 28, 8};
     m_canvas->FillRoundedRect(bar, 4, m_theme.palette.surface_alt);
     m_canvas->FillRoundedRect(
-        gfx::Rect{bar.x, bar.y, (bar.width * 37) / 100, bar.height}, 4,
+        gfx::Rect<std::int32_t>{bar.x, bar.y, (bar.width * 37) / 100, bar.height}, 4,
         m_theme.palette.success);
 
     if (!m_notification.Empty()) {
-        const gfx::Rect notice{panel.x, panel.Bottom() + 10, panel.width, 34};
+        const gfx::Rect<std::int32_t> notice{panel.x, panel.Bottom() + 10, panel.width, 34};
         m_canvas->FillRoundedRect(notice, 8, m_theme.palette.selection);
         m_canvas->DrawTextClipped(notice.Inset(8), notice.x + 10, notice.y + 9,
                                   m_notification.View(), m_theme.palette.text);
@@ -379,18 +379,18 @@ void Desktop::DrawTopBar() {
     if (m_canvas == nullptr) {
         return;
     }
-    const gfx::Rect bar{0, 0, m_canvas->Width(), m_theme.topbar_height};
+    const gfx::Rect<std::int32_t> bar{0, 0, m_canvas->Width(), m_theme.topbar_height};
     m_canvas->FillRect(bar, m_theme.palette.surface);
-    m_canvas->FillRect(gfx::Rect{0, bar.Bottom() - 2, bar.width, 2},
+    m_canvas->FillRect(gfx::Rect<std::int32_t>{0, bar.Bottom() - 2, bar.width, 2},
                        m_theme.palette.accent);
 
-    m_canvas->FillRoundedRect(gfx::Rect{12, 8, 20, 20}, 6, m_theme.palette.accent);
+    m_canvas->FillRoundedRect(gfx::Rect<std::int32_t>{12, 8, 20, 20}, 6, m_theme.palette.accent);
     m_canvas->DrawText(18, 11, "A", m_theme.palette.text);
     m_canvas->DrawText(42, 10, "AuraOS", m_theme.palette.text);
     m_canvas->DrawText(112, 11, "bare-metal desktop", m_theme.palette.text_dim);
 
     // Indicateur d'etat.
-    m_canvas->FillRect(gfx::Rect{bar.width - 188, 15, 8, 8},
+    m_canvas->FillRect(gfx::Rect<std::int32_t>{bar.width - 188, 15, 8, 8},
                        m_theme.palette.success);
     m_canvas->DrawText(bar.width - 172, 10, "services", m_theme.palette.text_dim);
     m_canvas->DrawText(bar.width - 76, 10, m_clock.View(), m_theme.palette.text);
@@ -400,13 +400,13 @@ void Desktop::DrawTaskbar() {
     if (m_canvas == nullptr) {
         return;
     }
-    const gfx::Rect bar{0, m_canvas->Height() - m_theme.taskbar_height,
+    const gfx::Rect<std::int32_t> bar{0, m_canvas->Height() - m_theme.taskbar_height,
                         m_canvas->Width(), m_theme.taskbar_height};
     m_canvas->FillRect(bar, m_theme.palette.surface);
-    m_canvas->FillRect(gfx::Rect{0, bar.y, bar.width, 1}, m_theme.palette.border);
+    m_canvas->FillRect(gfx::Rect<std::int32_t>{0, bar.y, bar.width, 1}, m_theme.palette.border);
 
     // Bouton lanceur, dessine comme une petite tuile.
-    const gfx::Rect launcher{12, bar.y + 8, 40, 28};
+    const gfx::Rect<std::int32_t> launcher{12, bar.y + 8, 40, 28};
     m_canvas->FillRoundedRect(launcher, 6, m_theme.palette.accent);
     m_canvas->DrawText(launcher.x + 10, launcher.y + 7, ">_", m_theme.palette.text);
 
@@ -416,18 +416,18 @@ void Desktop::DrawTaskbar() {
         if (window == nullptr || !window->Visible()) {
             continue;
         }
-        const gfx::Rect tile{x, bar.y + 6, 170, 32};
+        const gfx::Rect<std::int32_t> tile{x, bar.y + 6, 170, 32};
         const bool active = window == m_focused;
         m_canvas->FillRoundedRect(tile, 6, active ? m_theme.palette.selection
                                                   : m_theme.palette.surface_alt);
         if (active) {
-            m_canvas->FillRoundedRect(gfx::Rect{tile.x, tile.y + 4, 3, 24}, 2,
+            m_canvas->FillRoundedRect(gfx::Rect<std::int32_t>{tile.x, tile.y + 4, 3, 24}, 2,
                                       m_theme.palette.accent);
         }
         // La zone de clip doit laisser passer la hauteur d'un glyphe (16 px) :
         // un inset de 10 sur une tuile de 32 px ne laissait que 12 px et
         // aucune lettre n'etait dessinee.
-        const gfx::Rect text_clip{tile.x + 8, tile.y + 4, tile.width - 16,
+        const gfx::Rect<std::int32_t> text_clip{tile.x + 8, tile.y + 4, tile.width - 16,
                                   tile.height - 8};
         m_canvas->DrawTextClipped(text_clip, tile.x + 12, tile.y + 8,
                                   window->Title(), m_theme.palette.text);
@@ -442,12 +442,12 @@ void Desktop::DrawCursor() {
     if (m_canvas == nullptr || !m_cursor_visible) {
         return;
     }
-    const gfx::Point p = m_cursor;
+    const gfx::Point<std::int32_t> p = m_cursor;
     for (std::int32_t row = 0; row < 14; ++row) {
         const std::int32_t width = row < 10 ? row / 2 + 1 : 14 - row;
-        m_canvas->FillRect(gfx::Rect{p.x, p.y + row, width, 1},
+        m_canvas->FillRect(gfx::Rect<std::int32_t>{p.x, p.y + row, width, 1},
                            gfx::Color::Rgb(0xFFFFFFFF));
-        m_canvas->FillRect(gfx::Rect{p.x - 1, p.y + row, 1, 1},
+        m_canvas->FillRect(gfx::Rect<std::int32_t>{p.x - 1, p.y + row, 1, 1},
                            gfx::Color::Rgb(0x101010));
     }
 }

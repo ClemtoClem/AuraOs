@@ -42,15 +42,15 @@ namespace aura::ui {
             m_close_context = context;
         }
 
-        void Arrange(gfx::Rect bounds) override;
+        void Arrange(gfx::Rect<std::int32_t> bounds) override;
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
 
-        void MoveTo(gfx::Point position);
+        void MoveTo(gfx::Point<std::int32_t> position);
         void SetFocus(bool focused) override;
         void SetFocusedWindow(bool focused) { m_active = focused; }
         [[nodiscard]] bool IsActive() const { return m_active; }
-        [[nodiscard]] gfx::Rect ContentBounds() const;
+        [[nodiscard]] gfx::Rect<std::int32_t> ContentBounds() const;
 
         static constexpr std::int32_t CLOSE_SIZE = 18;
 
@@ -75,8 +75,8 @@ namespace aura::ui {
         };
 
     private:
-        [[nodiscard]] gfx::Rect TitleBounds() const;
-        [[nodiscard]] gfx::Rect CloseBounds() const;
+        [[nodiscard]] gfx::Rect<std::int32_t> TitleBounds() const;
+        [[nodiscard]] gfx::Rect<std::int32_t> CloseBounds() const;
 
         core::BasicText<96> m_title{};
         Widget* m_content = nullptr;
@@ -86,7 +86,7 @@ namespace aura::ui {
         bool m_dragging = false;
         bool m_hover_close = false;
         bool m_pressed_close = false;
-        gfx::Point m_drag_offset{};
+        gfx::Point<std::int32_t> m_drag_offset{};
     };
 
     class Desktop {
@@ -117,8 +117,8 @@ namespace aura::ui {
         void Draw();
         bool Handle(const Event& event);
 
-        [[nodiscard]] gfx::Point Cursor() const { return m_cursor; }
-        void SetCursor(gfx::Point point) { m_cursor = point; }
+        [[nodiscard]] gfx::Point<std::int32_t> Cursor() const { return m_cursor; }
+        void SetCursor(gfx::Point<std::int32_t> point) { m_cursor = point; }
 
     private:
         void DrawBackground();
@@ -126,7 +126,7 @@ namespace aura::ui {
         void DrawTopBar();
         void DrawTaskbar();
         void DrawCursor();
-        [[nodiscard]] Window* WindowAt(gfx::Point point) const;
+        [[nodiscard]] Window* WindowAt(gfx::Point<std::int32_t> point) const;
         void Raise(std::size_t index);
 
         gfx::Canvas* m_canvas = nullptr;
@@ -143,7 +143,7 @@ namespace aura::ui {
         std::uint32_t m_processes = 0;
         std::uint32_t m_devices = 0;
 
-        gfx::Point m_cursor{400, 300};
+        gfx::Point<std::int32_t> m_cursor{400, 300};
         bool m_cursor_visible = true;
     };
 

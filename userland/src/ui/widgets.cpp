@@ -14,12 +14,19 @@ bool Container::Add(Widget& child) {
     return true;
 }
 
-void Container::Arrange(gfx::Rect bounds) {
+void Container::ClearChildren() {
+    for (std::size_t index = 0; index < m_count; ++index) {
+        m_children[index] = nullptr;
+    }
+    m_count = 0;
+}
+
+void Container::Arrange(gfx::Rect<std::int32_t> bounds) {
     Widget::Arrange(bounds);
     ArrangeChildren(bounds.Inset(m_style.padding));
 }
 
-void Container::ArrangeChildren(gfx::Rect content) {
+void Container::ArrangeChildren(gfx::Rect<std::int32_t> content) {
     if (m_count == 0) {
         return;
     }
@@ -34,7 +41,7 @@ void Container::ArrangeChildren(gfx::Rect content) {
             const bool last = index + 1 == m_count;
             const std::int32_t height = last ? content.height - cursor : each;
             m_children[index]->Arrange(
-                gfx::Rect{content.x, content.y + cursor, content.width, height});
+                gfx::Rect<std::int32_t>{content.x, content.y + cursor, content.width, height});
             cursor += height + m_style.gap;
         }
     } else {
@@ -44,7 +51,7 @@ void Container::ArrangeChildren(gfx::Rect content) {
             const bool last = index + 1 == m_count;
             const std::int32_t width = last ? content.width - cursor : each;
             m_children[index]->Arrange(
-                gfx::Rect{content.x + cursor, content.y, width, content.height});
+                gfx::Rect<std::int32_t>{content.x + cursor, content.y, width, content.height});
             cursor += width + m_style.gap;
         }
     }
@@ -107,9 +114,9 @@ void Label::Draw(gfx::Canvas& canvas, const Theme& theme) {
     canvas.DrawTextClipped(m_bounds, x, y, m_text.View(), ColorFor(theme), m_scale);
 }
 
-gfx::Size Label::Measure(gfx::Size available) const {
+gfx::Size<std::int32_t> Label::Measure(gfx::Size<std::int32_t> available) const {
     (void)available;
-    return gfx::Size{gfx::Canvas::TextWidth(m_text.View(), m_scale),
+    return gfx::Size<std::int32_t>{gfx::Canvas::TextWidth(m_text.View(), m_scale),
                      16 * m_scale};
 }
 
@@ -196,9 +203,9 @@ bool Button::OnEvent(const Event& event) {
     }
 }
 
-gfx::Size Button::Measure(gfx::Size available) const {
+gfx::Size<std::int32_t> Button::Measure(gfx::Size<std::int32_t> available) const {
     (void)available;
-    return gfx::Size{gfx::Canvas::TextWidth(m_text.View()) + 28, 30};
+    return gfx::Size<std::int32_t>{gfx::Canvas::TextWidth(m_text.View()) + 28, 30};
 }
 
 void Button::SetFocus(bool focused) {
@@ -234,7 +241,7 @@ void TextInput::Draw(gfx::Canvas& canvas, const Theme& theme) {
                            m_focused ? theme.palette.accent : theme.palette.border,
                            m_focused ? 2 : 1);
 
-    const gfx::Rect inner = m_bounds.Inset(8);
+    const gfx::Rect<std::int32_t> inner = m_bounds.Inset(8);
     const std::int32_t y = m_bounds.y + (m_bounds.height - 16) / 2;
     if (m_text.Empty() && !m_focused) {
         canvas.DrawTextClipped(inner, inner.x, y, m_placeholder.View(),
@@ -247,7 +254,7 @@ void TextInput::Draw(gfx::Canvas& canvas, const Theme& theme) {
     if (m_focused) {
         const std::int32_t cursor_x = inner.x +
                                       static_cast<std::int32_t>(m_cursor) * 8;
-        canvas.FillRect(gfx::Rect{cursor_x, y, 1, 16}, theme.palette.accent);
+        canvas.FillRect(gfx::Rect<std::int32_t>{cursor_x, y, 1, 16}, theme.palette.accent);
     }
 }
 
@@ -295,9 +302,9 @@ bool TextInput::OnEvent(const Event& event) {
     return false;
 }
 
-gfx::Size TextInput::Measure(gfx::Size available) const {
+gfx::Size<std::int32_t> TextInput::Measure(gfx::Size<std::int32_t> available) const {
     (void)available;
-    return gfx::Size{available.width, 30};
+    return gfx::Size<std::int32_t>{available.width, 30};
 }
 
 void TextInput::SetFocus(bool focused) {
@@ -317,16 +324,16 @@ void ProgressBar::Draw(gfx::Canvas& canvas, const Theme& theme) {
     const std::int32_t filled =
         (m_bounds.width * static_cast<std::int32_t>(m_value)) / 100;
     if (filled > 0) {
-        canvas.FillRoundedRect(gfx::Rect{m_bounds.x, m_bounds.y, filled,
+        canvas.FillRoundedRect(gfx::Rect<std::int32_t>{m_bounds.x, m_bounds.y, filled,
                                         m_bounds.height},
                                radius, theme.palette.accent);
     }
     canvas.DrawRoundedRect(m_bounds, radius, theme.palette.border);
 }
 
-gfx::Size ProgressBar::Measure(gfx::Size available) const {
+gfx::Size<std::int32_t> ProgressBar::Measure(gfx::Size<std::int32_t> available) const {
     (void)available;
-    return gfx::Size{available.width, 10};
+    return gfx::Size<std::int32_t>{available.width, 10};
 }
 
 // ============================================================================
@@ -375,7 +382,7 @@ void ListView::Draw(gfx::Canvas& canvas, const Theme& theme) {
         if (index >= m_count) {
             break;
         }
-        const gfx::Rect line{m_bounds.x + 4, m_bounds.y + 4 + static_cast<std::int32_t>(row) * 22,
+        const gfx::Rect<std::int32_t> line{m_bounds.x + 4, m_bounds.y + 4 + static_cast<std::int32_t>(row) * 22,
                              m_bounds.width - 8, 22};
         if (index == m_selected) {
             canvas.FillRoundedRect(line, 4, theme.palette.selection);
@@ -430,12 +437,12 @@ bool ListView::OnEvent(const Event& event) {
     return false;
 }
 
-gfx::Size ListView::Measure(gfx::Size available) const {
-    return gfx::Size{available.width, available.height};
+gfx::Size<std::int32_t> ListView::Measure(gfx::Size<std::int32_t> available) const {
+    return gfx::Size<std::int32_t>{available.width, available.height};
 }
 
-gfx::Size Container::Measure(gfx::Size available) const {
-    return gfx::Size{available.width, available.height};
+gfx::Size<std::int32_t> Container::Measure(gfx::Size<std::int32_t> available) const {
+    return gfx::Size<std::int32_t>{available.width, available.height};
 }
 
 } /* namespace aura::ui */

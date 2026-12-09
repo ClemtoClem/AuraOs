@@ -101,10 +101,10 @@ namespace {
     private:
         void Sample(std::uint64_t now);
         void DrawResources(gfx::Canvas& canvas, const ui::Theme& theme,
-                           gfx::Rect area);
+                           gfx::Rect<std::int32_t> area);
         void DrawProcesses(gfx::Canvas& canvas, const ui::Theme& theme,
-                           gfx::Rect area);
-        void DrawBar(gfx::Canvas& canvas, const ui::Theme& theme, gfx::Rect bar,
+                           gfx::Rect<std::int32_t> area);
+        void DrawBar(gfx::Canvas& canvas, const ui::Theme& theme, gfx::Rect<std::int32_t> bar,
                      std::uint32_t value, std::uint32_t maximum,
                      gfx::Color color);
 
@@ -229,7 +229,7 @@ void MonitorApplication::Sample(std::uint64_t now) {
 }
 
 void MonitorApplication::DrawBar(gfx::Canvas& canvas, const ui::Theme& theme,
-                                 gfx::Rect bar, std::uint32_t value,
+                                 gfx::Rect<std::int32_t> bar, std::uint32_t value,
                                  std::uint32_t maximum, gfx::Color color) {
     canvas.FillRoundedRect(bar, 4, theme.palette.surface_alt);
     if (maximum == 0) maximum = 1;
@@ -237,11 +237,11 @@ void MonitorApplication::DrawBar(gfx::Canvas& canvas, const ui::Theme& theme,
         (static_cast<std::uint64_t>(bar.width) * value) / maximum);
     if (filled < 0) filled = 0;
     if (filled > bar.width) filled = bar.width;
-    canvas.FillRoundedRect(gfx::Rect{bar.x, bar.y, filled, bar.height}, 4, color);
+    canvas.FillRoundedRect(gfx::Rect<std::int32_t>{bar.x, bar.y, filled, bar.height}, 4, color);
 }
 
 void MonitorApplication::DrawResources(gfx::Canvas& canvas, const ui::Theme& theme,
-                                       gfx::Rect area) {
+                                       gfx::Rect<std::int32_t> area) {
     core::BasicText<64> text;
 
     text.Append("uptime ");
@@ -263,7 +263,7 @@ void MonitorApplication::DrawResources(gfx::Canvas& canvas, const ui::Theme& the
         label.AppendUnsigned(index);
         canvas.DrawText(area.x, y + 2, label.View(), theme.palette.text_dim);
         DrawBar(canvas, theme,
-                gfx::Rect{area.x + 52, y, area.width / 2, 12},
+                gfx::Rect<std::int32_t>{area.x + 52, y, area.width / 2, 12},
                 static_cast<std::uint32_t>(m_interrupt_delta[index]),
                 static_cast<std::uint32_t>(m_max_interrupts),
                 theme.palette.accent);
@@ -295,7 +295,7 @@ void MonitorApplication::DrawResources(gfx::Canvas& canvas, const ui::Theme& the
     const std::uint32_t used = total_mib > free_mib
                                    ? static_cast<std::uint32_t>(total_mib - free_mib)
                                    : 0;
-    DrawBar(canvas, theme, gfx::Rect{area.x, y + 18, area.width - 8, 12}, used,
+    DrawBar(canvas, theme, gfx::Rect<std::int32_t>{area.x, y + 18, area.width - 8, 12}, used,
             static_cast<std::uint32_t>(total_mib), theme.palette.success);
     y += 44;
 
@@ -319,7 +319,7 @@ void MonitorApplication::DrawResources(gfx::Canvas& canvas, const ui::Theme& the
         gpu.Append('x');
         gpu.AppendUnsigned(m_display.height);
     }
-    canvas.DrawTextClipped(gfx::Rect{area.x, y, area.width, 16}, area.x, y,
+    canvas.DrawTextClipped(gfx::Rect<std::int32_t>{area.x, y, area.width, 16}, area.x, y,
                            gpu.View(), theme.palette.text_dim);
     y += 22;
 
@@ -335,7 +335,7 @@ void MonitorApplication::DrawResources(gfx::Canvas& canvas, const ui::Theme& the
         line.Append(BusName(m_devices[index].bus));
         line.Append("]  ");
         line.Append(m_devices[index].compatible);
-        canvas.DrawTextClipped(gfx::Rect{area.x, y, area.width, 16}, area.x, y,
+        canvas.DrawTextClipped(gfx::Rect<std::int32_t>{area.x, y, area.width, 16}, area.x, y,
                                line.View(), theme.palette.text_dim);
         y += 16;
         if (y > area.Bottom() - 16) break;
@@ -358,21 +358,21 @@ void MonitorApplication::DrawResources(gfx::Canvas& canvas, const ui::Theme& the
         line.Append(BusName(m_devices[index].bus));
         line.Append("]  ");
         line.Append(m_devices[index].compatible);
-        canvas.DrawTextClipped(gfx::Rect{area.x, y, area.width, 16}, area.x, y,
+        canvas.DrawTextClipped(gfx::Rect<std::int32_t>{area.x, y, area.width, 16}, area.x, y,
                                line.View(), theme.palette.text_dim);
         y += 16;
     }
 }
 
 void MonitorApplication::DrawProcesses(gfx::Canvas& canvas, const ui::Theme& theme,
-                                       gfx::Rect area) {
+                                       gfx::Rect<std::int32_t> area) {
     core::BasicText<64> heading;
     heading.Append("Processus : ");
     heading.AppendUnsigned(m_process_count);
     canvas.DrawText(area.x, area.y, heading.View(), theme.palette.accent);
 
     std::int32_t y = area.y + 22;
-    canvas.FillRect(gfx::Rect{area.x, y, area.width, 1}, theme.palette.border);
+    canvas.FillRect(gfx::Rect<std::int32_t>{area.x, y, area.width, 1}, theme.palette.border);
     y += 5;
     canvas.DrawText(area.x, y, "PID", theme.palette.text_dim);
     canvas.DrawText(area.x + 60, y, "ETAT", theme.palette.text_dim);
@@ -393,7 +393,7 @@ void MonitorApplication::DrawProcesses(gfx::Canvas& canvas, const ui::Theme& the
         core::BasicText<16> mailbox;
         mailbox.AppendUnsigned(process.mailbox);
         canvas.DrawText(area.x + 150, y, mailbox.View(), theme.palette.text_dim);
-        canvas.DrawTextClipped(gfx::Rect{area.x + 210, y, area.width - 210, 16},
+        canvas.DrawTextClipped(gfx::Rect<std::int32_t>{area.x + 210, y, area.width - 210, 16},
                                area.x + 210, y, core::StringView{process.name},
                                theme.palette.text);
         y += 16;
@@ -406,12 +406,12 @@ void MonitorApplication::Draw(gfx::Canvas& canvas) {
     const std::int32_t height = m_context.Height();
     canvas.Clear(theme.palette.background);
 
-    canvas.FillRect(gfx::Rect{0, 0, width, 36}, theme.palette.surface);
-    canvas.FillRect(gfx::Rect{0, 35, width, 1}, theme.palette.border);
+    canvas.FillRect(gfx::Rect<std::int32_t>{0, 0, width, 36}, theme.palette.surface);
+    canvas.FillRect(gfx::Rect<std::int32_t>{0, 35, width, 1}, theme.palette.border);
     canvas.DrawText(14, 10, "Moniteur systeme", theme.palette.text);
 
-    const gfx::Rect resources{width - 246, 6, 116, 24};
-    const gfx::Rect processes{width - 126, 6, 116, 24};
+    const gfx::Rect<std::int32_t> resources{width - 246, 6, 116, 24};
+    const gfx::Rect<std::int32_t> processes{width - 126, 6, 116, 24};
     canvas.FillRoundedRect(resources, 5,
                            m_tab == 0 ? theme.palette.selection
                                       : theme.palette.surface_alt);
@@ -423,7 +423,7 @@ void MonitorApplication::Draw(gfx::Canvas& canvas) {
     canvas.DrawText(processes.x + 10, processes.y + 4, "Processus",
                     theme.palette.text);
 
-    const gfx::Rect area{16, 52, width - 32, height - 68};
+    const gfx::Rect<std::int32_t> area{16, 52, width - 32, height - 68};
     if (m_tab == 0) {
         DrawResources(canvas, theme, area);
     } else {
@@ -434,12 +434,12 @@ void MonitorApplication::Draw(gfx::Canvas& canvas) {
 bool MonitorApplication::OnEvent(const ui::Event& event) {
     if (event.type == ui::EventType::MouseDown) {
         const std::int32_t width = m_context.Width();
-        if (gfx::Rect{width - 246, 6, 116, 24}.Contains(event.position)) {
+        if (gfx::Rect<std::int32_t>{width - 246, 6, 116, 24}.Contains(event.position)) {
             m_tab = 0;
             m_context.Damage();
             return true;
         }
-        if (gfx::Rect{width - 126, 6, 116, 24}.Contains(event.position)) {
+        if (gfx::Rect<std::int32_t>{width - 126, 6, 116, 24}.Contains(event.position)) {
             m_tab = 1;
             m_context.Damage();
             return true;

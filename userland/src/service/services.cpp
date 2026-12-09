@@ -63,25 +63,25 @@ namespace {
     constexpr std::int32_t LAUNCHER_ROW = 34;
     constexpr std::int32_t LAUNCHER_PADDING = 8;
 
-    [[nodiscard]] gfx::Rect LauncherPanel() {
+    [[nodiscard]] gfx::Rect<std::int32_t> LauncherPanel() {
         const std::int32_t count = static_cast<std::int32_t>(app::Count());
         const std::int32_t height = LAUNCHER_PADDING * 2 +
                                     (count > 0 ? count : 1) * LAUNCHER_ROW;
         const std::int32_t taskbar = ui::Theme::Dark().taskbar_height;
-        return gfx::Rect{12, g_logical_height - taskbar - height - 8,
+        return gfx::Rect<std::int32_t>{12, g_logical_height - taskbar - height - 8,
                          LAUNCHER_WIDTH, height};
     }
 
-    [[nodiscard]] bool LauncherButton(gfx::Point point) {
+    [[nodiscard]] bool LauncherButton(gfx::Point<std::int32_t> point) {
         const std::int32_t taskbar = ui::Theme::Dark().taskbar_height;
-        return gfx::Rect{12, g_logical_height - taskbar + 8, 40, 28}
+        return gfx::Rect<std::int32_t>{12, g_logical_height - taskbar + 8, 40, 28}
             .Contains(point);
     }
 
     void DrawLauncher(gfx::Canvas& canvas, const ui::Theme& theme) {
         if (!g_launcher_open) return;
-        const gfx::Rect panel = LauncherPanel();
-        canvas.FillRectBlend(gfx::Rect{panel.x + 4, panel.y + 6, panel.width,
+        const gfx::Rect<std::int32_t> panel = LauncherPanel();
+        canvas.FillRectBlend(gfx::Rect<std::int32_t>{panel.x + 4, panel.y + 6, panel.width,
                                        panel.height},
                              theme.palette.shadow);
         canvas.FillRoundedRect(panel, 10, theme.palette.surface);
@@ -89,7 +89,7 @@ namespace {
         for (std::size_t index = 0; index < app::Count(); ++index) {
             const app::Descriptor* descriptor = app::At(index);
             if (descriptor == nullptr) continue;
-            const gfx::Rect row{
+            const gfx::Rect<std::int32_t> row{
                 panel.x + LAUNCHER_PADDING,
                 panel.y + LAUNCHER_PADDING +
                     static_cast<std::int32_t>(index) * LAUNCHER_ROW,
@@ -97,7 +97,7 @@ namespace {
             canvas.FillRoundedRect(row, 6, theme.palette.surface_alt);
             canvas.DrawText(row.x + 10, row.y + 4, descriptor->name,
                             theme.palette.text);
-            canvas.DrawTextClipped(gfx::Rect{row.x + 10, row.y + 20,
+            canvas.DrawTextClipped(gfx::Rect<std::int32_t>{row.x + 10, row.y + 20,
                                              row.width - 20, 14},
                                    row.x + 10, row.y + 20,
                                    descriptor->description,
@@ -105,9 +105,9 @@ namespace {
         }
     }
 
-    [[nodiscard]] bool HandleLauncherClick(gfx::Point point) {
+    [[nodiscard]] bool HandleLauncherClick(gfx::Point<std::int32_t> point) {
         g_launcher_open = false;
-        const gfx::Rect panel = LauncherPanel();
+        const gfx::Rect<std::int32_t> panel = LauncherPanel();
         if (!panel.Contains(point)) return true;
         const std::int32_t relative = point.y - panel.y - LAUNCHER_PADDING;
         if (relative < 0) return true;
@@ -194,7 +194,7 @@ namespace {
             message.c = flags;
             message.d = event.codepoint;
         } else {
-            const gfx::Rect content = app_window->window->ContentBounds();
+            const gfx::Rect<std::int32_t> content = app_window->window->ContentBounds();
             std::int32_t local_x = event.position.x - content.x;
             std::int32_t local_y = event.position.y - content.y;
             if (content.width > 0 && content.height > 0) {
@@ -279,7 +279,7 @@ namespace {
         std::int32_t height = g_logical_height - 160 - offset;
         if (height > 560) height = 560;
         if (height < 240) height = 240;
-        window->Arrange(gfx::Rect{48 + offset, 58 + offset, width, height});
+        window->Arrange(gfx::Rect<std::int32_t>{48 + offset, 58 + offset, width, height});
         if (g_desktop->AddWindow(*window) == nullptr) {
             window->~Window();
             view->~SurfaceView();
@@ -293,7 +293,7 @@ namespace {
         free_slot->surface_height = static_cast<std::int32_t>(message.c);
         g_desktop->SetLauncherWindow(*window);
 
-        const gfx::Rect content = window->ContentBounds();
+        const gfx::Rect<std::int32_t> content = window->ContentBounds();
         kernel::proc::Message resize;
         resize.kind = kernel::proc::MessageKind::AppEvent;
         resize.sender = Self();
@@ -333,7 +333,7 @@ namespace {
         // cette image vers la resolution physique (2x en 4K) en conservant le
         // rapport d'aspect. `.bss` est deja a zero : aucune boucle de 8 Mio.
         const gfx::DisplayLayout layout = gfx::LayoutFor(
-            gfx::Size{static_cast<std::int32_t>(info.width),
+            gfx::Size<std::int32_t>{static_cast<std::int32_t>(info.width),
                       static_cast<std::int32_t>(info.height)});
         {
             core::BasicText<96> resolution;
@@ -393,7 +393,7 @@ namespace {
                         const std::int16_t x = static_cast<std::int16_t>(packed >> 16);
                         const std::int16_t y = static_cast<std::int16_t>(packed & 0xFFFFu);
                         const auto buttons = static_cast<std::uint8_t>(message.b);
-                        const gfx::Point point = layout.ToLogical(gfx::Point{x, y});
+                        const gfx::Point<std::int32_t> point = layout.ToLogical(gfx::Point<std::int32_t>{x, y});
 
                         const std::uint8_t appeared = static_cast<std::uint8_t>(buttons & ~previous_buttons);
                         const std::uint8_t released = static_cast<std::uint8_t>(previous_buttons & ~buttons);

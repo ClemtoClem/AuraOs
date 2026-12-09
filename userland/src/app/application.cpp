@@ -269,7 +269,7 @@ void Run(Context& context, Application& application) {
                     previous_buttons = buttons;
                     event = ui::MouseEvent(
                         type,
-                        gfx::Point{static_cast<std::int16_t>(packed >> 16),
+                        gfx::Point<std::int32_t>{static_cast<std::int16_t>(packed >> 16),
                                    static_cast<std::int16_t>(packed & 0xFFFFu)},
                         buttons);
                     event.wheel = static_cast<std::int32_t>(

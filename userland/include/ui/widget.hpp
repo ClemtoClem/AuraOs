@@ -50,8 +50,8 @@ namespace aura::ui {
         Widget& operator=(const Widget&) = delete;
         virtual ~Widget() = default;
 
-        [[nodiscard]] const gfx::Rect& Bounds() const { return m_bounds; }
-        virtual void Arrange(gfx::Rect bounds) { m_bounds = bounds; }
+        [[nodiscard]] const gfx::Rect<std::int32_t>& Bounds() const { return m_bounds; }
+        virtual void Arrange(gfx::Rect<std::int32_t> bounds) { m_bounds = bounds; }
 
         virtual void Draw(gfx::Canvas& canvas, const Theme& theme) = 0;
         virtual bool OnEvent(const Event& event) {
@@ -59,8 +59,8 @@ namespace aura::ui {
             return false;
         }
 
-        [[nodiscard]] virtual gfx::Size Measure(gfx::Size available) const {
-            return gfx::Size{available.width, available.height};
+        [[nodiscard]] virtual gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const {
+            return gfx::Size<std::int32_t>{available.width, available.height};
         }
 
         [[nodiscard]] bool Visible() const { return m_visible; }
@@ -109,7 +109,7 @@ namespace aura::ui {
             m_change_context = context;
         }
 
-        [[nodiscard]] gfx::Rect ContentBounds() const {
+        [[nodiscard]] gfx::Rect<std::int32_t> ContentBounds() const {
             return m_bounds.Inset(m_style.padding);
         }
 
@@ -136,7 +136,7 @@ namespace aura::ui {
             if (m_on_change != nullptr) m_on_change(m_change_context, *this);
         }
 
-        gfx::Rect m_bounds{};
+        gfx::Rect<std::int32_t> m_bounds{};
         WidgetStyle m_style{};
         bool m_visible = true;
         bool m_enabled = true;

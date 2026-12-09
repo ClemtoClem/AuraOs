@@ -73,7 +73,7 @@ namespace aura::ui {
 
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
-        [[nodiscard]] gfx::Size Measure(gfx::Size available) const override;
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
         void SetFocus(bool focused) override;
 
         class Builder : public ::aura::ui::Builder {
@@ -102,10 +102,10 @@ namespace aura::ui {
         void ClampScroll();
 
         [[nodiscard]] std::uint32_t TotalRows(std::int32_t columns) const;
-        void UpdateScrollFromVertical(gfx::Point point);
-        void UpdateScrollFromHorizontal(gfx::Point point);
+        void UpdateScrollFromVertical(gfx::Point<std::int32_t> point);
+        void UpdateScrollFromHorizontal(gfx::Point<std::int32_t> point);
         void DrawScrollbars(gfx::Canvas& canvas, const Theme& theme,
-                            gfx::Rect content, gfx::Rect text_area,
+                            gfx::Rect<std::int32_t> content, gfx::Rect<std::int32_t> text_area,
                             std::uint32_t total_rows, std::int32_t max_columns);
 
         char m_lines[MAX_LINES][MAX_COLUMNS + 1]{};
@@ -130,8 +130,8 @@ namespace aura::ui {
         std::uint32_t m_total_rows = 1;
         std::int32_t m_visible_columns = 1;
         std::int32_t m_max_columns = 1;
-        gfx::Rect m_vertical_track{};
-        gfx::Rect m_horizontal_track{};
+        gfx::Rect<std::int32_t> m_vertical_track{};
+        gfx::Rect<std::int32_t> m_horizontal_track{};
         bool m_drag_vertical = false;
         bool m_drag_horizontal = false;
     };

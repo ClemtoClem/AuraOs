@@ -48,7 +48,7 @@ namespace {
         void Submit(core::StringView line);
         void CopyAll();
         void Paste();
-        [[nodiscard]] aura::gfx::Rect TerminalBounds() const;
+        [[nodiscard]] aura::gfx::Rect<std::int32_t> TerminalBounds() const;
 
         app::Context& m_context;
         ui::TerminalView m_terminal;
@@ -66,12 +66,12 @@ namespace {
 
 } /* namespace */
 
-aura::gfx::Rect TerminalApplication::TerminalBounds() const {
+aura::gfx::Rect<std::int32_t> TerminalApplication::TerminalBounds() const {
     const std::int32_t width = m_context.Width();
     const std::int32_t height = m_context.Height() > TOOLBAR_HEIGHT
                                     ? m_context.Height() - TOOLBAR_HEIGHT
                                     : 1;
-    return aura::gfx::Rect{0, TOOLBAR_HEIGHT, width, height};
+    return aura::gfx::Rect<std::int32_t>{0, TOOLBAR_HEIGHT, width, height};
 }
 
 void TerminalApplication::Submit(core::StringView line) {
@@ -118,9 +118,9 @@ void TerminalApplication::Draw(aura::gfx::Canvas& canvas) {
     const std::int32_t width = m_context.Width();
     const std::int32_t height = m_context.Height();
 
-    canvas.FillRect(aura::gfx::Rect{0, 0, width, height}, theme.palette.background);
-    canvas.FillRect(aura::gfx::Rect{0, 0, width, TOOLBAR_HEIGHT}, theme.palette.surface);
-    canvas.FillRect(aura::gfx::Rect{0, TOOLBAR_HEIGHT - 1, width, 1},
+    canvas.FillRect(aura::gfx::Rect<std::int32_t>{0, 0, width, height}, theme.palette.background);
+    canvas.FillRect(aura::gfx::Rect<std::int32_t>{0, 0, width, TOOLBAR_HEIGHT}, theme.palette.surface);
+    canvas.FillRect(aura::gfx::Rect<std::int32_t>{0, TOOLBAR_HEIGHT - 1, width, 1},
                     theme.palette.border);
     canvas.DrawText(12, 9, "Terminal", theme.palette.text);
     core::BasicText<48> wrap_state;
@@ -128,8 +128,8 @@ void TerminalApplication::Draw(aura::gfx::Canvas& canvas) {
     wrap_state.Append(m_terminal.Wrap() ? "oui" : "non");
     canvas.DrawText(120, 9, wrap_state.View(), theme.palette.text_dim);
 
-    const aura::gfx::Rect copy_button{width - 2 * BUTTON_WIDTH - 16, 5, BUTTON_WIDTH, 24};
-    const aura::gfx::Rect settings_button{width - BUTTON_WIDTH - 8, 5, BUTTON_WIDTH, 24};
+    const aura::gfx::Rect<std::int32_t> copy_button{width - 2 * BUTTON_WIDTH - 16, 5, BUTTON_WIDTH, 24};
+    const aura::gfx::Rect<std::int32_t> settings_button{width - BUTTON_WIDTH - 8, 5, BUTTON_WIDTH, 24};
     canvas.FillRoundedRect(copy_button, 5, theme.palette.surface_alt);
     canvas.DrawText(copy_button.x + 12, copy_button.y + 5, "Copier tout",
                     theme.palette.text);
@@ -143,13 +143,13 @@ void TerminalApplication::Draw(aura::gfx::Canvas& canvas) {
     m_terminal.Draw(canvas, theme);
 
     if (m_settings_open) {
-        const aura::gfx::Rect panel{width - 260, TOOLBAR_HEIGHT + 8, 244, 64};
-        canvas.FillRectBlend(aura::gfx::Rect{panel.x + 4, panel.y + 4, panel.width,
+        const aura::gfx::Rect<std::int32_t> panel{width - 260, TOOLBAR_HEIGHT + 8, 244, 64};
+        canvas.FillRectBlend(aura::gfx::Rect<std::int32_t>{panel.x + 4, panel.y + 4, panel.width,
                                               panel.height},
                              theme.palette.shadow);
         canvas.FillRoundedRect(panel, 8, theme.palette.surface);
         canvas.DrawRoundedRect(panel, 8, theme.palette.border);
-        canvas.FillRect(aura::gfx::Rect{panel.x + 12, panel.y + 12, 12, 12},
+        canvas.FillRect(aura::gfx::Rect<std::int32_t>{panel.x + 12, panel.y + 12, 12, 12},
                         m_terminal.Wrap() ? theme.palette.accent
                                           : theme.palette.surface_alt);
         canvas.DrawText(panel.x + 32, panel.y + 10, "Retour a la ligne",
@@ -172,10 +172,10 @@ bool TerminalApplication::OnEvent(const ui::Event& event) {
     }
 
     const std::int32_t width = m_context.Width();
-    const aura::gfx::Rect copy_button{width - 2 * BUTTON_WIDTH - 16, 5, BUTTON_WIDTH, 24};
-    const aura::gfx::Rect settings_button{width - BUTTON_WIDTH - 8, 5, BUTTON_WIDTH,
+    const aura::gfx::Rect<std::int32_t> copy_button{width - 2 * BUTTON_WIDTH - 16, 5, BUTTON_WIDTH, 24};
+    const aura::gfx::Rect<std::int32_t> settings_button{width - BUTTON_WIDTH - 8, 5, BUTTON_WIDTH,
                                           24};
-    const aura::gfx::Rect panel{width - 260, TOOLBAR_HEIGHT + 8, 244, 64};
+    const aura::gfx::Rect<std::int32_t> panel{width - 260, TOOLBAR_HEIGHT + 8, 244, 64};
 
     if (event.type == ui::EventType::MouseDown) {
         if (copy_button.Contains(event.position)) {

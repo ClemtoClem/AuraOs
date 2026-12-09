@@ -127,8 +127,8 @@ void SettingsApplication::Draw(gfx::Canvas& canvas) {
     const std::int32_t width = m_context.Width();
     const std::int32_t height = m_context.Height();
     canvas.Clear(theme.palette.background);
-    canvas.FillRect(gfx::Rect{0, 0, width, HEADER}, theme.palette.surface);
-    canvas.FillRect(gfx::Rect{0, HEADER - 1, width, 1}, theme.palette.border);
+    canvas.FillRect(gfx::Rect<std::int32_t>{0, 0, width, HEADER}, theme.palette.surface);
+    canvas.FillRect(gfx::Rect<std::int32_t>{0, HEADER - 1, width, 1}, theme.palette.border);
     canvas.DrawText(14, 12, "Parametres systeme", theme.palette.text);
     canvas.DrawText(14, HEADER + 8, "Les changements sont appliques a chaud.",
                     theme.palette.text_dim);
@@ -137,12 +137,12 @@ void SettingsApplication::Draw(gfx::Canvas& canvas) {
                             "Horloge"};
     std::int32_t y = HEADER + 34;
     for (std::size_t index = 0; index < 4; ++index) {
-        const gfx::Rect row{14, y, width - 28, ROW_HEIGHT - 6};
+        const gfx::Rect<std::int32_t> row{14, y, width - 28, ROW_HEIGHT - 6};
         canvas.FillRoundedRect(row, 8, theme.palette.surface);
         canvas.DrawRoundedRect(row, 8, theme.palette.border);
         canvas.DrawText(row.x + 14, row.y + 11, labels[index],
                         theme.palette.text);
-        const gfx::Rect value{row.Right() - 156, row.y + 6, 142, 28};
+        const gfx::Rect<std::int32_t> value{row.Right() - 156, row.y + 6, 142, 28};
         canvas.FillRoundedRect(value, 6, theme.palette.selection);
         const core::StringView text = Value(index);
         const std::int32_t text_width = gfx::Canvas::TextWidth(text);
@@ -162,7 +162,7 @@ bool SettingsApplication::OnEvent(const ui::Event& event) {
     if (event.type != ui::EventType::MouseDown) return false;
     std::int32_t y = HEADER + 34;
     for (std::size_t index = 0; index < 4; ++index) {
-        const gfx::Rect row{14, y, m_context.Width() - 28, ROW_HEIGHT - 6};
+        const gfx::Rect<std::int32_t> row{14, y, m_context.Width() - 28, ROW_HEIGHT - 6};
         if (row.Contains(event.position)) {
             Toggle(index);
             return true;
