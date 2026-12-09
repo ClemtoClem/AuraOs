@@ -39,6 +39,10 @@ namespace aura::ui {
         std::int32_t margin = 0;
         std::int32_t gap = 0;
         std::int32_t flex = 0;
+        std::int32_t min_width = 0;
+        std::int32_t min_height = 0;
+        std::int32_t max_width = 0;
+        std::int32_t max_height = 0;
         Alignment align = Alignment::Start;
         bool wrap = false;
     };
@@ -51,7 +55,15 @@ namespace aura::ui {
         virtual ~Widget() = default;
 
         [[nodiscard]] const gfx::Rect<std::int32_t>& Bounds() const { return m_bounds; }
-        virtual void Arrange(gfx::Rect<std::int32_t> bounds) { m_bounds = bounds; }
+        virtual void Arrange(gfx::Rect<std::int32_t> bounds) {
+            m_bounds = bounds;
+            m_layout_dirty = false;
+        }
+
+        /// Invalide la disposition et la mesure de ce widget et de ses ancetres
+        /// lorsque le conteneur sait le propager.
+        void InvalidateLayout() { m_layout_dirty = true; }
+        [[nodiscard]] bool LayoutDirty() const { return m_layout_dirty; }
 
         virtual void Draw(gfx::Canvas& canvas, const Theme& theme) = 0;
         virtual bool OnEvent(const Event& event) {
@@ -64,7 +76,7 @@ namespace aura::ui {
         }
 
         [[nodiscard]] bool Visible() const { return m_visible; }
-        void SetVisible(bool visible) { m_visible = visible; }
+        void SetVisible(bool visible) { m_visible = visible; InvalidateLayout(); }
         [[nodiscard]] bool Enabled() const { return m_enabled; }
         void SetEnabled(bool enabled) { m_enabled = enabled; }
         [[nodiscard]] bool Focusable() const { return m_focusable; }
@@ -90,10 +102,14 @@ namespace aura::ui {
             m_style.border_thickness = thickness;
         }
         void SetRadius(std::int32_t radius) { m_style.radius = radius; }
-        void SetPadding(std::int32_t padding) { m_style.padding = padding; }
-        void SetMargin(std::int32_t margin) { m_style.margin = margin; }
-        void SetGap(std::int32_t gap) { m_style.gap = gap; }
-        void SetFlex(std::int32_t flex) { m_style.flex = flex; }
+        void SetPadding(std::int32_t padding) { m_style.padding = padding; InvalidateLayout(); }
+        void SetMargin(std::int32_t margin) { m_style.margin = margin; InvalidateLayout(); }
+        void SetGap(std::int32_t gap) { m_style.gap = gap; InvalidateLayout(); }
+        void SetFlex(std::int32_t flex) { m_style.flex = flex; InvalidateLayout(); }
+        void SetMinWidth(std::int32_t value) { m_style.min_width = value; InvalidateLayout(); }
+        void SetMinHeight(std::int32_t value) { m_style.min_height = value; InvalidateLayout(); }
+        void SetMaxWidth(std::int32_t value) { m_style.max_width = value; InvalidateLayout(); }
+        void SetMaxHeight(std::int32_t value) { m_style.max_height = value; InvalidateLayout(); }
         void SetAlignment(Alignment align) { m_style.align = align; }
         void SetWrap(bool wrap) { m_style.wrap = wrap; }
 
@@ -142,6 +158,7 @@ namespace aura::ui {
         bool m_enabled = true;
         bool m_focusable = false;
         bool m_focused = false;
+        bool m_layout_dirty = true;
         std::uint32_t m_identifier = 0;
         core::BasicText<48> m_name{};
         Action m_on_click = nullptr;

@@ -6424,6 +6424,21 @@ fichier par l'application associee (avec modal si plusieurs candidats), cree des
 dossiers, supprime et copie recursivement, et cree ou extrait des archives TAR
 non compressees. Les raccourcis Entree, Retour arriere et Suppr sont actifs.
 
+#### Rendu inspire de SDL3
+
+`gfx::Canvas` reprend les etats d'un `SDL_Renderer` : viewport, pile de clip,
+modes de melange (`None`, `Blend`, `Add`, `Mod`), alpha de dessin, textures et
+surfaces logicielles avec modulation de couleur et filtre. `gfx::FramePacer`
+cadence la presentation selon le mode VSync persistant. Le pipeline 3D logiciel
+(`gfx::Rasterizer3D`, maths Q16.16, z-buffer et shader de fragments) est
+volontairement backend-neutral : Vulkan sera branche derriere le meme contrat
+quand un pilote GPU existera. L'analyse detaillee et la correspondance SDL3 sont
+dans `docs/SDL3_ANALYSE.md`.
+
+Le layout de `ui` est dynamique : `Widget::InvalidateLayout`, poids `flex`,
+marges et bornes min/max sont pris en compte par `Container`, et
+`ui::LayoutHost::Update` ne relance le parcours que si le viewport a change.
+
 #### Protocole de messages
 
 | Champ | Usage |

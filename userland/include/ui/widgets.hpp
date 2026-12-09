@@ -62,9 +62,18 @@ namespace aura::ui {
         [[nodiscard]] Widget* ChildAt(std::size_t index) const {
             return index < m_count ? m_children[index] : nullptr;
         }
-        void SetPadding(std::int32_t padding) { m_style.padding = padding; }
-        void SetGap(std::int32_t gap) { m_style.gap = gap; }
-        void SetDirection(Direction direction) { m_direction = direction; }
+        void SetPadding(std::int32_t padding) {
+            m_style.padding = padding;
+            InvalidateLayout();
+        }
+        void SetGap(std::int32_t gap) {
+            m_style.gap = gap;
+            InvalidateLayout();
+        }
+        void SetDirection(Direction direction) {
+            m_direction = direction;
+            InvalidateLayout();
+        }
         [[nodiscard]] Direction GetDirection() const { return m_direction; }
 
         class Builder : public ::aura::ui::Builder {

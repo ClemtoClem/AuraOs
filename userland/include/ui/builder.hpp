@@ -59,6 +59,22 @@ namespace aura::ui {
             m_widget.SetMargin(margin);
             return *this;
         }
+        Builder& MinWidth(std::int32_t value) {
+            m_widget.SetMinWidth(value);
+            return *this;
+        }
+        Builder& MinHeight(std::int32_t value) {
+            m_widget.SetMinHeight(value);
+            return *this;
+        }
+        Builder& MaxWidth(std::int32_t value) {
+            m_widget.SetMaxWidth(value);
+            return *this;
+        }
+        Builder& MaxHeight(std::int32_t value) {
+            m_widget.SetMaxHeight(value);
+            return *this;
+        }
         Builder& Gap(std::int32_t gap) {
             m_widget.SetGap(gap);
             return *this;

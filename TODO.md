@@ -226,6 +226,20 @@
   - [ ] Test automatisé du format TAR (les opérations sont vérifiées en QEMU).
   - [ ] Compression gzip/zip.
 
+- [x] **4.3 Rendu SDL3 et layout dynamique**
+  - [x] `gfx::Surface` et `gfx::Texture` (couleur/alpha mod, blend, filtre).
+  - [x] `Canvas` : viewport, pile de clip, alpha et modes None/Blend/Add/Mod.
+  - [x] `gfx::FramePacer` et option VSync persistante.
+  - [x] Pipeline 3D logiciel Q16.16 : matrices, projection, z-buffer,
+        rasterisation et shader de fragments.
+  - [x] `ui::LayoutHost`, invalidation, flex, marges et bornes min/max.
+  - [x] Tests `gfx.viewport_et_clip`, `gfx.modes_de_melange`,
+        `gfx.texture_surface`, `gfx.pipeline_3d`, `gfx.maths_fixe_3d`,
+        `gfx.cadence_vsync`, `layout.flex_et_marges`, `layout.hote_dynamique`.
+  - [ ] Backend Vulkan/GPU et compilation de shaders SPIR-V.
+  - [ ] Réécriture de toutes les applications en arbres de widgets/builders.
+  - [ ] Réécriture de l'interface du bureau et des fenêtres en widgets.
+
 - [ ] **4.2 octies Finitions**
   - [ ] Test : chaque application s'ouvre par le lanceur et se ferme.
   - [ ] Sélection des applications par défaut éditable.

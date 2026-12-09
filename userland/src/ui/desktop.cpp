@@ -80,7 +80,9 @@ void Window::Draw(gfx::Canvas& canvas, const Theme& theme) {
     }
 
     if (m_content != nullptr) {
+        canvas.PushClip(ContentBounds());
         m_content->Draw(canvas, theme);
+        canvas.PopClip();
     }
 }
 
