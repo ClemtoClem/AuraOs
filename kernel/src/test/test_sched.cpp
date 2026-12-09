@@ -498,6 +498,8 @@ REGISTER_TEST(sched, un_fil_non_cooperatif_est_preempte, kernel::test::Phase::Sm
     g_arret_vorace.Store(false);
 
     const kernel::CpuId cible{1};
+    const std::uint64_t commut_avant =
+        kernel::sched::SchedulerOf(cible).SwitchCount();
 
     // Le vorace d'abord : le cœur secondaire l'élit et s'y enferme.
     const auto vorace = kernel::sched::SpawnOn(cible, &FilVorace, nullptr, "vorace");
@@ -507,9 +509,6 @@ REGISTER_TEST(sched, un_fil_non_cooperatif_est_preempte, kernel::test::Phase::Sm
     // chassé par la minuterie.
     const auto victime = kernel::sched::SpawnOn(cible, &FilVictime, nullptr, "victime");
     KTEST_ASSERT_TRUE(victime.IsSome());
-
-    const std::uint64_t commut_avant =
-        kernel::sched::SchedulerOf(cible).SwitchCount();
 
     bool preemptee = false;
     bool vorace_a_tourne = false;
