@@ -15,8 +15,12 @@ extern "C" const Descriptor __user_apps_end[];
 
 namespace {
 
-    constexpr std::int32_t APP_WIDTH = 960;
-    constexpr std::int32_t APP_HEIGHT = 600;
+    // Capacite d'une surface applicative. Elle couvre le contenu client
+    // maximal d'une fenetre : 900x560 moins les deux pixels de bord et les
+    // 34 pixels de barre de titre, soit 898x526. Deux pixels de marge evitent
+    // de recaler le canevas pour un arrondi.
+    constexpr std::int32_t APP_WIDTH = 900;
+    constexpr std::int32_t APP_HEIGHT = 528;
 
     struct Session {
         alignas(Context) unsigned char context[sizeof(Context)]{};
