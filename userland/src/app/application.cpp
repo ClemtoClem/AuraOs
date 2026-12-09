@@ -1,6 +1,7 @@
 #include "app/application.hpp"
 
 #include "config/flat_json.hpp"
+#include "memory/sync/atomic.hpp"
 #include "proc/process.hpp"
 #include "sched/runtime.hpp"
 #include "service/protocol.hpp"
@@ -14,7 +15,6 @@ extern "C" const Descriptor __user_apps_end[];
 
 namespace {
 
-    constexpr std::size_t MAX_APP_SESSIONS = 4;
     constexpr std::int32_t APP_WIDTH = 960;
     constexpr std::int32_t APP_HEIGHT = 600;
 
@@ -22,14 +22,14 @@ namespace {
         alignas(Context) unsigned char context[sizeof(Context)]{};
         std::uint32_t* surface = nullptr;
         kernel::proc::Pid pid{};
-        bool used = false;
+        kernel::memory::Atomic<bool> used{false};
         core::BasicText<128> argument{};
         const Descriptor* descriptor = nullptr;
     };
 
-    alignas(16) std::uint32_t g_surfaces[MAX_APP_SESSIONS][
+    alignas(16) std::uint32_t g_surfaces[MAX_SESSIONS][
         static_cast<std::size_t>(APP_WIDTH) * APP_HEIGHT]{};
-    Session g_sessions[MAX_APP_SESSIONS]{};
+    Session g_sessions[MAX_SESSIONS]{};
 
     [[nodiscard]] std::size_t AppCount() {
         const auto first = reinterpret_cast<std::uintptr_t>(__user_apps_start);
@@ -56,8 +56,11 @@ namespace {
 
     [[nodiscard]] Session* AllocateSession() {
         for (Session& session : g_sessions) {
-            if (!session.used) {
-                session.used = true;
+            // Le shell et le bureau peuvent lancer une application en meme
+            // temps : la reservation doit etre unique, pas un test suivi d'une
+            // ecriture.
+            if (!session.used.Exchange(
+                    true, kernel::memory::MemoryOrder::AcquireRelease)) {
                 return &session;
             }
         }
@@ -66,6 +69,17 @@ namespace {
 
     [[nodiscard]] std::size_t SessionIndex(const Session* session) {
         return static_cast<std::size_t>(session - g_sessions);
+    }
+
+    /// Rend la session libre. Les champs sont effaces *avant* le drapeau :
+    /// un autre cœur qui reserve la place des l'echange doit voir une session
+    /// entierement remise a zero.
+    void ReleaseSession(Session& session) {
+        session.pid = kernel::proc::Pid{};
+        session.surface = nullptr;
+        session.descriptor = nullptr;
+        session.argument.Clear();
+        session.used.Store(false, kernel::memory::MemoryOrder::Release);
     }
 
     [[nodiscard]] core::StringView Extension(core::StringView path) {
@@ -207,7 +221,7 @@ bool Launch(core::StringView id, core::StringView argument, kernel::proc::Pid& p
     kernel::proc::Process* process = kernel::proc::Processes().Start(
         descriptor->id, &AppTrampoline, context, kernel::sched::PRIORITY_NORMAL);
     if (process == nullptr) {
-        session->used = false;
+        ReleaseSession(*session);
         error.Append("lancement du processus impossible");
         return false;
     }
@@ -219,12 +233,9 @@ bool Launch(core::StringView id, core::StringView argument, kernel::proc::Pid& p
 void Release(kernel::proc::Pid pid) {
     if (!pid.IsValid()) return;
     for (Session& session : g_sessions) {
-        if (session.used && session.pid == pid) {
-            session.used = false;
-            session.pid = kernel::proc::Pid{};
-            session.surface = nullptr;
-            session.descriptor = nullptr;
-            session.argument.Clear();
+        if (session.used.Load(kernel::memory::MemoryOrder::Acquire) &&
+            session.pid == pid) {
+            ReleaseSession(session);
             return;
         }
     }

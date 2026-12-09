@@ -34,7 +34,9 @@ namespace {
     alignas(16) std::uint32_t g_composition[
         static_cast<std::size_t>(MAX_LOGICAL_WIDTH) * MAX_LOGICAL_HEIGHT]{};
 
-    constexpr std::size_t MAX_APP_WINDOWS = 4;
+    constexpr std::size_t MAX_APP_WINDOWS = app::MAX_SESSIONS;
+    static_assert(MAX_APP_WINDOWS <= ui::Desktop::MAX_WINDOWS,
+                  "Le bureau doit pouvoir accueillir toutes les sessions applicatives.");
 
     struct AppWindow {
         bool used = false;

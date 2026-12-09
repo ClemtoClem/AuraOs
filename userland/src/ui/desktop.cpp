@@ -255,19 +255,19 @@ bool Desktop::Handle(const Event& event) {
             Focus(*m_launcher);
             return true;
         }
-        std::int32_t tile_x = launcher.Right() + 12;
+        const std::size_t visible = TaskbarVisibleCount();
+        std::size_t slot = 0;
         for (std::size_t index = 0; index < m_count; ++index) {
             Window* window = m_windows[index];
             if (window == nullptr || !window->Visible()) {
                 continue;
             }
-            const gfx::Rect<std::int32_t> tile{tile_x, m_canvas->Height() - m_theme.taskbar_height + 6,
-                                 170, 32};
+            const gfx::Rect<std::int32_t> tile =
+                TaskbarTileRect(slot++, visible);
             if (tile.Contains(event.position)) {
                 Focus(*window);
                 return true;
             }
-            tile_x += 180;
         }
     }
 
@@ -398,6 +398,37 @@ void Desktop::DrawTopBar() {
     m_canvas->DrawText(bar.width - 76, 10, m_clock.View(), m_theme.palette.text);
 }
 
+std::size_t Desktop::TaskbarVisibleCount() const {
+    std::size_t count = 0;
+    for (std::size_t index = 0; index < m_count; ++index) {
+        if (m_windows[index] != nullptr && m_windows[index]->Visible()) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+gfx::Rect<std::int32_t> Desktop::TaskbarTileRect(std::size_t slot,
+                                                 std::size_t count) const {
+    if (m_canvas == nullptr || count == 0 || slot >= count) {
+        return {};
+    }
+    const std::int32_t bar_y = m_canvas->Height() - m_theme.taskbar_height;
+    const std::int32_t start = 12 + 40 + 12;  // Apres le bouton lanceur.
+    const std::int32_t right_margin = 12;
+    const std::int32_t gap = 6;
+    const std::int32_t available =
+        m_canvas->Width() - start - right_margin;
+    std::int32_t width =
+        (available - gap * (static_cast<std::int32_t>(count) - 1)) /
+        static_cast<std::int32_t>(count);
+    if (width > 170) width = 170;
+    if (width < 32) width = 32;
+    const std::int32_t x =
+        start + static_cast<std::int32_t>(slot) * (width + gap);
+    return gfx::Rect<std::int32_t>{x, bar_y + 6, width, 32};
+}
+
 void Desktop::DrawTaskbar() {
     if (m_canvas == nullptr) {
         return;
@@ -412,13 +443,14 @@ void Desktop::DrawTaskbar() {
     m_canvas->FillRoundedRect(launcher, 6, m_theme.palette.accent);
     m_canvas->DrawText(launcher.x + 10, launcher.y + 7, ">_", m_theme.palette.text);
 
-    std::int32_t x = launcher.Right() + 12;
+    const std::size_t visible = TaskbarVisibleCount();
+    std::size_t slot = 0;
     for (std::size_t index = 0; index < m_count; ++index) {
         Window* window = m_windows[index];
         if (window == nullptr || !window->Visible()) {
             continue;
         }
-        const gfx::Rect<std::int32_t> tile{x, bar.y + 6, 170, 32};
+        const gfx::Rect<std::int32_t> tile = TaskbarTileRect(slot++, visible);
         const bool active = window == m_focused;
         m_canvas->FillRoundedRect(tile, 6, active ? m_theme.palette.selection
                                                   : m_theme.palette.surface_alt);
@@ -433,11 +465,17 @@ void Desktop::DrawTaskbar() {
                                   tile.height - 8};
         m_canvas->DrawTextClipped(text_clip, tile.x + 12, tile.y + 8,
                                   window->Title(), m_theme.palette.text);
-        x += 180;
     }
 
+    // Le rappel clavier ne s'affiche que s'il reste de la place a droite des
+    // tuiles ; avec plusieurs fenetres, elles doivent passer avant lui.
     const std::int32_t right = m_canvas->Width() - 12;
-    m_canvas->DrawText(right - 82, bar.y + 14, "Ctrl+Alt+T", m_theme.palette.text_dim);
+    const std::int32_t hint_left = right - 82;
+    if (visible == 0 ||
+        TaskbarTileRect(visible - 1, visible).Right() + 8 < hint_left) {
+        m_canvas->DrawText(hint_left, bar.y + 14, "Ctrl+Alt+T",
+                           m_theme.palette.text_dim);
+    }
 }
 
 void Desktop::DrawCursor() {

@@ -91,7 +91,7 @@ namespace aura::ui {
 
     class Desktop {
     public:
-        static constexpr std::size_t MAX_WINDOWS = 4;
+        static constexpr std::size_t MAX_WINDOWS = 8;
 
         explicit Desktop(const Theme& theme = Theme::Dark()) : m_theme(theme) {}
 
@@ -127,6 +127,9 @@ namespace aura::ui {
         void DrawTaskbar();
         void DrawCursor();
         [[nodiscard]] Window* WindowAt(gfx::Point<std::int32_t> point) const;
+        [[nodiscard]] std::size_t TaskbarVisibleCount() const;
+        [[nodiscard]] gfx::Rect<std::int32_t> TaskbarTileRect(
+            std::size_t slot, std::size_t count) const;
         void Raise(std::size_t index);
 
         gfx::Canvas* m_canvas = nullptr;
