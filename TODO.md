@@ -242,7 +242,9 @@
         `Button::Builder` ; layout dynamique au redimensionnement.
   - [x] Moniteur : en-tête et onglets en builders, corps graphique en
         `CanvasView`.
-  - [ ] Migrer Terminal, Éditeur, Multimédia et Explorateur vers ce modèle.
+  - [x] Multimédia : en-tête, boutons et barre d'état en builders, image en
+        `CanvasView` ; correction du pitch de la surface décodée.
+  - [ ] Migrer Terminal, Éditeur et Explorateur vers ce modèle.
   - [ ] Réécrire l'interface du bureau et des fenêtres en widgets.
 
 - [ ] **4.2 octies Finitions**

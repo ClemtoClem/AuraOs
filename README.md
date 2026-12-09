@@ -6441,8 +6441,9 @@ marges et bornes min/max sont pris en compte par `Container`, et
 `ui::CanvasView` permet d'insérer un rendu personnalisé clippé dans cet arbre.
 
 Les Paramètres sont désormais entièrement construits avec les builders de
-widgets. Le Moniteur utilise le même en-tête et les mêmes onglets builders,
-avec un `CanvasView` pour les graphes et les listes.
+widgets. Le Moniteur et le lecteur Multimédia utilisent le même en-tête et leurs
+actions en builders, avec un `CanvasView` pour les graphes, les listes et
+l'image.
 
 #### Protocole de messages
 

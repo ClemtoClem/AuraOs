@@ -145,6 +145,23 @@ REGISTER_TEST(gfx, maths_fixe_3d, kernel::test::Phase::Userland, 44) {
     KTEST_EXPECT_GE(point.z, -70000);
 }
 
+REGISTER_TEST(gfx, surface_pitch, kernel::test::Phase::Userland, 48) {
+    std::uint32_t source[8] = {0x00FF0000u, 0x0000FF00u, 0x00BADBADu, 0x00BADBADu,
+                               0x000000FFu, 0x00FFFFFFu, 0x00BADBADu, 0x00BADBADu};
+    const gfx::Surface surface{source, 2, 2, 4, gfx::PixelFormat::XRGB8888};
+    KTEST_EXPECT_EQ(surface.Pitch(), 16);
+    KTEST_EXPECT_EQ(surface.Pixel(0, 0).Xrgb(), 0x00FF0000u);
+    KTEST_EXPECT_EQ(surface.Pixel(1, 0).Xrgb(), 0x0000FF00u);
+    KTEST_EXPECT_EQ(surface.Pixel(0, 1).Xrgb(), 0x000000FFu);
+    KTEST_EXPECT_EQ(surface.Pixel(1, 1).Xrgb(), 0x00FFFFFFu);
+
+    std::uint32_t target[4]{};
+    gfx::Canvas canvas{target, 2, 2, 2};
+    gfx::Texture texture{surface};
+    canvas.DrawTexture(texture, gfx::Rect<std::int32_t>{0, 0, 2, 2});
+    KTEST_EXPECT_EQ(Raw(target, 2, 0, 1), 0x000000FFu);
+}
+
 REGISTER_TEST(gfx, cadence_vsync, kernel::test::Phase::Userland, 45) {
     gfx::FramePacer pacer;
     pacer.Configure(gfx::VSyncMode::EveryRefresh, 60);
