@@ -6393,6 +6393,11 @@ mémoire libre/utilisée, le GPU/affichage, les disques et les périphériques ;
 **Processus** liste PID, état, boîte aux lettres et nom. Les deux applications
 sont accessibles par le bouton lanceur de la barre des tâches.
 
+L'Editeur (`applications/editor`) ouvre un fichier par son argument ou
+`/tmp/note.txt`, edite un tampon fixe de 16 Kio et enregistre par `Ctrl+S` ou
+le bouton **Enregistrer**. Il declare les extensions texte et code au registre
+d'associations.
+
 #### Protocole de messages
 
 | Champ | Usage |

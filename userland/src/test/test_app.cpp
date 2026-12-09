@@ -39,6 +39,24 @@ REGISTER_TEST(app, registre_monitor, kernel::test::Phase::Userland, 405) {
     KTEST_EXPECT(monitor->entry != nullptr);
 }
 
+REGISTER_TEST(app, registre_editeur_et_associations,
+              kernel::test::Phase::Userland, 408) {
+    const app::Descriptor* editor = app::Find(core::StringView{"editor"});
+    KTEST_ASSERT(editor != nullptr);
+    KTEST_EXPECT(editor->entry != nullptr);
+    KTEST_EXPECT(core::StringView{editor->extensions}.StartsWith(
+        core::StringView{"txt"}));
+
+    const app::Descriptor* first = nullptr;
+    std::size_t count = 0;
+    first = app::CandidatesFor(core::StringView{"/tmp/lettre.txt"}, first, count);
+    KTEST_ASSERT(first != nullptr);
+    KTEST_EXPECT_GE(count, 1u);
+    KTEST_EXPECT_EQ(core::StringView{first->id}, core::StringView{"editor"});
+    KTEST_EXPECT(app::CandidatesFor(core::StringView{"/tmp/image.xyz"}, first,
+                                    count) == nullptr);
+}
+
 REGISTER_TEST(app, terminal_retour_ligne_et_copie, kernel::test::Phase::Userland, 410) {
     alignas(ui::TerminalView) static unsigned char storage[sizeof(ui::TerminalView)]{};
     auto& terminal = *new (static_cast<void*>(storage)) ui::TerminalView();

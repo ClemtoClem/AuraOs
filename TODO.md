@@ -188,9 +188,16 @@
   - [ ] Historique glissant et lissage des graphes.
   - [ ] GPU par pilote dédié quand le noyau exposera ses compteurs.
 
-- [ ] **4.2 quater Autres applications**
+- [x] **4.2 quater Application Editeur** (`dev/app-editor`)
+  - [x] Tampon fixe 16 Kio, curseur, lignes, défilement.
+  - [x] Clavier : saisie, Entrée, Retour arrière, Suppr, flèches, Début/Fin.
+  - [x] `Ctrl+S` enregistre et rechargement depuis l'argument d'ouverture.
+  - [x] Barre d'état : ligne, colonne, état modifié/propre.
+  - [x] Associations déclarées : txt, md, h, hpp, c, cpp, json, conf, log.
+  - [x] Tests `app.registre_editeur_et_associations`.
+
+- [ ] **4.2 quinquies Autres applications**
   - [ ] Explorateur de fichiers (ListView + Terminal).
-  - [ ] Éditeur de texte minimal.
   - [ ] Visionneur/lecteur multimédia.
   - [ ] Paramètres système.
   - [ ] Test : chaque application s'ouvre par le lanceur et se ferme.
