@@ -136,6 +136,15 @@ NodeBuilder Separator() {
     return NodeBuilder(ui.Create<::aura::ui::SeparatorWidget>(), ui);
 }
 
+NodeBuilder Canvas(CanvasView::DrawFn draw, CanvasView::EventFn event,
+                   void* context) {
+    Ui& ui = RequireUi();
+    CanvasView& view = ui.Create<CanvasView>();
+    view.SetDrawCallback(draw, context);
+    view.SetEventCallback(event, context);
+    return NodeBuilder(view, ui);
+}
+
 } /* namespace factory */
 
 } /* namespace aura::ui */

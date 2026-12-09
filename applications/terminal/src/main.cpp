@@ -10,6 +10,7 @@
 #include "config/settings.hpp"
 #include "runtime/clipboard.hpp"
 #include "service/protocol.hpp"
+#include "ui/factory.hpp"
 #include "ui/terminal_view.hpp"
 
 namespace {
@@ -21,7 +22,8 @@ namespace {
 
     class TerminalApplication final : public app::Application {
     public:
-        explicit TerminalApplication(app::Context& context) : m_context(context) {
+        explicit TerminalApplication(app::Context& context)
+            : m_context(context), m_ui(m_arena, sizeof(m_arena), ui::Theme::Dark()) {
             m_terminal.SetPrompt("aura> ");
             m_terminal.SetSubmitCallback(&TerminalApplication::OnSubmit, this);
             m_terminal.SetWrap(true);
@@ -33,6 +35,8 @@ namespace {
             config::SystemSettings settings;
             (void)config::LoadSettings(settings);
             m_theme = ui::Theme::Named(core::StringView{settings.theme});
+            m_ui.SetTheme(m_theme);
+            Build();
         }
 
         void Draw(aura::gfx::Canvas& canvas) override;
@@ -45,16 +49,25 @@ namespace {
             static_cast<TerminalApplication*>(context)->Submit(line);
         }
 
+        void Build();
+        void ApplyTheme();
         void Submit(core::StringView line);
         void CopyAll();
         void Paste();
-        [[nodiscard]] aura::gfx::Rect<std::int32_t> TerminalBounds() const;
+        void ToggleWrap();
+        static void OnCopy(void* context, ui::Widget&);
+        static void OnSettings(void* context, ui::Widget&);
 
         app::Context& m_context;
         ui::TerminalView m_terminal;
         ui::Theme m_theme = ui::Theme::Dark();
         std::uint64_t m_last_theme = 0;
         bool m_settings_open = false;
+        alignas(16) unsigned char m_arena[32 * 1024]{};
+        ui::Ui m_ui;
+        ui::Widget* m_root_widget = nullptr;
+        ui::Widget* m_header_widget = nullptr;
+        ui::Widget* m_wrap_widget = nullptr;
     };
 
 } /* namespace */
@@ -66,12 +79,54 @@ namespace {
 
 } /* namespace */
 
-aura::gfx::Rect<std::int32_t> TerminalApplication::TerminalBounds() const {
-    const std::int32_t width = m_context.Width();
-    const std::int32_t height = m_context.Height() > TOOLBAR_HEIGHT
-                                    ? m_context.Height() - TOOLBAR_HEIGHT
-                                    : 1;
-    return aura::gfx::Rect<std::int32_t>{0, TOOLBAR_HEIGHT, width, height};
+void TerminalApplication::Build() {
+    ui::NodeBuilder root = ui::Box()
+                               .Background(m_theme.palette.background)
+                               .Ref(m_root_widget);
+    root.Add(ui::Row()
+                 .Padding(8)
+                 .Gap(8)
+                 .Background(m_theme.palette.surface)
+                 .Ref(m_header_widget)
+                 .Children({
+                     ui::Text("Terminal").Grow(1),
+                     ui::Text("retour ligne : oui")
+                         .Ref(m_wrap_widget)
+                         .Margin(4),
+                     ui::factory::Button("Copier tout")
+                         .OnClick(&TerminalApplication::OnCopy, this),
+                     ui::factory::Button("Parametres")
+                         .OnClick(&TerminalApplication::OnSettings, this),
+                 }));
+    root.Add(ui::NodeBuilder(m_terminal, m_ui).Grow(1));
+    m_ui.Root(root);
+}
+
+void TerminalApplication::ApplyTheme() {
+    m_ui.SetTheme(m_theme);
+    if (m_root_widget != nullptr) m_root_widget->SetBackground(m_theme.palette.background);
+    if (m_header_widget != nullptr) m_header_widget->SetBackground(m_theme.palette.surface);
+    if (m_root_widget != nullptr) m_root_widget->InvalidateLayout();
+}
+
+void TerminalApplication::ToggleWrap() {
+    m_terminal.SetWrap(!m_terminal.Wrap());
+    if (m_wrap_widget != nullptr) {
+        static_cast<ui::Label*>(m_wrap_widget)->SetText(
+            m_terminal.Wrap() ? "retour ligne : oui" : "retour ligne : non");
+        m_wrap_widget->InvalidateLayout();
+    }
+    m_context.Damage();
+}
+
+void TerminalApplication::OnCopy(void* context, ui::Widget&) {
+    static_cast<TerminalApplication*>(context)->CopyAll();
+}
+
+void TerminalApplication::OnSettings(void* context, ui::Widget&) {
+    auto* application = static_cast<TerminalApplication*>(context);
+    application->m_settings_open = !application->m_settings_open;
+    application->m_context.Damage();
 }
 
 void TerminalApplication::Submit(core::StringView line) {
@@ -109,6 +164,7 @@ void TerminalApplication::OnTick(std::uint64_t uptime_ms) {
         ui::Theme::Named(core::StringView{settings.theme});
     if (theme.palette.background != m_theme.palette.background) {
         m_theme = theme;
+        ApplyTheme();
         m_context.Damage();
     }
 }
@@ -117,46 +173,26 @@ void TerminalApplication::Draw(aura::gfx::Canvas& canvas) {
     const ui::Theme& theme = m_theme;
     const std::int32_t width = m_context.Width();
     const std::int32_t height = m_context.Height();
-
-    canvas.FillRect(aura::gfx::Rect<std::int32_t>{0, 0, width, height}, theme.palette.background);
-    canvas.FillRect(aura::gfx::Rect<std::int32_t>{0, 0, width, TOOLBAR_HEIGHT}, theme.palette.surface);
-    canvas.FillRect(aura::gfx::Rect<std::int32_t>{0, TOOLBAR_HEIGHT - 1, width, 1},
-                    theme.palette.border);
-    canvas.DrawText(12, 9, "Terminal", theme.palette.text);
-    core::BasicText<48> wrap_state;
-    wrap_state.Append("retour ligne : ");
-    wrap_state.Append(m_terminal.Wrap() ? "oui" : "non");
-    canvas.DrawText(120, 9, wrap_state.View(), theme.palette.text_dim);
-
-    const aura::gfx::Rect<std::int32_t> copy_button{width - 2 * BUTTON_WIDTH - 16, 5, BUTTON_WIDTH, 24};
-    const aura::gfx::Rect<std::int32_t> settings_button{width - BUTTON_WIDTH - 8, 5, BUTTON_WIDTH, 24};
-    canvas.FillRoundedRect(copy_button, 5, theme.palette.surface_alt);
-    canvas.DrawText(copy_button.x + 12, copy_button.y + 5, "Copier tout",
+    canvas.Clear(theme.palette.background);
+    m_ui.Render(canvas);
+    if (!m_settings_open) return;
+    const std::int32_t header_bottom =
+        m_header_widget != nullptr ? m_header_widget->Bounds().Bottom() : 46;
+    const aura::gfx::Rect<std::int32_t> panel{width - 260, header_bottom + 8, 244, 64};
+    canvas.FillRectBlend(
+        aura::gfx::Rect<std::int32_t>{panel.x + 4, panel.y + 4, panel.width,
+                                      panel.height},
+        theme.palette.shadow);
+    canvas.FillRoundedRect(panel, 8, theme.palette.surface);
+    canvas.DrawRoundedRect(panel, 8, theme.palette.border);
+    canvas.FillRect(
+        aura::gfx::Rect<std::int32_t>{panel.x + 12, panel.y + 12, 12, 12},
+        m_terminal.Wrap() ? theme.palette.accent : theme.palette.surface_alt);
+    canvas.DrawText(panel.x + 32, panel.y + 10, "Retour a la ligne",
                     theme.palette.text);
-    canvas.FillRoundedRect(settings_button, 5,
-                           m_settings_open ? theme.palette.selection
-                                           : theme.palette.surface_alt);
-    canvas.DrawText(settings_button.x + 12, settings_button.y + 5, "Parametres",
-                    theme.palette.text);
-
-    m_terminal.Arrange(TerminalBounds());
-    m_terminal.Draw(canvas, theme);
-
-    if (m_settings_open) {
-        const aura::gfx::Rect<std::int32_t> panel{width - 260, TOOLBAR_HEIGHT + 8, 244, 64};
-        canvas.FillRectBlend(aura::gfx::Rect<std::int32_t>{panel.x + 4, panel.y + 4, panel.width,
-                                              panel.height},
-                             theme.palette.shadow);
-        canvas.FillRoundedRect(panel, 8, theme.palette.surface);
-        canvas.DrawRoundedRect(panel, 8, theme.palette.border);
-        canvas.FillRect(aura::gfx::Rect<std::int32_t>{panel.x + 12, panel.y + 12, 12, 12},
-                        m_terminal.Wrap() ? theme.palette.accent
-                                          : theme.palette.surface_alt);
-        canvas.DrawText(panel.x + 32, panel.y + 10, "Retour a la ligne",
-                        theme.palette.text);
-        canvas.DrawText(panel.x + 12, panel.y + 38, "Cliquer pour basculer",
-                        theme.palette.text_dim);
-    }
+    canvas.DrawText(panel.x + 12, panel.y + 38, "Cliquer pour basculer",
+                    theme.palette.text_dim);
+    (void)height;
 }
 
 bool TerminalApplication::OnEvent(const ui::Event& event) {
@@ -172,46 +208,22 @@ bool TerminalApplication::OnEvent(const ui::Event& event) {
     }
 
     const std::int32_t width = m_context.Width();
-    const aura::gfx::Rect<std::int32_t> copy_button{width - 2 * BUTTON_WIDTH - 16, 5, BUTTON_WIDTH, 24};
-    const aura::gfx::Rect<std::int32_t> settings_button{width - BUTTON_WIDTH - 8, 5, BUTTON_WIDTH,
-                                          24};
-    const aura::gfx::Rect<std::int32_t> panel{width - 260, TOOLBAR_HEIGHT + 8, 244, 64};
-
-    if (event.type == ui::EventType::MouseDown) {
-        if (copy_button.Contains(event.position)) {
-            CopyAll();
+    const std::int32_t header_bottom =
+        m_header_widget != nullptr ? m_header_widget->Bounds().Bottom() : 46;
+    const aura::gfx::Rect<std::int32_t> panel{width - 260, header_bottom + 8, 244, 64};
+    if (m_settings_open && event.type == ui::EventType::MouseDown) {
+        if (panel.Contains(event.position)) {
+            if (event.position.y < panel.y + 30) ToggleWrap();
             return true;
         }
-        if (settings_button.Contains(event.position)) {
-            m_settings_open = !m_settings_open;
-            m_context.Damage();
-            return true;
-        }
-        if (m_settings_open && panel.Contains(event.position)) {
-            if (event.position.y < panel.y + 30) {
-                m_terminal.SetWrap(!m_terminal.Wrap());
-                m_context.Damage();
-            }
-            return true;
-        }
-        if (m_settings_open) {
-            m_settings_open = false;
-            m_context.Damage();
-        }
+        m_settings_open = false;
+        m_context.Damage();
+        return true;
     }
 
-    const bool pointer_event =
-        event.type == ui::EventType::MouseMove ||
-        event.type == ui::EventType::MouseDown ||
-        event.type == ui::EventType::MouseUp ||
-        event.type == ui::EventType::Wheel;
-    if (!pointer_event || event.position.y >= TOOLBAR_HEIGHT) {
-        if (m_terminal.OnEvent(event)) {
-            m_context.Damage();
-            return true;
-        }
-    }
-    return false;
+    const bool handled = m_ui.Handle(event);
+    if (handled) m_context.Damage();
+    return handled;
 }
 
 void TerminalApplication::OnMessage(const kernel::proc::Message& message) {

@@ -287,6 +287,11 @@ namespace aura::ui {
             m_widget->SetOnChange(action, context);
             return *this;
         }
+        /// A utiliser sur un Button ; aucun autre widget n'a cette propriete.
+        NodeBuilder& Primary(bool primary = true) {
+            static_cast<::aura::ui::Button*>(m_widget)->SetPrimary(primary);
+            return *this;
+        }
         NodeBuilder& Ref(Widget*& output) {
             output = m_widget;
             return *this;
@@ -297,6 +302,10 @@ namespace aura::ui {
         }
         NodeBuilder& Add(NodeBuilder child) {
             m_widget->AddChild(*child.m_widget);
+            return *this;
+        }
+        NodeBuilder& AddWidget(Widget& child) {
+            m_widget->AddChild(child);
             return *this;
         }
         NodeBuilder& Children(std::initializer_list<NodeBuilder> children) {
@@ -320,6 +329,8 @@ namespace aura::ui {
         NodeBuilder Button(core::StringView text);
         NodeBuilder Spacer();
         NodeBuilder Separator();
+        NodeBuilder Canvas(CanvasView::DrawFn draw, CanvasView::EventFn event,
+                           void* context);
     } /* namespace factory */
 
     // Raccourcis sans conflit de nom avec les classes de widgets.

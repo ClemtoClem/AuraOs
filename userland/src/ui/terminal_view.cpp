@@ -539,8 +539,10 @@ void TerminalView::Draw(gfx::Canvas& canvas, const Theme& theme) {
     DrawScrollbars(canvas, theme, content, text_area, m_total_rows, max_columns);
 }
 
-gfx::Size<std::int32_t> TerminalView::Measure(gfx::Size<std::int32_t> available) const {
-    return gfx::Size<std::int32_t>{available.width, available.height};
+gfx::Size<std::int32_t> TerminalView::Measure(
+    gfx::Size<std::int32_t> available) const {
+    (void)available;
+    return gfx::Size<std::int32_t>{0, 0};
 }
 
 void TerminalView::SetFocus(bool focused) {

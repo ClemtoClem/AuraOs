@@ -1140,7 +1140,8 @@ namespace aura::ui {
         }
         [[nodiscard]] gfx::Size<std::int32_t> Measure(
             gfx::Size<std::int32_t> available) const override {
-            return available;
+            (void)available;
+            return gfx::Size<std::int32_t>{0, 0};
         }
 
         class Builder : public ::aura::ui::Builder {

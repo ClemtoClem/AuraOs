@@ -11,6 +11,7 @@
 
 #include "core/text.hpp"
 #include "sys/abi.hpp"
+#include "ui/factory.hpp"
 #include "ui/layout.hpp"
 #include "ui/theme.hpp"
 #include "ui/widgets.hpp"
@@ -87,11 +88,13 @@ namespace {
 
     class MonitorApplication final : public app::Application {
     public:
-        explicit MonitorApplication(app::Context& context) : m_context(context) {
+        explicit MonitorApplication(app::Context& context)
+            : m_context(context), m_ui(m_arena, sizeof(m_arena), ui::Theme::Dark()) {
             config::SystemSettings settings;
             (void)config::LoadSettings(settings);
             m_theme = ui::Theme::Named(core::StringView{settings.theme});
             m_last_theme = 0;
+            m_ui.SetTheme(m_theme);
             Build();
         }
         ~MonitorApplication() override = default;
@@ -107,8 +110,8 @@ namespace {
         void ApplyTheme();
         static void DrawBody(void* context, gfx::Canvas& canvas,
                              gfx::Rect<std::int32_t> bounds, const ui::Theme& theme);
-        static void SelectResources(void* context);
-        static void SelectProcesses(void* context);
+        static void SelectResources(void* context, ui::Widget&);
+        static void SelectProcesses(void* context, ui::Widget&);
         void DrawResources(gfx::Canvas& canvas, const ui::Theme& theme,
                            gfx::Rect<std::int32_t> area);
         void DrawProcesses(gfx::Canvas& canvas, const ui::Theme& theme,
@@ -121,13 +124,12 @@ namespace {
         ui::Theme m_theme = ui::Theme::Dark();
         std::uint64_t m_last_theme = 0;
         int m_tab = 0;
-        ui::Container m_root{ui::Container::Direction::Vertical};
-        ui::Container m_header{ui::Container::Direction::Horizontal};
-        ui::Label m_title;
-        ui::Button m_resources_button;
-        ui::Button m_processes_button;
-        ui::CanvasView m_content;
-        ui::LayoutHost m_layout;
+        alignas(16) unsigned char m_arena[32 * 1024]{};
+        ui::Ui m_ui;
+        ui::Widget* m_root_widget = nullptr;
+        ui::Widget* m_header_widget = nullptr;
+        ui::Widget* m_resources_widget = nullptr;
+        ui::Widget* m_processes_widget = nullptr;
         std::uint64_t m_last_sample = 0;
         std::uint64_t m_uptime_seconds = 0;
         kernel::sys::MemoryInfo m_memory{};
@@ -170,50 +172,38 @@ namespace {
 } /* namespace */
 
 void MonitorApplication::Build() {
-    ui::Container::Builder(m_root, m_theme)
-        .Padding(0)
-        .Gap(0)
-        .Background(m_theme.palette.background)
-        .Build();
-    ui::Container::Builder(m_header, m_theme)
-        .Direction(ui::Container::Direction::Horizontal)
-        .Padding(8)
-        .Gap(8)
-        .Background(m_theme.palette.surface)
-        .Build();
-    ui::Label::Builder(m_title, m_theme)
-        .Text("Moniteur systeme")
-        .Flex(1)
-        .Build();
-    ui::Button::Builder(m_resources_button, m_theme)
-        .Text("Ressources")
-        .OnActivate(&MonitorApplication::SelectResources, this)
-        .Primary(true)
-        .Build();
-    ui::Button::Builder(m_processes_button, m_theme)
-        .Text("Processus")
-        .OnActivate(&MonitorApplication::SelectProcesses, this)
-        .Build();
-    m_header.Add(m_title);
-    m_header.Add(m_resources_button);
-    m_header.Add(m_processes_button);
-    m_root.Add(m_header);
-
-    ui::CanvasView::Builder(m_content, m_theme)
-        .Draw(&MonitorApplication::DrawBody, this)
-        .Flex(1)
-        .Build();
-    m_root.Add(m_content);
-    m_layout.SetRoot(m_root);
-    m_layout.SetViewport(
-        gfx::Rect<std::int32_t>{0, 0, m_context.Width(), m_context.Height()});
-    (void)m_layout.Update();
+    ui::NodeBuilder root = ui::Box()
+                               .Background(m_theme.palette.background)
+                               .Ref(m_root_widget);
+    root.Add(ui::Row()
+                 .Padding(8)
+                 .Gap(8)
+                 .Background(m_theme.palette.surface)
+                 .Ref(m_header_widget)
+                 .Children({
+                     ui::Text("Moniteur systeme").Grow(1),
+                     ui::factory::Button("Ressources")
+                         .OnClick(&MonitorApplication::SelectResources, this)
+                         .Primary(true)
+                         .Ref(m_resources_widget),
+                     ui::factory::Button("Processus")
+                         .OnClick(&MonitorApplication::SelectProcesses, this)
+                         .Ref(m_processes_widget),
+                 }));
+    root.Add(ui::factory::Canvas(&MonitorApplication::DrawBody, nullptr, this)
+                 .Grow(1));
+    m_ui.Root(root);
 }
 
 void MonitorApplication::ApplyTheme() {
-    m_root.SetBackground(m_theme.palette.background);
-    m_header.SetBackground(m_theme.palette.surface);
-    m_layout.Invalidate();
+    m_ui.SetTheme(m_theme);
+    if (m_root_widget != nullptr) {
+        m_root_widget->SetBackground(m_theme.palette.background);
+    }
+    if (m_header_widget != nullptr) {
+        m_header_widget->SetBackground(m_theme.palette.surface);
+    }
+    if (m_root_widget != nullptr) m_root_widget->InvalidateLayout();
 }
 
 void MonitorApplication::DrawBody(void* context, gfx::Canvas& canvas,
@@ -228,19 +218,31 @@ void MonitorApplication::DrawBody(void* context, gfx::Canvas& canvas,
     }
 }
 
-void MonitorApplication::SelectResources(void* context) {
+void MonitorApplication::SelectResources(void* context, ui::Widget&) {
     auto* application = static_cast<MonitorApplication*>(context);
     application->m_tab = 0;
-    application->m_resources_button.SetPrimary(true);
-    application->m_processes_button.SetPrimary(false);
+    if (application->m_resources_widget != nullptr) {
+        static_cast<ui::Button*>(application->m_resources_widget)
+            ->SetPrimary(true);
+    }
+    if (application->m_processes_widget != nullptr) {
+        static_cast<ui::Button*>(application->m_processes_widget)
+            ->SetPrimary(false);
+    }
     application->m_context.Damage();
 }
 
-void MonitorApplication::SelectProcesses(void* context) {
+void MonitorApplication::SelectProcesses(void* context, ui::Widget&) {
     auto* application = static_cast<MonitorApplication*>(context);
     application->m_tab = 1;
-    application->m_resources_button.SetPrimary(false);
-    application->m_processes_button.SetPrimary(true);
+    if (application->m_resources_widget != nullptr) {
+        static_cast<ui::Button*>(application->m_resources_widget)
+            ->SetPrimary(false);
+    }
+    if (application->m_processes_widget != nullptr) {
+        static_cast<ui::Button*>(application->m_processes_widget)
+            ->SetPrimary(true);
+    }
     application->m_context.Damage();
 }
 
@@ -493,14 +495,11 @@ void MonitorApplication::DrawProcesses(gfx::Canvas& canvas, const ui::Theme& the
 
 void MonitorApplication::Draw(gfx::Canvas& canvas) {
     canvas.Clear(m_theme.palette.background);
-    m_layout.SetViewport(
-        gfx::Rect<std::int32_t>{0, 0, m_context.Width(), m_context.Height()});
-    (void)m_layout.Update();
-    m_root.Draw(canvas, m_theme);
+    m_ui.Render(canvas);
 }
 
 bool MonitorApplication::OnEvent(const ui::Event& event) {
-    const bool handled = m_root.OnEvent(event);
+    const bool handled = m_ui.Handle(event);
     if (handled) m_context.Damage();
     return handled;
 }
@@ -509,7 +508,6 @@ void MonitorApplication::OnMessage(const kernel::proc::Message& message) {
     if (message.kind == kernel::proc::MessageKind::AppEvent) {
         m_context.Resize(static_cast<std::int32_t>(message.a),
                          static_cast<std::int32_t>(message.b));
-        m_layout.Invalidate();
         m_context.Damage();
     } else if (message.kind == kernel::proc::MessageKind::AppClose) {
         m_context.RequestClose();

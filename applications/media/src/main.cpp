@@ -12,6 +12,7 @@
 #include "gfx/bmp.hpp"
 #include "gfx/surface.hpp"
 #include "sys/abi.hpp"
+#include "ui/factory.hpp"
 #include "ui/layout.hpp"
 #include "ui/theme.hpp"
 #include "ui/widgets.hpp"
@@ -49,9 +50,9 @@ namespace {
         void UpdateStatus();
         static void DrawBody(void* context, gfx::Canvas& canvas,
                              gfx::Rect<std::int32_t> bounds, const ui::Theme& theme);
-        static void Previous(void* context);
-        static void ToggleSlideshow(void* context);
-        static void Next(void* context);
+        static void Previous(void* context, ui::Widget&);
+        static void ToggleSlideshow(void* context, ui::Widget&);
+        static void Next(void* context, ui::Widget&);
         void Open(core::StringView path);
         [[nodiscard]] bool CreateSample(core::StringView path);
         void ScanDirectory();
@@ -81,15 +82,13 @@ namespace {
         std::uint64_t m_last_slide = 0;
         std::uint64_t m_last_theme = 0;
         ui::Theme m_theme = ui::Theme::Dark();
-        ui::Container m_root{ui::Container::Direction::Vertical};
-        ui::Container m_header{ui::Container::Direction::Horizontal};
-        ui::Label m_title;
-        ui::Button m_previous;
-        ui::Button m_slideshow_button;
-        ui::Button m_next;
-        ui::CanvasView m_body;
-        ui::Label m_status;
-        ui::LayoutHost m_layout;
+        alignas(16) unsigned char m_arena[32 * 1024]{};
+        ui::Ui m_ui;
+        ui::Widget* m_root_widget = nullptr;
+        ui::Widget* m_header_widget = nullptr;
+        ui::Widget* m_title_widget = nullptr;
+        ui::Widget* m_slideshow_widget = nullptr;
+        ui::Widget* m_status_widget = nullptr;
     };
 
     [[nodiscard]] bool IsImageExtension(core::StringView extension) {
@@ -107,7 +106,8 @@ namespace {
 
 } /* namespace */
 
-MediaApplication::MediaApplication(app::Context& context) : m_context(context) {
+MediaApplication::MediaApplication(app::Context& context)
+    : m_context(context), m_ui(m_arena, sizeof(m_arena), ui::Theme::Dark()) {
     static std::uint32_t pixels[
         static_cast<std::size_t>(MAX_IMAGE_WIDTH) * MAX_IMAGE_HEIGHT]{};
     static std::uint8_t file[MAX_FILE]{};
@@ -118,59 +118,46 @@ MediaApplication::MediaApplication(app::Context& context) : m_context(context) {
     config::SystemSettings settings;
     (void)config::LoadSettings(settings);
     m_theme = ui::Theme::Named(core::StringView{settings.theme});
+    m_ui.SetTheme(m_theme);
     Build();
-    m_layout.SetRoot(m_root);
-    m_layout.SetViewport(
-        gfx::Rect<std::int32_t>{0, 0, m_context.Width(), m_context.Height()});
-    (void)m_layout.Update();
     Open(context.Argument().Empty() ? core::StringView{"/tmp/aura.bmp"}
                                     : context.Argument());
 }
 
 void MediaApplication::Build() {
-    ui::Container::Builder(m_root, m_theme)
-        .Padding(0)
-        .Gap(0)
-        .Background(m_theme.palette.background)
-        .Build();
-    ui::Container::Builder(m_header, m_theme)
-        .Direction(ui::Container::Direction::Horizontal)
-        .Padding(8)
-        .Gap(8)
-        .Background(m_theme.palette.surface)
-        .Build();
-    ui::Label::Builder(m_title, m_theme).Text("Multimedia").Flex(1).Build();
-    ui::Button::Builder(m_previous, m_theme)
-        .Text("Precedent")
-        .OnActivate(&MediaApplication::Previous, this)
-        .Build();
-    ui::Button::Builder(m_slideshow_button, m_theme)
-        .Text("Diaporama")
-        .OnActivate(&MediaApplication::ToggleSlideshow, this)
-        .Build();
-    ui::Button::Builder(m_next, m_theme)
-        .Text("Suivant")
-        .OnActivate(&MediaApplication::Next, this)
-        .Build();
-    m_header.Add(m_title);
-    m_header.Add(m_previous);
-    m_header.Add(m_slideshow_button);
-    m_header.Add(m_next);
-    m_root.Add(m_header);
-
-    ui::CanvasView::Builder(m_body, m_theme)
-        .Draw(&MediaApplication::DrawBody, this)
-        .Flex(1)
-        .Build();
-    m_root.Add(m_body);
-    ui::Label::Builder(m_status, m_theme).Text("").Margin(4).Build();
-    m_root.Add(m_status);
+    ui::NodeBuilder root = ui::Box()
+                               .Background(m_theme.palette.background)
+                               .Ref(m_root_widget);
+    root.Add(ui::Row()
+                 .Padding(8)
+                 .Gap(8)
+                 .Background(m_theme.palette.surface)
+                 .Ref(m_header_widget)
+                 .Children({
+                     ui::Text("Multimedia").Grow(1).Ref(m_title_widget),
+                     ui::factory::Button("Precedent")
+                         .OnClick(&MediaApplication::Previous, this),
+                     ui::factory::Button("Diaporama")
+                         .OnClick(&MediaApplication::ToggleSlideshow, this)
+                         .Ref(m_slideshow_widget),
+                     ui::factory::Button("Suivant")
+                         .OnClick(&MediaApplication::Next, this),
+                 }));
+    root.Add(ui::factory::Canvas(&MediaApplication::DrawBody, nullptr, this)
+                 .Grow(1));
+    root.Add(ui::Text("").Margin(4).Ref(m_status_widget));
+    m_ui.Root(root);
 }
 
 void MediaApplication::ApplyTheme() {
-    m_root.SetBackground(m_theme.palette.background);
-    m_header.SetBackground(m_theme.palette.surface);
-    m_layout.Invalidate();
+    m_ui.SetTheme(m_theme);
+    if (m_root_widget != nullptr) {
+        m_root_widget->SetBackground(m_theme.palette.background);
+    }
+    if (m_header_widget != nullptr) {
+        m_header_widget->SetBackground(m_theme.palette.surface);
+    }
+    if (m_root_widget != nullptr) m_root_widget->InvalidateLayout();
 }
 
 void MediaApplication::UpdateStatus() {
@@ -188,11 +175,16 @@ void MediaApplication::UpdateStatus() {
     } else {
         status.Append("aucun media");
     }
-    m_status.SetText(status.View());
-    m_title.SetText(m_path.View());
-    m_slideshow_button.SetPrimary(m_slideshow);
-    m_root.InvalidateLayout();
-    m_layout.Invalidate();
+    if (m_status_widget != nullptr) {
+        static_cast<ui::Label*>(m_status_widget)->SetText(status.View());
+    }
+    if (m_title_widget != nullptr) {
+        static_cast<ui::Label*>(m_title_widget)->SetText(m_path.View());
+    }
+    if (m_slideshow_widget != nullptr) {
+        static_cast<ui::Button*>(m_slideshow_widget)->SetPrimary(m_slideshow);
+    }
+    if (m_root_widget != nullptr) m_root_widget->InvalidateLayout();
 }
 
 void MediaApplication::DrawBody(void* context, gfx::Canvas& canvas,
@@ -207,7 +199,7 @@ void MediaApplication::DrawBody(void* context, gfx::Canvas& canvas,
     }
 }
 
-void MediaApplication::Previous(void* context) {
+void MediaApplication::Previous(void* context, ui::Widget&) {
     auto* application = static_cast<MediaApplication*>(context);
     application->m_slideshow = false;
     application->NextImage(false);
@@ -215,7 +207,7 @@ void MediaApplication::Previous(void* context) {
     application->m_context.Damage();
 }
 
-void MediaApplication::ToggleSlideshow(void* context) {
+void MediaApplication::ToggleSlideshow(void* context, ui::Widget&) {
     auto* application = static_cast<MediaApplication*>(context);
     application->m_slideshow = !application->m_slideshow;
     application->m_last_slide = static_cast<std::uint64_t>(
@@ -224,7 +216,7 @@ void MediaApplication::ToggleSlideshow(void* context) {
     application->m_context.Damage();
 }
 
-void MediaApplication::Next(void* context) {
+void MediaApplication::Next(void* context, ui::Widget&) {
     auto* application = static_cast<MediaApplication*>(context);
     application->m_slideshow = false;
     application->NextImage(true);
@@ -471,10 +463,7 @@ void MediaApplication::DrawPlaceholder(gfx::Canvas& canvas, gfx::Rect<std::int32
 
 void MediaApplication::Draw(gfx::Canvas& canvas) {
     canvas.Clear(m_theme.palette.background);
-    m_layout.SetViewport(
-        gfx::Rect<std::int32_t>{0, 0, m_context.Width(), m_context.Height()});
-    (void)m_layout.Update();
-    m_root.Draw(canvas, m_theme);
+    m_ui.Render(canvas);
 }
 
 bool MediaApplication::OnEvent(const ui::Event& event) {
@@ -485,7 +474,7 @@ bool MediaApplication::OnEvent(const ui::Event& event) {
         m_context.Damage();
         return true;
     }
-    const bool handled = m_root.OnEvent(event);
+    const bool handled = m_ui.Handle(event);
     if (handled) m_context.Damage();
     return handled;
 }
@@ -494,7 +483,6 @@ void MediaApplication::OnMessage(const kernel::proc::Message& message) {
     if (message.kind == kernel::proc::MessageKind::AppEvent) {
         m_context.Resize(static_cast<std::int32_t>(message.a),
                          static_cast<std::int32_t>(message.b));
-        m_layout.Invalidate();
         m_context.Damage();
     } else if (message.kind == kernel::proc::MessageKind::AppClose) {
         m_context.RequestClose();
