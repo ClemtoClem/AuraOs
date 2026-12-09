@@ -237,9 +237,23 @@ namespace {
         app_window.draw_sequence = nullptr;
     }
 
+    void RejectAppWindow(kernel::proc::Pid pid) {
+        if (!pid.IsValid()) return;
+        // Sans cette notification, une application dont la fenetre a ete
+        // refusee continuerait a dessiner dans une surface invisible.
+        kernel::proc::Message close;
+        close.kind = kernel::proc::MessageKind::AppClose;
+        close.sender = Self();
+        (void)kernel::proc::Processes().Send(pid, close);
+    }
+
     [[nodiscard]] bool OpenAppWindow(const kernel::proc::Message& message) {
         const kernel::proc::Pid pid = message.sender;
-        if (!pid.IsValid() || g_desktop == nullptr) return false;
+        if (!pid.IsValid()) return false;
+        if (g_desktop == nullptr) {
+            RejectAppWindow(pid);
+            return false;
+        }
         if (AppWindow* existing = FindAppWindow(pid)) {
             if (existing->window != nullptr && existing->view != nullptr) {
                 existing->view->SetSurface(
@@ -265,7 +279,10 @@ namespace {
                 break;
             }
         }
-        if (free_slot == nullptr) return false;
+        if (free_slot == nullptr) {
+            RejectAppWindow(pid);
+            return false;
+        }
 
         auto* window = new (static_cast<void*>(g_app_window_storage[index]))
             ui::Window(core::StringView{message.text});
@@ -294,6 +311,7 @@ namespace {
         if (g_desktop->AddWindow(*window) == nullptr) {
             window->~Window();
             view->~SurfaceView();
+            RejectAppWindow(pid);
             return false;
         }
         free_slot->used = true;
@@ -593,6 +611,7 @@ namespace {
                     }
                     desktop->SetProcessCount(processes);
                     desktop->SetDeviceCount(devices);
+                    app::ReapSessions();
                     const bool closed = PruneAppWindows();
                     if (closed) {
                         mark_full();

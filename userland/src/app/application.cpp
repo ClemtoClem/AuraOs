@@ -243,6 +243,22 @@ void Release(kernel::proc::Pid pid) {
     }
 }
 
+void ReapSessions() {
+    for (Session& session : g_sessions) {
+        if (!session.used.Load(kernel::memory::MemoryOrder::Acquire) ||
+            !session.pid.IsValid()) {
+            continue;
+        }
+        const kernel::proc::Process* process =
+            kernel::proc::Processes().Find(session.pid);
+        if (process == nullptr ||
+            process->State() == kernel::proc::ProcessState::Exited ||
+            process->State() == kernel::proc::ProcessState::Failed) {
+            ReleaseSession(session);
+        }
+    }
+}
+
 const Descriptor* CandidatesFor(core::StringView path, const Descriptor*& first,
                                 std::size_t& count) {
     const core::StringView extension = Extension(path);

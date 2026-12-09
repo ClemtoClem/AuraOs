@@ -126,6 +126,11 @@ namespace aura::app {
                                                   std::size_t& count);
 
     /// Libere la session d'une application terminee.
+    /// Libere les applications dont le processus a disparu sans passer par
+    /// `Release`. Sans ce balayage, une application qui echoue avant
+    /// `AppOpen` immobiliserait une surface jusqu'au redemarrage.
+    void ReapSessions();
+
     void Release(kernel::proc::Pid pid);
 
     /// Boucle commune : ouvre la fenetre, traite les entrees, dessine.
