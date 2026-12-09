@@ -53,7 +53,7 @@ namespace {
     using kernel::Console::Color;
 
     /// Fréquence du tick système, en Hertz (1 ms par tick).
-    constexpr std::uint32_t TIMER_FREQUENCY_HZ = 1000;
+    constexpr std::uint32_t TIMER_FREQUENCY_HZ = 250;
     void PrintBanner() {
         kernel::Console::SetColor(Color::LightCyan, Color::Black);
         kernel::Console::PrintLine("");
