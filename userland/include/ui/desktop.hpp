@@ -112,6 +112,7 @@ namespace aura::ui {
         void SetDeviceCount(std::uint32_t count) { m_devices = count; }
         void SetNotification(core::StringView text) { m_notification.Assign(text); }
         [[nodiscard]] const Theme& GetTheme() const { return m_theme; }
+        void SetTheme(const Theme& theme) { m_theme = theme; }
 
         void Draw();
         bool Handle(const Event& event);

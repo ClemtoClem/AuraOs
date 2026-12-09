@@ -7,6 +7,8 @@
 
 #include <new>
 
+#include "config/settings.hpp"
+
 #include "core/text.hpp"
 #include "sys/abi.hpp"
 #include "ui/theme.hpp"
@@ -14,6 +16,7 @@
 namespace {
 
     namespace app = aura::app;
+    namespace config = aura::config;
     namespace core = aura::core;
     namespace gfx = aura::gfx;
     namespace kernel = ::kernel;
@@ -33,6 +36,7 @@ namespace {
         void Draw(gfx::Canvas& canvas) override;
         bool OnEvent(const ui::Event& event) override;
         void OnMessage(const kernel::proc::Message& message) override;
+        void OnTick(std::uint64_t uptime_ms) override;
 
     private:
         void Load(core::StringView path);
@@ -58,6 +62,8 @@ namespace {
         void Status(core::StringView text);
 
         app::Context& m_context;
+        ui::Theme m_theme = ui::Theme::Dark();
+        std::uint64_t m_last_theme = 0;
         char m_buffer[BUFFER_CAPACITY]{};
         std::size_t m_length = 0;
         std::size_t m_cursor = 0;
@@ -79,6 +85,9 @@ namespace {
 EditorApplication::EditorApplication(app::Context& context) : m_context(context) {
     const core::StringView argument = context.Argument();
     Load(argument.Empty() ? core::StringView{"/tmp/note.txt"} : argument);
+    config::SystemSettings settings;
+    (void)config::LoadSettings(settings);
+    m_theme = ui::Theme::Named(core::StringView{settings.theme});
 }
 
 void EditorApplication::Status(core::StringView text) {
@@ -270,8 +279,21 @@ void EditorApplication::EnsureVisible() {
     }
 }
 
+void EditorApplication::OnTick(std::uint64_t uptime_ms) {
+    if (uptime_ms - m_last_theme < 1000) return;
+    m_last_theme = uptime_ms;
+    config::SystemSettings settings;
+    if (!config::LoadSettings(settings)) return;
+    const ui::Theme theme =
+        ui::Theme::Named(core::StringView{settings.theme});
+    if (theme.palette.background != m_theme.palette.background) {
+        m_theme = theme;
+        m_context.Damage();
+    }
+}
+
 void EditorApplication::Draw(gfx::Canvas& canvas) {
-    const ui::Theme& theme = ui::Theme::Dark();
+    const ui::Theme& theme = m_theme;
     const std::int32_t width = m_context.Width();
     const std::int32_t height = m_context.Height();
     canvas.Clear(theme.palette.background);

@@ -6398,6 +6398,21 @@ L'Editeur (`applications/editor`) ouvre un fichier par son argument ou
 le bouton **Enregistrer**. Il declare les extensions texte et code au registre
 d'associations.
 
+Les Parametres (`applications/settings`) ecrivent `/etc/aura/settings.json` :
+
+```json
+{
+  "utc": true,
+  "keyboard": "azerty",
+  "language": "fr",
+  "theme": "light"
+}
+```
+
+Le compositeur relit ce fichier chaque seconde : le theme bascule sans
+redemarrage. Le service d'entree applique AZERTY/QWERTY (lettres et quelques
+signes) et l'horloge ajoute une heure lorsque UTC est desactive.
+
 #### Protocole de messages
 
 | Champ | Usage |

@@ -7,6 +7,8 @@
 
 #include <new>
 
+#include "config/settings.hpp"
+
 #include "core/text.hpp"
 #include "sys/abi.hpp"
 #include "ui/theme.hpp"
@@ -14,6 +16,7 @@
 namespace {
 
     namespace app = aura::app;
+    namespace config = aura::config;
     namespace core = aura::core;
     namespace gfx = aura::gfx;
     namespace kernel = ::kernel;
@@ -82,7 +85,12 @@ namespace {
 
     class MonitorApplication final : public app::Application {
     public:
-        explicit MonitorApplication(app::Context& context) : m_context(context) {}
+        explicit MonitorApplication(app::Context& context) : m_context(context) {
+            config::SystemSettings settings;
+            (void)config::LoadSettings(settings);
+            m_theme = ui::Theme::Named(core::StringView{settings.theme});
+            m_last_theme = 0;
+        }
         ~MonitorApplication() override = default;
 
         void Draw(gfx::Canvas& canvas) override;
@@ -101,6 +109,8 @@ namespace {
                      gfx::Color color);
 
         app::Context& m_context;
+        ui::Theme m_theme = ui::Theme::Dark();
+        std::uint64_t m_last_theme = 0;
         int m_tab = 0;
         std::uint64_t m_last_sample = 0;
         std::uint64_t m_uptime_seconds = 0;
@@ -391,7 +401,7 @@ void MonitorApplication::DrawProcesses(gfx::Canvas& canvas, const ui::Theme& the
 }
 
 void MonitorApplication::Draw(gfx::Canvas& canvas) {
-    const ui::Theme& theme = ui::Theme::Dark();
+    const ui::Theme& theme = m_theme;
     const std::int32_t width = m_context.Width();
     const std::int32_t height = m_context.Height();
     canvas.Clear(theme.palette.background);
@@ -449,6 +459,18 @@ void MonitorApplication::OnMessage(const kernel::proc::Message& message) {
 }
 
 void MonitorApplication::OnTick(std::uint64_t uptime_ms) {
+    if (uptime_ms - m_last_theme >= 1000) {
+        m_last_theme = uptime_ms;
+        config::SystemSettings settings;
+        if (config::LoadSettings(settings)) {
+            const ui::Theme theme =
+                ui::Theme::Named(core::StringView{settings.theme});
+            if (theme.palette.background != m_theme.palette.background) {
+                m_theme = theme;
+                m_context.Damage();
+            }
+        }
+    }
     if (m_last_sample != 0 && uptime_ms - m_last_sample < SAMPLE_PERIOD_MS) {
         return;
     }

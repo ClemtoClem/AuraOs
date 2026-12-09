@@ -6,6 +6,8 @@
 #include "app/application.hpp"
 
 #include <new>
+
+#include "config/settings.hpp"
 #include "runtime/clipboard.hpp"
 #include "service/protocol.hpp"
 #include "ui/terminal_view.hpp"
@@ -13,6 +15,7 @@
 namespace {
 
     namespace app = aura::app;
+    namespace config = aura::config;
     namespace core = aura::core;
     namespace ui = aura::ui;
 
@@ -27,11 +30,15 @@ namespace {
             m_terminal.WriteLine("Ctrl+Maj+C copie tout, Ctrl+Maj+V colle.");
             m_terminal.WriteLine("");
             m_terminal.SetFocus(true);
+            config::SystemSettings settings;
+            (void)config::LoadSettings(settings);
+            m_theme = ui::Theme::Named(core::StringView{settings.theme});
         }
 
         void Draw(aura::gfx::Canvas& canvas) override;
         bool OnEvent(const ui::Event& event) override;
         void OnMessage(const kernel::proc::Message& message) override;
+        void OnTick(std::uint64_t uptime_ms) override;
 
     private:
         static void OnSubmit(void* context, core::StringView line) {
@@ -45,6 +52,8 @@ namespace {
 
         app::Context& m_context;
         ui::TerminalView m_terminal;
+        ui::Theme m_theme = ui::Theme::Dark();
+        std::uint64_t m_last_theme = 0;
         bool m_settings_open = false;
     };
 
@@ -91,8 +100,21 @@ void TerminalApplication::Paste() {
     if (!text.Empty()) m_terminal.AppendInput(text);
 }
 
+void TerminalApplication::OnTick(std::uint64_t uptime_ms) {
+    if (uptime_ms - m_last_theme < 1000) return;
+    m_last_theme = uptime_ms;
+    config::SystemSettings settings;
+    if (!config::LoadSettings(settings)) return;
+    const ui::Theme theme =
+        ui::Theme::Named(core::StringView{settings.theme});
+    if (theme.palette.background != m_theme.palette.background) {
+        m_theme = theme;
+        m_context.Damage();
+    }
+}
+
 void TerminalApplication::Draw(aura::gfx::Canvas& canvas) {
-    const ui::Theme& theme = ui::Theme::Dark();
+    const ui::Theme& theme = m_theme;
     const std::int32_t width = m_context.Width();
     const std::int32_t height = m_context.Height();
 

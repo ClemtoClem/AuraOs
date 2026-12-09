@@ -8,6 +8,7 @@
 #include "kernel/console.hpp"
 #include "proc/process.hpp"
 #include "app/application.hpp"
+#include "config/settings.hpp"
 #include "runtime/host.hpp"
 #include "runtime/input_state.hpp"
 #include "sched/runtime.hpp"
@@ -356,7 +357,10 @@ namespace {
         gfx::Canvas compositor{pixels, surface_width, surface_height, surface_width};
 
         LogLine("[display] tampon alloue, construction interface\n");
-        auto* desktop = new (static_cast<void*>(g_desktop_storage)) ui::Desktop();
+        config::SystemSettings settings;
+        (void)config::LoadSettings(settings);
+        auto* desktop = new (static_cast<void*>(g_desktop_storage))
+            ui::Desktop(ui::Theme::Named(core::StringView{settings.theme}));
         g_desktop = desktop;
 
         LogLine("[display] bureau construit\n");
@@ -451,10 +455,27 @@ namespace {
             const std::uint64_t now = static_cast<std::uint64_t>(kernel::sys::UptimeMs().value);
             if (now - last_clock >= 1000) {
                 last_clock = now;
+                config::SystemSettings latest;
+                if (config::LoadSettings(latest)) {
+                    if (core::StringView{latest.theme} !=
+                        core::StringView{settings.theme}) {
+                        settings = latest;
+                        desktop->SetTheme(ui::Theme::Named(
+                            core::StringView{settings.theme}));
+                        dirty = true;
+                    } else {
+                        settings = latest;
+                    }
+                }
+
                 HAL::Rtc::DateTime date;
                 if (HAL::Rtc::Read(date)) {
+                    std::uint32_t hour = date.hour;
+                    if (!settings.utc) {
+                        hour = (hour + 1) % 24;
+                    }
                     core::BasicText<16> clock;
-                    clock.AppendUnsigned(date.hour);
+                    clock.AppendUnsigned(hour);
                     clock.Append(':');
                     if (date.minute < 10) clock.Append('0');
                     clock.AppendUnsigned(date.minute);
@@ -596,7 +617,19 @@ namespace {
         runtime::InputState& state = runtime::SharedInput();
         LogLine("[input] service demarre\n");
 
+        config::SystemSettings settings;
+        (void)config::LoadSettings(settings);
+        std::uint64_t last_settings = static_cast<std::uint64_t>(
+            kernel::sys::UptimeMs().value);
+
         while (!process.StopRequested()) {
+            const std::uint64_t now = static_cast<std::uint64_t>(
+                kernel::sys::UptimeMs().value);
+            if (now - last_settings >= 1000) {
+                last_settings = now;
+                config::SystemSettings latest;
+                if (config::LoadSettings(latest)) settings = latest;
+            }
             kernel::input::Event event;
             const auto polled = kernel::sys::PollInput(event);
             if (!polled.IsOk() || polled.value == 0) {
@@ -606,9 +639,25 @@ namespace {
 
             kernel::proc::Message message;
             if (event.type == kernel::input::EventType::Key) {
-                state.last_key = event.code;
-                message = MakeKeyMessage(static_cast<std::uint16_t>(event.code),
-                                         event.code, event.pressed,
+                std::uint16_t key = static_cast<std::uint16_t>(event.code);
+                if (core::StringView{settings.keyboard} ==
+                    core::StringView{"azerty"}) {
+                    switch (key) {
+                    case 'q': key = 'a'; break;
+                    case 'Q': key = 'A'; break;
+                    case 'a': key = 'q'; break;
+                    case 'A': key = 'Q'; break;
+                    case 'w': key = 'z'; break;
+                    case 'W': key = 'Z'; break;
+                    case 'z': key = 'w'; break;
+                    case 'Z': key = 'W'; break;
+                    case ';': key = 'm'; break;
+                    case ':': key = 'M'; break;
+                    default: break;
+                    }
+                }
+                state.last_key = key;
+                message = MakeKeyMessage(key, key, event.pressed,
                                          event.modifiers.shift, event.modifiers.control,
                                          event.modifiers.alt);
             } else if (event.type == kernel::input::EventType::Mouse) {

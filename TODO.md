@@ -196,10 +196,17 @@
   - [x] Associations déclarées : txt, md, h, hpp, c, cpp, json, conf, log.
   - [x] Tests `app.registre_editeur_et_associations`.
 
-- [ ] **4.2 quinquies Autres applications**
+- [x] **4.2 quinquies Application Paramètres** (`dev/app-settings`)
+  - [x] Fichier `/etc/aura/settings.json` : thème, clavier, langue, horloge.
+  - [x] Thème sombre/clair appliqué à chaud au compositeur et à l'application.
+  - [x] Disposition AZERTY/QWERTY appliquée par le service d'entrée.
+  - [x] Langue persistée et horloge UTC/local UTC+1.
+  - [x] Tests `settings.aller_retour_json`, `settings.themes_nommes`,
+        `app.registre_parametres`.
+
+- [ ] **4.2 sexies Autres applications**
   - [ ] Explorateur de fichiers (ListView + Terminal).
   - [ ] Visionneur/lecteur multimédia.
-  - [ ] Paramètres système.
   - [ ] Test : chaque application s'ouvre par le lanceur et se ferme.
 
 - [ ] **4.3 Thème et accessibilité**

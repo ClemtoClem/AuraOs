@@ -39,6 +39,14 @@ REGISTER_TEST(app, registre_monitor, kernel::test::Phase::Userland, 405) {
     KTEST_EXPECT(monitor->entry != nullptr);
 }
 
+REGISTER_TEST(app, registre_parametres, kernel::test::Phase::Userland, 409) {
+    const app::Descriptor* settings = app::Find(core::StringView{"settings"});
+    KTEST_ASSERT(settings != nullptr);
+    KTEST_EXPECT_EQ(core::StringView{settings->name},
+                    core::StringView{"Parametres"});
+    KTEST_EXPECT(settings->entry != nullptr);
+}
+
 REGISTER_TEST(app, registre_editeur_et_associations,
               kernel::test::Phase::Userland, 408) {
     const app::Descriptor* editor = app::Find(core::StringView{"editor"});
