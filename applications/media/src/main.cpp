@@ -10,6 +10,7 @@
 #include "config/settings.hpp"
 #include "core/text.hpp"
 #include "gfx/bmp.hpp"
+#include "gfx/surface.hpp"
 #include "sys/abi.hpp"
 #include "ui/theme.hpp"
 
@@ -60,6 +61,8 @@ namespace {
         std::size_t m_image_count = 0;
         std::size_t m_image_index = 0;
         std::uint32_t* m_pixels = nullptr;
+        gfx::Surface m_surface{};
+        gfx::Texture m_texture{};
         std::uint8_t* m_file = nullptr;
         std::size_t m_file_capacity = 0;
         std::int32_t m_image_width = 0;
@@ -253,6 +256,10 @@ bool MediaApplication::LoadBmp(core::StringView path) {
     }
     m_image_width = decoded.width;
     m_image_height = decoded.height;
+    m_surface = gfx::Surface{m_pixels, m_image_width, m_image_height,
+                             MAX_IMAGE_WIDTH, gfx::PixelFormat::XRGB8888};
+    m_texture.SetSurface(m_surface);
+    m_texture.SetScaleMode(gfx::ScaleMode::Nearest);
     return true;
 }
 
@@ -326,7 +333,7 @@ void MediaApplication::DrawImage(gfx::Canvas& canvas, gfx::Rect<std::int32_t> ar
                                 area.y + (available_height - height) / 2, width,
                                 height};
     canvas.FillRect(destination.Inset(-2), theme.palette.border);
-    canvas.DrawPixels(m_pixels, m_image_width, m_image_height, destination);
+    canvas.DrawTexture(m_texture, destination);
 }
 
 void MediaApplication::DrawPlaceholder(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area,

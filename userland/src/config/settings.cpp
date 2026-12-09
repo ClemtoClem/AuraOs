@@ -63,6 +63,7 @@ bool LoadSettings(SystemSettings& settings, core::StringView path) {
         return false;
     }
     settings.utc = json.Boolean("utc", true);
+    settings.vsync = json.Boolean("vsync", true);
     CopyField(settings.keyboard, sizeof(settings.keyboard),
               json.String("keyboard", "azerty"));
     CopyField(settings.language, sizeof(settings.language),
@@ -75,6 +76,7 @@ bool SaveSettings(const SystemSettings& settings, core::StringView path,
                   core::Text* error) {
     FlatJson json;
     (void)json.SetBoolean("utc", settings.utc);
+    (void)json.SetBoolean("vsync", settings.vsync);
     (void)json.SetString("keyboard", core::StringView{settings.keyboard});
     (void)json.SetString("language", core::StringView{settings.language});
     (void)json.SetString("theme", core::StringView{settings.theme});

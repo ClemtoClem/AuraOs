@@ -47,6 +47,8 @@ Canvas::Canvas(std::uint32_t* pixels, std::int32_t width, std::int32_t height,
     if (m_stride < m_width) {
         m_stride = m_width;
     }
+    m_clip = Rect<std::int32_t>{0, 0, m_width, m_height};
+    m_viewport = m_clip;
 }
 
 void Canvas::SetSize(std::int32_t width, std::int32_t height) {
@@ -56,70 +58,181 @@ void Canvas::SetSize(std::int32_t width, std::int32_t height) {
     m_width = width;
     m_height = height;
     m_stride = width;
+    m_clip = Rect<std::int32_t>{0, 0, m_width, m_height};
+    m_viewport = m_clip;
+    m_viewport_set = false;
+    m_clip_depth = 0;
 }
 
 void Canvas::Clear(Color color) {
-    FillRect(Rect<std::int32_t>{0, 0, m_width, m_height}, color);
+    if (m_pixels == nullptr) {
+        return;
+    }
+    for (std::int32_t y = 0; y < m_height; ++y) {
+        for (std::int32_t x = 0; x < m_width; ++x) {
+            m_pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(m_stride) +
+                     static_cast<std::size_t>(x)] = color.Xrgb();
+        }
+    }
 }
 
-void Canvas::SetPixel(std::int32_t x, std::int32_t y, Color color) {
-    if (m_pixels == nullptr || x < 0 || y < 0 || x >= m_width || y >= m_height) {
-        return;
-    }
-    m_pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(m_stride) +
-             static_cast<std::size_t>(x)] = color.Xrgb();
+Rect<std::int32_t> Canvas::TargetRect() const {
+    return m_viewport_set ? Rect<std::int32_t>{0, 0, m_viewport.width, m_viewport.height}
+                          : Rect<std::int32_t>{0, 0, m_width, m_height};
 }
 
-void Canvas::BlendPixel(std::int32_t x, std::int32_t y, Color color) {
-    if (m_pixels == nullptr || x < 0 || y < 0 || x >= m_width || y >= m_height) {
+Rect<std::int32_t> Canvas::EffectiveRect(Rect<std::int32_t> rect) const {
+    return Rect<std::int32_t>::Intersection(rect, TargetRect());
+}
+
+void Canvas::SetClipRect(Rect<std::int32_t> clip) {
+    m_clip = Rect<std::int32_t>::Intersection(
+        clip, Rect<std::int32_t>{0, 0, m_width, m_height});
+    if (m_clip.Empty()) m_clip = Rect<std::int32_t>{0, 0, m_width, m_height};
+}
+
+void Canvas::ClearClipRect() {
+    m_clip = Rect<std::int32_t>{0, 0, m_width, m_height};
+    m_clip_depth = 0;
+}
+
+void Canvas::PushClip(Rect<std::int32_t> clip) {
+    if (m_clip_depth < MAX_CLIP_STACK) {
+        m_clip_stack[m_clip_depth++] = m_clip;
+    }
+    m_clip = Rect<std::int32_t>::Intersection(m_clip, clip);
+}
+
+void Canvas::PopClip() {
+    if (m_clip_depth != 0) {
+        m_clip = m_clip_stack[--m_clip_depth];
+    }
+}
+
+void Canvas::SetViewport(Rect<std::int32_t> viewport) {
+    const Rect<std::int32_t> bounded = Rect<std::int32_t>::Intersection(
+        viewport, Rect<std::int32_t>{0, 0, m_width, m_height});
+    if (bounded.Empty()) {
+        ClearViewport();
         return;
     }
-    if (color.alpha == 0) {
+    m_viewport = bounded;
+    m_viewport_set = true;
+}
+
+void Canvas::ClearViewport() {
+    m_viewport = Rect<std::int32_t>{0, 0, m_width, m_height};
+    m_viewport_set = false;
+}
+
+void Canvas::WritePixel(std::int32_t x, std::int32_t y, Color color,
+                        BlendMode mode) {
+    if (m_pixels == nullptr) return;
+    const std::int32_t target_x = x + (m_viewport_set ? m_viewport.x : 0);
+    const std::int32_t target_y = y + (m_viewport_set ? m_viewport.y : 0);
+    if (target_x < 0 || target_y < 0 || target_x >= m_width ||
+        target_y >= m_height) {
         return;
     }
-    auto& destination = m_pixels[static_cast<std::size_t>(y) *
+    if (target_x < m_clip.x || target_x >= m_clip.Right() ||
+        target_y < m_clip.y || target_y >= m_clip.Bottom()) {
+        return;
+    }
+    if (m_viewport_set &&
+        (target_x < m_viewport.x || target_x >= m_viewport.Right() ||
+         target_y < m_viewport.y || target_y >= m_viewport.Bottom())) {
+        return;
+    }
+    auto& destination = m_pixels[static_cast<std::size_t>(target_y) *
                                      static_cast<std::size_t>(m_stride) +
-                                 static_cast<std::size_t>(x)];
-    if (color.alpha == 255) {
+                                 static_cast<std::size_t>(target_x)];
+    std::uint32_t alpha = color.alpha;
+    alpha = (alpha * static_cast<std::uint32_t>(m_draw_alpha)) / 255u;
+    if (mode == BlendMode::None) {
         destination = color.Xrgb();
         return;
     }
+    if (mode == BlendMode::Mod) {
+        const Color under = Color::Rgb(destination);
+        destination = Color{static_cast<std::uint8_t>(
+                                (static_cast<std::uint32_t>(under.red) * color.red) / 255u),
+                            static_cast<std::uint8_t>(
+                                (static_cast<std::uint32_t>(under.green) * color.green) / 255u),
+                            static_cast<std::uint8_t>(
+                                (static_cast<std::uint32_t>(under.blue) * color.blue) / 255u),
+                            255}
+                          .Xrgb();
+        return;
+    }
+    if (alpha == 0) return;
     const Color under = Color::Rgb(destination);
-    destination = Color{BlendChannel(under.red, color.red, color.alpha),
-                        BlendChannel(under.green, color.green, color.alpha),
-                        BlendChannel(under.blue, color.blue, color.alpha), 255}
+    if (mode == BlendMode::Add) {
+        const auto add = [alpha](std::uint8_t destination_channel,
+                                 std::uint8_t source_channel) {
+            const std::uint32_t value =
+                static_cast<std::uint32_t>(destination_channel) +
+                (static_cast<std::uint32_t>(source_channel) * alpha) / 255u;
+            return static_cast<std::uint8_t>(value > 255u ? 255u : value);
+        };
+        destination = Color{add(under.red, color.red), add(under.green, color.green),
+                            add(under.blue, color.blue), 255}
+                          .Xrgb();
+        return;
+    }
+    if (alpha == 255) {
+        destination = color.Xrgb();
+        return;
+    }
+    destination = Color{BlendChannel(under.red, color.red,
+                                     static_cast<std::uint8_t>(alpha)),
+                        BlendChannel(under.green, color.green,
+                                     static_cast<std::uint8_t>(alpha)),
+                        BlendChannel(under.blue, color.blue,
+                                     static_cast<std::uint8_t>(alpha)),
+                        255}
                       .Xrgb();
 }
 
+void Canvas::SetPixel(std::int32_t x, std::int32_t y, Color color) {
+    WritePixel(x, y, color, m_blend_mode);
+}
+
+void Canvas::BlendPixel(std::int32_t x, std::int32_t y, Color color) {
+    WritePixel(x, y, color, m_blend_mode);
+}
+
 Color Canvas::Pixel(std::int32_t x, std::int32_t y) const {
-    if (m_pixels == nullptr || x < 0 || y < 0 || x >= m_width || y >= m_height) {
+    const std::int32_t target_x = x + (m_viewport_set ? m_viewport.x : 0);
+    const std::int32_t target_y = y + (m_viewport_set ? m_viewport.y : 0);
+    if (m_pixels == nullptr || target_x < 0 || target_y < 0 ||
+        target_x >= m_width || target_y >= m_height) {
         return Color{};
     }
-    return Color::Rgb(m_pixels[static_cast<std::size_t>(y) *
+    return Color::Rgb(m_pixels[static_cast<std::size_t>(target_y) *
                                    static_cast<std::size_t>(m_stride) +
-                               static_cast<std::size_t>(x)]);
+                               static_cast<std::size_t>(target_x)]);
 }
 
 void Canvas::FillRect(Rect<std::int32_t> rect, Color color) {
-    const Rect<std::int32_t> clipped = Rect<std::int32_t>::Intersection(rect, Rect<std::int32_t>{0, 0, m_width, m_height});
+    const Rect<std::int32_t> clipped = EffectiveRect(rect);
     if (clipped.Empty()) {
         return;
     }
     for (std::int32_t y = clipped.y; y < clipped.Bottom(); ++y) {
         for (std::int32_t x = clipped.x; x < clipped.Right(); ++x) {
-            SetPixel(x, y, color);
+            WritePixel(x, y, color, m_blend_mode);
         }
     }
 }
 
 void Canvas::FillRectBlend(Rect<std::int32_t> rect, Color color) {
-    const Rect<std::int32_t> clipped = Rect<std::int32_t>::Intersection(rect, Rect<std::int32_t>{0, 0, m_width, m_height});
+    const Rect<std::int32_t> clipped = EffectiveRect(rect);
     if (clipped.Empty()) {
         return;
     }
     for (std::int32_t y = clipped.y; y < clipped.Bottom(); ++y) {
         for (std::int32_t x = clipped.x; x < clipped.Right(); ++x) {
-            BlendPixel(x, y, color);
+            WritePixel(x, y, color, m_blend_mode);
         }
     }
 }
@@ -388,11 +501,13 @@ void Canvas::Blit(const Canvas& source, Point<std::int32_t> destination, std::ui
 }
 
 void Canvas::DrawPixels(const std::uint32_t* pixels, std::int32_t width,
-                        std::int32_t height, Rect<std::int32_t> destination) {
+                        std::int32_t height, Rect<std::int32_t> destination,
+                        std::int32_t source_stride, ScaleMode scale) {
     if (pixels == nullptr || width <= 0 || height <= 0 || destination.Empty()) {
         return;
     }
-    const Rect<std::int32_t> clipped = Rect<std::int32_t>::Intersection(destination, Rect<std::int32_t>{0, 0, m_width, m_height});
+    if (source_stride <= 0) source_stride = width;
+    const Rect<std::int32_t> clipped = EffectiveRect(destination);
     if (clipped.Empty()) {
         return;
     }
@@ -402,11 +517,116 @@ void Canvas::DrawPixels(const std::uint32_t* pixels, std::int32_t width,
         for (std::int32_t x = clipped.x; x < clipped.Right(); ++x) {
             const std::int32_t source_x =
                 ((x - destination.x) * width) / destination.width;
-            const std::uint32_t word =
-                pixels[static_cast<std::size_t>(source_y) *
-                           static_cast<std::size_t>(width) +
-                       static_cast<std::size_t>(source_x)];
-            SetPixel(x, y, Color::Rgb(word));
+            Color color;
+            if (scale == ScaleMode::Linear) {
+                const std::int32_t u =
+                    (((x - destination.x) * width * 256) / destination.width);
+                const std::int32_t v =
+                    (((y - destination.y) * height * 256) / destination.height);
+                const std::int32_t x0 = u / 256;
+                const std::int32_t y0 = v / 256;
+                const std::int32_t x1 = x0 + 1 < width ? x0 + 1 : width - 1;
+                const std::int32_t y1 = y0 + 1 < height ? y0 + 1 : height - 1;
+                const std::uint32_t fx = static_cast<std::uint32_t>(u & 0xFF);
+                const std::uint32_t fy = static_cast<std::uint32_t>(v & 0xFF);
+                const auto at = [&](std::int32_t sx, std::int32_t sy) {
+                    return Color::Rgb(pixels[static_cast<std::size_t>(sy) *
+                                                 static_cast<std::size_t>(source_stride) +
+                                             static_cast<std::size_t>(sx)]);
+                };
+                const Color c00 = at(x0, y0);
+                const Color c10 = at(x1, y0);
+                const Color c01 = at(x0, y1);
+                const Color c11 = at(x1, y1);
+                const auto mix = [fx, fy](std::uint8_t a, std::uint8_t b,
+                                          std::uint8_t c, std::uint8_t d) {
+                    const std::uint32_t top =
+                        static_cast<std::uint32_t>(a) * (256u - fx) +
+                        static_cast<std::uint32_t>(b) * fx;
+                    const std::uint32_t bottom =
+                        static_cast<std::uint32_t>(c) * (256u - fx) +
+                        static_cast<std::uint32_t>(d) * fx;
+                    return static_cast<std::uint8_t>(
+                        ((top * (256u - fy) + bottom * fy) / 65536u));
+                };
+                color = Color{mix(c00.red, c10.red, c01.red, c11.red),
+                              mix(c00.green, c10.green, c01.green, c11.green),
+                              mix(c00.blue, c10.blue, c01.blue, c11.blue), 255};
+            } else {
+                color = Color::Rgb(
+                    pixels[static_cast<std::size_t>(source_y) *
+                               static_cast<std::size_t>(source_stride) +
+                           static_cast<std::size_t>(source_x)]);
+            }
+            WritePixel(x, y, color, m_blend_mode);
+        }
+    }
+}
+
+void Canvas::DrawTexture(const Texture& texture,
+                         Rect<std::int32_t> destination) {
+    DrawTexture(texture,
+                Rect<std::int32_t>{0, 0, texture.Width(), texture.Height()},
+                destination);
+}
+
+void Canvas::DrawTexture(const Texture& texture, Rect<std::int32_t> source,
+                         Rect<std::int32_t> destination) {
+    const Surface& surface = texture.GetSurface();
+    if (!surface.Valid() || source.Empty() || destination.Empty()) {
+        return;
+    }
+    const Rect<std::int32_t> clipped = EffectiveRect(destination);
+    if (clipped.Empty()) return;
+    const std::int32_t max_x = source.x + source.width;
+    const std::int32_t max_y = source.y + source.height;
+    for (std::int32_t y = clipped.y; y < clipped.Bottom(); ++y) {
+        const std::int32_t sy = source.y +
+                                ((y - destination.y) * source.height) /
+                                    destination.height;
+        if (sy < source.y || sy >= max_y) continue;
+        for (std::int32_t x = clipped.x; x < clipped.Right(); ++x) {
+            const std::int32_t sx = source.x +
+                                    ((x - destination.x) * source.width) /
+                                        destination.width;
+            if (sx < source.x || sx >= max_x) continue;
+            Color color;
+            if (texture.GetScaleMode() == ScaleMode::Linear) {
+                const std::int32_t u =
+                    (((x - destination.x) * source.width * 256) /
+                     destination.width) + source.x * 256;
+                const std::int32_t v =
+                    (((y - destination.y) * source.height * 256) /
+                     destination.height) + source.y * 256;
+                const std::int32_t x0 = u / 256;
+                const std::int32_t y0 = v / 256;
+                const std::int32_t x1 = x0 + 1 < max_x ? x0 + 1 : max_x - 1;
+                const std::int32_t y1 = y0 + 1 < max_y ? y0 + 1 : max_y - 1;
+                const std::uint32_t fx = static_cast<std::uint32_t>(u & 0xFF);
+                const std::uint32_t fy = static_cast<std::uint32_t>(v & 0xFF);
+                const Color c00 = texture.Sample(x0, y0);
+                const Color c10 = texture.Sample(x1, y0);
+                const Color c01 = texture.Sample(x0, y1);
+                const Color c11 = texture.Sample(x1, y1);
+                const auto mix = [fx, fy](std::uint8_t a, std::uint8_t b,
+                                          std::uint8_t c, std::uint8_t d) {
+                    const std::uint32_t top =
+                        static_cast<std::uint32_t>(a) * (256u - fx) +
+                        static_cast<std::uint32_t>(b) * fx;
+                    const std::uint32_t bottom =
+                        static_cast<std::uint32_t>(c) * (256u - fx) +
+                        static_cast<std::uint32_t>(d) * fx;
+                    return static_cast<std::uint8_t>(
+                        ((top * (256u - fy) + bottom * fy) / 65536u));
+                };
+                color = Color{mix(c00.red, c10.red, c01.red, c11.red),
+                              mix(c00.green, c10.green, c01.green, c11.green),
+                              mix(c00.blue, c10.blue, c01.blue, c11.blue),
+                              mix(c00.alpha, c10.alpha, c01.alpha, c11.alpha)};
+            } else {
+                color = texture.Sample(sx, sy);
+            }
+            WritePixel(x, y, color, texture.GetBlendMode());
         }
     }
 }

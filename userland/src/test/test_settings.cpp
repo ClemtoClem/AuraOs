@@ -19,6 +19,7 @@ namespace {
 REGISTER_TEST(settings, aller_retour_json, kernel::test::Phase::Userland, 430) {
     config::SystemSettings written;
     written.utc = false;
+    written.vsync = false;
     const char keyboard[] = "qwerty";
     const char language[] = "en";
     const char theme[] = "light";
@@ -42,6 +43,7 @@ REGISTER_TEST(settings, aller_retour_json, kernel::test::Phase::Userland, 430) {
     config::SystemSettings read;
     KTEST_ASSERT(config::LoadSettings(read, path));
     KTEST_EXPECT_FALSE(read.utc);
+    KTEST_EXPECT_FALSE(read.vsync);
     KTEST_EXPECT_EQ(core::StringView{read.keyboard}, core::StringView{"qwerty"});
     KTEST_EXPECT_EQ(core::StringView{read.language}, core::StringView{"en"});
     KTEST_EXPECT_EQ(core::StringView{read.theme}, core::StringView{"light"});

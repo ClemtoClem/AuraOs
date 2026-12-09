@@ -16,6 +16,7 @@
 #include "core/text.hpp"
 #include "gfx/color.hpp"
 #include "gfx/geometry.hpp"
+#include "gfx/surface.hpp"
 
 namespace aura::gfx {
 
@@ -41,6 +42,30 @@ namespace aura::gfx {
         void Clear(Color color);
         void SetPixel(std::int32_t x, std::int32_t y, Color color);
         [[nodiscard]] Color Pixel(std::int32_t x, std::int32_t y) const;
+
+        // --- Etats de rendu (SDL_Renderer) ---
+        void SetBlendMode(BlendMode mode) { m_blend_mode = mode; }
+        [[nodiscard]] BlendMode GetBlendMode() const { return m_blend_mode; }
+        void SetDrawAlpha(std::uint8_t alpha) { m_draw_alpha = alpha; }
+        [[nodiscard]] std::uint8_t DrawAlpha() const { return m_draw_alpha; }
+
+        void SetClipRect(Rect<std::int32_t> clip);
+        void ClearClipRect();
+        void PushClip(Rect<std::int32_t> clip);
+        void PopClip();
+        [[nodiscard]] Rect<std::int32_t> ClipRect() const { return m_clip; }
+
+        /// Le viewport translate les coordonnees de dessin ; le clip reste
+        /// exprime dans l'espace du canevas comme dans SDL_Renderer.
+        void SetViewport(Rect<std::int32_t> viewport);
+        void ClearViewport();
+        [[nodiscard]] Rect<std::int32_t> Viewport() const { return m_viewport; }
+        [[nodiscard]] bool HasViewport() const { return m_viewport_set; }
+
+        /// Dessine une texture logicielle avec ses etats de modulation/filtre.
+        void DrawTexture(const Texture& texture, Rect<std::int32_t> destination);
+        void DrawTexture(const Texture& texture, Rect<std::int32_t> source,
+                         Rect<std::int32_t> destination);
 
         void FillRect(Rect<std::int32_t> rect, Color color);
         void FillRectBlend(Rect<std::int32_t> rect, Color color);
@@ -73,17 +98,31 @@ namespace aura::gfx {
         /// Copie une surface XRGB8888 dans un rectangle, avec mise a l'echelle
         /// au plus proche voisin. Utilise par le compositeur de fenetres.
         void DrawPixels(const std::uint32_t* pixels, std::int32_t width,
-                        std::int32_t height, Rect<std::int32_t> destination);
+                        std::int32_t height, Rect<std::int32_t> destination,
+                        std::int32_t source_stride = 0,
+                        ScaleMode scale = ScaleMode::Nearest);
 
     private:
         void BlendPixel(std::int32_t x, std::int32_t y, Color color);
+        void WritePixel(std::int32_t x, std::int32_t y, Color color, BlendMode mode);
+        [[nodiscard]] Rect<std::int32_t> TargetRect() const;
+        [[nodiscard]] Rect<std::int32_t> EffectiveRect(Rect<std::int32_t> rect) const;
         void DrawGlyph(std::int32_t x, std::int32_t y, std::uint32_t codepoint,
                        Color color, std::int32_t scale);
+
+        static constexpr std::size_t MAX_CLIP_STACK = 8;
 
         std::uint32_t* m_pixels = nullptr;
         std::int32_t m_width = 0;
         std::int32_t m_height = 0;
         std::int32_t m_stride = 0;
+        BlendMode m_blend_mode = BlendMode::Blend;
+        std::uint8_t m_draw_alpha = 255;
+        Rect<std::int32_t> m_clip{};
+        Rect<std::int32_t> m_clip_stack[MAX_CLIP_STACK]{};
+        std::size_t m_clip_depth = 0;
+        Rect<std::int32_t> m_viewport{};
+        bool m_viewport_set = false;
     };
 
     /// Decode un point de code UTF-8. @returns Le caractere de remplacement si invalide.

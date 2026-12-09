@@ -15,6 +15,7 @@ namespace aura::config {
 
     struct SystemSettings {
         bool utc = true;
+        bool vsync = true;
         char keyboard[16] = "azerty";
         char language[8] = "fr";
         char theme[16] = "dark";

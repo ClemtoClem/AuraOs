@@ -9,6 +9,7 @@
 #include "proc/process.hpp"
 #include "app/application.hpp"
 #include "config/settings.hpp"
+#include "gfx/frame.hpp"
 #include "runtime/host.hpp"
 #include "runtime/input_state.hpp"
 #include "sched/runtime.hpp"
@@ -371,6 +372,9 @@ namespace {
         std::uint8_t previous_buttons = 0;
         std::uint64_t last_clock = 0;
         std::uint64_t last_draw = 0;
+        gfx::FramePacer pacer;
+        pacer.Configure(settings.vsync ? gfx::VSyncMode::EveryRefresh
+                                       : gfx::VSyncMode::Disabled);
         bool failed_present = false;
         bool dirty = true;
 
@@ -462,6 +466,9 @@ namespace {
                         settings = latest;
                         desktop->SetTheme(ui::Theme::Named(
                             core::StringView{settings.theme}));
+                        pacer.Configure(settings.vsync
+                                            ? gfx::VSyncMode::EveryRefresh
+                                            : gfx::VSyncMode::Disabled);
                         dirty = true;
                     } else {
                         settings = latest;
@@ -533,9 +540,14 @@ namespace {
                     LogLine("[display] presentation impossible\n");
                 }
                 dirty = false;
+                pacer.MarkPresented(static_cast<std::uint64_t>(
+                    kernel::sys::UptimeMs().value));
             }
 
-            (void)kernel::sys::Sleep(10);
+            const std::uint64_t before_sleep = static_cast<std::uint64_t>(
+                kernel::sys::UptimeMs().value);
+            const std::uint64_t delay = pacer.DelayMs(before_sleep);
+            (void)kernel::sys::Sleep(delay == 0 ? 1 : delay);
         }
 
         LogLine("[display] arret\n");

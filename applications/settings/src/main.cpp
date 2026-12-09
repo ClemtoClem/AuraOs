@@ -81,7 +81,9 @@ core::StringView SettingsApplication::Value(std::size_t index) const {
     case 0: return core::StringView{ThemeValue(m_settings)};
     case 1: return core::StringView{KeyboardValue(m_settings)};
     case 2: return core::StringView{LanguageValue(m_settings)};
-    default: return core::StringView{ClockValue(m_settings)};
+    case 3: return core::StringView{ClockValue(m_settings)};
+    default:
+        return core::StringView{m_settings.vsync ? "Activee" : "Desactivee"};
     }
 }
 
@@ -114,8 +116,11 @@ void SettingsApplication::Toggle(std::size_t index) {
                        ? "fr"
                        : "en");
         break;
-    default:
+    case 3:
         m_settings.utc = !m_settings.utc;
+        break;
+    default:
+        m_settings.vsync = !m_settings.vsync;
         break;
     }
     Persist();
@@ -134,9 +139,9 @@ void SettingsApplication::Draw(gfx::Canvas& canvas) {
                     theme.palette.text_dim);
 
     const char* labels[] = {"Theme", "Disposition clavier", "Langue",
-                            "Horloge"};
+                            "Horloge", "Vsync"};
     std::int32_t y = HEADER + 34;
-    for (std::size_t index = 0; index < 4; ++index) {
+    for (std::size_t index = 0; index < 5; ++index) {
         const gfx::Rect<std::int32_t> row{14, y, width - 28, ROW_HEIGHT - 6};
         canvas.FillRoundedRect(row, 8, theme.palette.surface);
         canvas.DrawRoundedRect(row, 8, theme.palette.border);
@@ -161,7 +166,7 @@ void SettingsApplication::Draw(gfx::Canvas& canvas) {
 bool SettingsApplication::OnEvent(const ui::Event& event) {
     if (event.type != ui::EventType::MouseDown) return false;
     std::int32_t y = HEADER + 34;
-    for (std::size_t index = 0; index < 4; ++index) {
+    for (std::size_t index = 0; index < 5; ++index) {
         const gfx::Rect<std::int32_t> row{14, y, m_context.Width() - 28, ROW_HEIGHT - 6};
         if (row.Contains(event.position)) {
             Toggle(index);
