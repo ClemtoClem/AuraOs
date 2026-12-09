@@ -19,16 +19,59 @@
 #include "core/text.hpp"
 #include "gfx/canvas.hpp"
 #include "gfx/geometry.hpp"
+#include "ui/css.hpp"
 #include "ui/event.hpp"
 #include "ui/theme.hpp"
 
 namespace aura::ui {
 
+    using WidgetId = std::uint32_t;
+    constexpr WidgetId kInvalidWidgetId = 0;
+
     enum class Alignment : std::uint8_t { Start, Center, End };
     enum class Orientation : std::uint8_t { Horizontal, Vertical };
+    enum class Position : std::uint8_t { Relative, Absolute };
+    enum class Anchor : std::uint8_t {
+        None, Center, Top, Bottom, Left, Right,
+        TopLeft, TopRight, BottomLeft, BottomRight
+    };
+
+    enum class StyleFlag : std::uint64_t {
+        None = 0,
+        FlowDir = 1ull << 0,
+        Justify = 1ull << 1,
+        AlignItems = 1ull << 2,
+        AlignSelf = 1ull << 3,
+        Gap = 1ull << 4,
+        FlexGrow = 1ull << 5,
+        FlexShrink = 1ull << 6,
+        Width = 1ull << 7,
+        Height = 1ull << 8,
+        MinWidth = 1ull << 9,
+        MinHeight = 1ull << 10,
+        MaxWidth = 1ull << 11,
+        MaxHeight = 1ull << 12,
+        FontSize = 1ull << 13,
+        Margin = 1ull << 14,
+        Padding = 1ull << 15,
+        Border = 1ull << 16,
+        Radius = 1ull << 17,
+        Background = 1ull << 18,
+        Foreground = 1ull << 19,
+        Accent = 1ull << 20,
+        Overflow = 1ull << 21,
+        Bold = 1ull << 22,
+        Shadow = 1ull << 23,
+        Position = 1ull << 24,
+    };
+
+    constexpr std::uint64_t operator|(StyleFlag a, StyleFlag b) {
+        return static_cast<std::uint64_t>(a) | static_cast<std::uint64_t>(b);
+    }
 
     /// Etat visuel commun a tous les widgets.
     struct WidgetStyle {
+        std::uint64_t flags = 0;
         gfx::Color background = gfx::Color{0, 0, 0, 0};
         gfx::Color foreground = gfx::Color::Rgb(0xE6EAF0);
         gfx::Color border = gfx::Color{0, 0, 0, 0};
@@ -43,8 +86,29 @@ namespace aura::ui {
         std::int32_t min_height = 0;
         std::int32_t max_width = 0;
         std::int32_t max_height = 0;
+        std::int32_t preferred_width = 0;
+        std::int32_t preferred_height = 0;
         Alignment align = Alignment::Start;
         bool wrap = false;
+
+        // Flexbox et unites riches (concepts du moteur C).
+        FlowDirection flow = FlowDirection::Column;
+        Justify justify = Justify::Start;
+        Align align_items = Align::Stretch;
+        Align align_self = Align::Stretch;
+        std::int32_t flex_shrink = 1;
+        Dimension width{};
+        Dimension height{};
+        Dimension pos_x{};
+        Dimension pos_y{};
+        Position position = Position::Relative;
+        Anchor anchor = Anchor::None;
+        Overflow overflow = Overflow::Visible;
+        Dimension font_size{};
+        std::int32_t resolved_font_size = 16;
+        bool bold = false;
+        Shadow shadow{};
+        std::int32_t scroll_y = 0;
     };
 
     class Widget {
@@ -58,6 +122,11 @@ namespace aura::ui {
         virtual void Arrange(gfx::Rect<std::int32_t> bounds) {
             m_bounds = bounds;
             m_layout_dirty = false;
+        }
+        virtual void ArrangeWithContext(gfx::Rect<std::int32_t> bounds,
+                                        const LayoutContext& context) {
+            (void)context;
+            Arrange(bounds);
         }
 
         /// Invalide la disposition et la mesure de ce widget et de ses ancetres
@@ -85,8 +154,115 @@ namespace aura::ui {
         [[nodiscard]] bool HasFocus() const { return m_focused; }
         virtual void SetFocus(bool focused) { m_focused = focused; }
 
-        void SetIdentifier(std::uint32_t identifier) { m_identifier = identifier; }
-        [[nodiscard]] std::uint32_t Identifier() const { return m_identifier; }
+        void SetId(WidgetId identifier) { m_identifier = identifier; }
+        [[nodiscard]] WidgetId Id() const { return m_identifier; }
+        void SetIdentifier(WidgetId identifier) { SetId(identifier); }
+        [[nodiscard]] WidgetId Identifier() const { return Id(); }
+
+        void SetPreferredWidth(std::int32_t width) {
+            m_style.preferred_width = width;
+            InvalidateLayout();
+        }
+        void SetPreferredHeight(std::int32_t height) {
+            m_style.preferred_height = height;
+            InvalidateLayout();
+        }
+        [[nodiscard]] std::int32_t PreferredWidth() const {
+            return m_style.preferred_width;
+        }
+        [[nodiscard]] std::int32_t PreferredHeight() const {
+            return m_style.preferred_height;
+        }
+        void SetPosition(Position position) {
+            m_style.position = position;
+            Mark(StyleFlag::Position);
+        }
+        void SetAnchor(Anchor anchor) {
+            m_style.anchor = anchor;
+            Mark(StyleFlag::Position);
+        }
+        [[nodiscard]] Position GetPosition() const { return m_style.position; }
+        [[nodiscard]] Anchor GetAnchor() const { return m_style.anchor; }
+
+        virtual void SetBold(bool) {}
+        virtual void SetFontSize(std::int32_t) {}
+        virtual bool AddChild(Widget&) { return false; }
+
+        void SetWidth(Dimension width) {
+            m_style.width = width;
+            Mark(StyleFlag::Width);
+        }
+        void SetHeight(Dimension height) {
+            m_style.height = height;
+            Mark(StyleFlag::Height);
+        }
+        void SetPositionX(Dimension x) {
+            m_style.pos_x = x;
+            Mark(StyleFlag::Position);
+        }
+        void SetPositionY(Dimension y) {
+            m_style.pos_y = y;
+            Mark(StyleFlag::Position);
+        }
+        void SetJustify(Justify justify) {
+            m_style.justify = justify;
+            Mark(StyleFlag::Justify);
+        }
+        void SetAlignItems(Align align) {
+            m_style.align_items = align;
+            Mark(StyleFlag::AlignItems);
+        }
+        void SetAlignSelf(Align align) {
+            m_style.align_self = align;
+            Mark(StyleFlag::AlignSelf);
+        }
+        void SetFlexGrow(std::int32_t flex) {
+            m_style.flex = flex;
+            Mark(StyleFlag::FlexGrow);
+        }
+        void SetFlexShrink(std::int32_t shrink) {
+            m_style.flex_shrink = shrink;
+            Mark(StyleFlag::FlexShrink);
+        }
+        void SetOverflow(Overflow overflow) {
+            m_style.overflow = overflow;
+            Mark(StyleFlag::Overflow);
+        }
+        void SetShadow(Shadow shadow) {
+            m_style.shadow = shadow;
+            Mark(StyleFlag::Shadow);
+        }
+        void ClearShadow() {
+            m_style.shadow = Shadow{};
+            Mark(StyleFlag::Shadow);
+        }
+        void ApplyStyleOverlay(const WidgetStyle& source,
+                               std::uint64_t mask = ~0ull) {
+            const auto set = [&](StyleFlag flag, auto& destination,
+                                 const auto& value) {
+                const std::uint64_t bit = static_cast<std::uint64_t>(flag);
+                if ((source.flags & bit) != 0 && (mask & bit) != 0) {
+                    destination = value;
+                }
+            };
+            set(StyleFlag::Background, m_style.background, source.background);
+            set(StyleFlag::Foreground, m_style.foreground, source.foreground);
+            set(StyleFlag::Accent, m_style.accent, source.accent);
+            set(StyleFlag::Border, m_style.border, source.border);
+            set(StyleFlag::Radius, m_style.radius, source.radius);
+            set(StyleFlag::Padding, m_style.padding, source.padding);
+            set(StyleFlag::Margin, m_style.margin, source.margin);
+            set(StyleFlag::Gap, m_style.gap, source.gap);
+            set(StyleFlag::FlexGrow, m_style.flex, source.flex);
+            set(StyleFlag::FlexShrink, m_style.flex_shrink, source.flex_shrink);
+            set(StyleFlag::Width, m_style.width, source.width);
+            set(StyleFlag::Height, m_style.height, source.height);
+            set(StyleFlag::FontSize, m_style.font_size, source.font_size);
+            set(StyleFlag::Overflow, m_style.overflow, source.overflow);
+            set(StyleFlag::Shadow, m_style.shadow, source.shadow);
+            m_style.flags |= source.flags & mask;
+            InvalidateLayout();
+        }
 
         // --- Nom et style communs ---
         void SetName(core::StringView name) { m_name.Assign(name); }
@@ -94,18 +270,43 @@ namespace aura::ui {
         [[nodiscard]] const WidgetStyle& Style() const { return m_style; }
         [[nodiscard]] WidgetStyle& MutableStyle() { return m_style; }
         void SetStyle(const WidgetStyle& style) { m_style = style; }
-        void SetBackground(gfx::Color color) { m_style.background = color; }
-        void SetForeground(gfx::Color color) { m_style.foreground = color; }
-        void SetAccent(gfx::Color color) { m_style.accent = color; }
+        void SetBackground(gfx::Color color) {
+            m_style.background = color;
+            Mark(StyleFlag::Background);
+        }
+        void SetForeground(gfx::Color color) {
+            m_style.foreground = color;
+            Mark(StyleFlag::Foreground);
+        }
+        void SetAccent(gfx::Color color) {
+            m_style.accent = color;
+            Mark(StyleFlag::Accent);
+        }
         void SetBorder(gfx::Color color, std::int32_t thickness = 1) {
             m_style.border = color;
             m_style.border_thickness = thickness;
+            Mark(StyleFlag::Border);
         }
-        void SetRadius(std::int32_t radius) { m_style.radius = radius; }
-        void SetPadding(std::int32_t padding) { m_style.padding = padding; InvalidateLayout(); }
-        void SetMargin(std::int32_t margin) { m_style.margin = margin; InvalidateLayout(); }
-        void SetGap(std::int32_t gap) { m_style.gap = gap; InvalidateLayout(); }
-        void SetFlex(std::int32_t flex) { m_style.flex = flex; InvalidateLayout(); }
+        void SetRadius(std::int32_t radius) {
+            m_style.radius = radius;
+            Mark(StyleFlag::Radius);
+        }
+        void SetPadding(std::int32_t padding) {
+            m_style.padding = padding;
+            Mark(StyleFlag::Padding);
+        }
+        void SetMargin(std::int32_t margin) {
+            m_style.margin = margin;
+            Mark(StyleFlag::Margin);
+        }
+        void SetGap(std::int32_t gap) {
+            m_style.gap = gap;
+            Mark(StyleFlag::Gap);
+        }
+        void SetFlex(std::int32_t flex) {
+            m_style.flex = flex;
+            Mark(StyleFlag::FlexGrow);
+        }
         void SetMinWidth(std::int32_t value) { m_style.min_width = value; InvalidateLayout(); }
         void SetMinHeight(std::int32_t value) { m_style.min_height = value; InvalidateLayout(); }
         void SetMaxWidth(std::int32_t value) { m_style.max_width = value; InvalidateLayout(); }
@@ -145,6 +346,10 @@ namespace aura::ui {
         }
 
     protected:
+        void Mark(StyleFlag flag) {
+            m_style.flags |= static_cast<std::uint64_t>(flag);
+            InvalidateLayout();
+        }
         void NotifyClick() {
             if (m_on_click != nullptr) m_on_click(m_click_context, *this);
         }

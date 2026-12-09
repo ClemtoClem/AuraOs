@@ -1,0 +1,138 @@
+#include "ui/factory.hpp"
+
+namespace aura::ui {
+
+namespace {
+
+    Ui* g_current = nullptr;
+
+    Ui& RequireUi() {
+        if (g_current != nullptr) return *g_current;
+        alignas(16) static unsigned char storage[64 * 1024];
+        static Ui* fallback = nullptr;
+        if (fallback == nullptr) {
+            fallback = new (static_cast<void*>(storage))
+                Ui(storage, sizeof(storage), Theme::Dark());
+        }
+        return *fallback;
+    }
+
+} /* namespace */
+
+Ui::Ui(void* storage, std::size_t size, const Theme& theme)
+    : m_arena(storage, size), m_theme(theme) {
+    g_current = this;
+}
+
+Ui::~Ui() {
+    if (g_current == this) g_current = nullptr;
+}
+
+void Ui::Register(Widget& widget) {
+    if (m_registry_count < MAX_REGISTRY) {
+        m_registry[m_registry_count++] = &widget;
+    }
+}
+
+Widget* Ui::Find(WidgetId id) const {
+    for (std::size_t index = 0; index < m_registry_count; ++index) {
+        if (m_registry[index] != nullptr && m_registry[index]->Id() == id) {
+            return m_registry[index];
+        }
+    }
+    return nullptr;
+}
+
+void Ui::Root(NodeBuilder root) {
+    m_root = &root.Target();
+}
+
+void Ui::Update() {
+    if (m_root == nullptr) return;
+    LayoutContext context{};
+    context.root_w = m_root->Bounds().width;
+    context.root_h = m_root->Bounds().height;
+    context.viewport_w = context.root_w;
+    context.viewport_h = context.root_h;
+    context.parent_w = context.root_w;
+    context.parent_h = context.root_h;
+    context.parent_font = m_theme.font_scale * 16;
+    context.root_font = context.parent_font;
+    if (context.root_w <= 0 || context.root_h <= 0) return;
+    m_root->ArrangeWithContext(
+        gfx::Rect<std::int32_t>{0, 0, context.root_w, context.root_h}, context);
+}
+
+void Ui::Render(gfx::Canvas& canvas) {
+    if (m_root == nullptr) return;
+    LayoutContext context{};
+    context.root_w = canvas.Width();
+    context.root_h = canvas.Height();
+    context.viewport_w = canvas.Width();
+    context.viewport_h = canvas.Height();
+    context.parent_w = canvas.Width();
+    context.parent_h = canvas.Height();
+    context.parent_font = m_theme.font_scale * 16;
+    context.root_font = context.parent_font;
+    m_root->ArrangeWithContext(
+        gfx::Rect<std::int32_t>{0, 0, canvas.Width(), canvas.Height()}, context);
+    m_root->Draw(canvas, m_theme);
+}
+
+bool Ui::Handle(const Event& event) {
+    return m_root != nullptr && m_root->OnEvent(event);
+}
+
+void Ui::Reset() {
+    m_arena.Reset();
+    m_root = nullptr;
+    m_registry_count = 0;
+    m_next_id = 0;
+    m_overflow = false;
+}
+
+namespace factory {
+
+NodeBuilder Box() {
+    Ui& ui = RequireUi();
+    return NodeBuilder(ui.Create<Container>(Container::Direction::Vertical), ui);
+}
+
+NodeBuilder Row() {
+    Ui& ui = RequireUi();
+    return NodeBuilder(ui.Create<Container>(Container::Direction::Horizontal), ui);
+}
+
+NodeBuilder Column() {
+    Ui& ui = RequireUi();
+    return NodeBuilder(ui.Create<Container>(Container::Direction::Vertical), ui);
+}
+
+NodeBuilder Panel() {
+    Ui& ui = RequireUi();
+    return NodeBuilder(ui.Create<::aura::ui::Panel>(), ui);
+}
+
+NodeBuilder Text(core::StringView text) {
+    Ui& ui = RequireUi();
+    return NodeBuilder(ui.Create<Label>(text), ui);
+}
+
+NodeBuilder Button(core::StringView text) {
+    Ui& ui = RequireUi();
+    return NodeBuilder(ui.Create<::aura::ui::Button>(text), ui);
+}
+
+NodeBuilder Spacer() {
+    Ui& ui = RequireUi();
+    return NodeBuilder(ui.Create<::aura::ui::SpacerWidget>(), ui);
+}
+
+NodeBuilder Separator() {
+    Ui& ui = RequireUi();
+    return NodeBuilder(ui.Create<::aura::ui::SeparatorWidget>(), ui);
+}
+
+} /* namespace factory */
+
+} /* namespace aura::ui */

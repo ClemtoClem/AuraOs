@@ -247,6 +247,16 @@
   - [ ] Migrer Terminal, Éditeur et Explorateur vers ce modèle.
   - [ ] Réécrire l'interface du bureau et des fenêtres en widgets.
 
+- [x] **4.3 bis Factory UI arborescente**
+  - [x] Arene fixe `ui::Arena` et contexte `ui::Ui`.
+  - [x] IDs stables `WidgetId`, registre et `Ui::Find`.
+  - [x] `NodeBuilder` copiable, `Children(initializer_list)` et refs.
+  - [x] Widgets `AddChild`, `Bold`, `FontSize`, `PreferredWidth/Height`.
+  - [x] `Position`/`Anchor`, enfants absolus, `Justify`.
+  - [x] Dimensions px/% parent/root/viewport sans flottants.
+  - [x] Tests `factory.arbre_et_ids`, `factory.overlay_de_style`.
+  - [ ] Scroll/overflow, ombres et migration complete des applications.
+
 - [ ] **4.2 octies Finitions**
   - [ ] Test : chaque application s'ouvre par le lanceur et se ferme.
   - [ ] Sélection des applications par défaut éditable.

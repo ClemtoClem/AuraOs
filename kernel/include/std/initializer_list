@@ -1,0 +1,48 @@
+#pragma once
+
+/**
+ * @file initializer_list
+ * @brief Sous-ensemble de <initializer_list> pour le C++ freestanding.
+ *
+ * Le compilateur construit cette liste pour les accolades ; l'implementation
+ * se limite au stockage du pointeur et de la longueur.
+ */
+
+#include <cstddef>
+
+namespace std {
+
+    template <typename T>
+    class initializer_list {
+    public:
+        using value_type = T;
+        using size_type = std::size_t;
+        using const_iterator = const T*;
+        using iterator = const T*;
+
+        constexpr initializer_list() noexcept : m_begin(nullptr), m_size(0) {}
+        constexpr initializer_list(const T* begin, std::size_t size) noexcept
+            : m_begin(begin), m_size(size) {}
+
+        [[nodiscard]] constexpr const T* begin() const noexcept { return m_begin; }
+        [[nodiscard]] constexpr const T* end() const noexcept {
+            return m_begin + m_size;
+        }
+        [[nodiscard]] constexpr std::size_t size() const noexcept { return m_size; }
+
+    private:
+        const T* m_begin;
+        std::size_t m_size;
+    };
+
+    template <typename T>
+    [[nodiscard]] constexpr const T* begin(initializer_list<T> list) noexcept {
+        return list.begin();
+    }
+
+    template <typename T>
+    [[nodiscard]] constexpr const T* end(initializer_list<T> list) noexcept {
+        return list.end();
+    }
+
+} /* namespace std */

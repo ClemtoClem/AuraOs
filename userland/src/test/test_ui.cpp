@@ -170,7 +170,7 @@ REGISTER_TEST(ui, builders_tous_les_widgets, kernel::test::Phase::Userland, 150)
                       ui::Container, ui::Panel, ui::ScrollView, ui::Grid, ui::Card,
                       ui::Expander, ui::Label, ui::Button, ui::IconButton, ui::Icon,
                       ui::Checkbox, ui::Switch, ui::Slider, ui::TextInput, ui::Toggle,
-                      ui::RadioButton, ui::Spacer, ui::ProgressBar, ui::ScrollBar,
+                      ui::RadioButton, ui::SpacerWidget, ui::ProgressBar, ui::ScrollBar,
                       ui::Digits, ui::ListView, ui::Tree, ui::MenuBar, ui::WindowHeader,
                       ui::AppBar, ui::TabBar, ui::Chips, ui::PathBar, ui::Table,
                       ui::ItemView, ui::PopupMenu, ui::Dialog, ui::Toast, ui::MiniPlayer,

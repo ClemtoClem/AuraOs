@@ -26,6 +26,13 @@ void Container::Arrange(gfx::Rect<std::int32_t> bounds) {
     ArrangeChildren(bounds.Inset(m_style.padding));
 }
 
+void Container::ArrangeWithContext(gfx::Rect<std::int32_t> bounds,
+                                   const LayoutContext& context) {
+    m_context = context;
+    Widget::Arrange(bounds);
+    ArrangeChildren(bounds.Inset(m_style.padding));
+}
+
 namespace {
 
     [[nodiscard]] std::int32_t ClampSize(std::int32_t value,
@@ -43,8 +50,23 @@ void Container::ArrangeChildren(gfx::Rect<std::int32_t> content) {
         return;
     }
     const bool vertical = m_direction == Direction::Vertical;
-    const std::int32_t count = static_cast<std::int32_t>(m_count);
-    const std::int32_t gaps = m_style.gap * (count - 1);
+    Widget* absolute[Container::MAX_CHILDREN]{};
+    std::size_t absolute_count = 0;
+    Widget* relative[Container::MAX_CHILDREN]{};
+    std::size_t relative_count = 0;
+    for (std::size_t index = 0; index < m_count; ++index) {
+        if (m_children[index] == nullptr) continue;
+        if (m_children[index]->GetPosition() == Position::Absolute) {
+            absolute[absolute_count++] = m_children[index];
+        } else {
+            relative[relative_count++] = m_children[index];
+        }
+    }
+    const std::int32_t count = static_cast<std::int32_t>(relative_count);
+    if (count == 0) {
+        // Aucun enfant relatif : seulement les ancres.
+    }
+    const std::int32_t gaps = count > 0 ? m_style.gap * (count - 1) : 0;
     const std::int32_t axis = vertical ? content.height : content.width;
 
     std::int32_t slots[Container::MAX_CHILDREN]{};
@@ -54,13 +76,14 @@ void Container::ArrangeChildren(gfx::Rect<std::int32_t> content) {
     std::int32_t fixed_total = 0;
     std::int32_t margin_total = 0;
 
-    for (std::size_t index = 0; index < m_count; ++index) {
-        Widget& child = *m_children[index];
+    bool any_preferred = false;
+    for (std::size_t index = 0; index < relative_count; ++index) {
+        Widget& child = *relative[index];
         const WidgetStyle& style = child.Style();
         const std::int32_t margin = style.margin;
         margins[index] = margin;
         margin_total += margin * 2;
-        if (style.flex > 0) {
+        if (style.flex > 0 || style.flex_shrink > 1) {
             any_flex = true;
             flex_total += style.flex;
             continue;
@@ -68,34 +91,143 @@ void Container::ArrangeChildren(gfx::Rect<std::int32_t> content) {
         const gfx::Size<std::int32_t> measured = child.Measure(gfx::Size<std::int32_t>{
             vertical ? content.width - margin * 2 : content.width,
             vertical ? content.height : content.height - margin * 2});
-        const std::int32_t natural = vertical ? measured.height : measured.width;
+        std::int32_t natural = vertical ? measured.height : measured.width;
+        if (vertical) {
+            if (style.preferred_height > 0) {
+                natural = style.preferred_height;
+                any_preferred = true;
+            }
+            if (style.height.IsSet()) {
+                natural = Resolve(style.height, m_context, natural);
+                any_preferred = true;
+            }
+        } else {
+            if (style.preferred_width > 0) {
+                natural = style.preferred_width;
+                any_preferred = true;
+            }
+            if (style.width.IsSet()) {
+                natural = Resolve(style.width, m_context, natural);
+                any_preferred = true;
+            }
+        }
         slots[index] = ClampSize(natural, vertical ? style.min_height : style.min_width,
                                  vertical ? style.max_height : style.max_width);
         fixed_total += slots[index];
     }
 
     if (!any_flex) {
-        // Comportement historique : partage egal, mais les marges sont
-        // respectees et le dernier enfant absorbe les arrondis.
-        const std::int32_t available = axis - gaps - margin_total;
-        const std::int32_t each = available > 0 ? available / count : 0;
         std::int32_t cursor = 0;
-        for (std::size_t index = 0; index < m_count; ++index) {
-            const bool last = index + 1 == m_count;
-            const std::int32_t length = last ? axis - cursor - margins[index] : each;
+        std::int32_t step = 0;
+        if (any_preferred) {
+            std::int32_t used = gaps + margin_total;
+            for (std::size_t index = 0; index < relative_count; ++index) {
+                used += slots[index];
+            }
+            const std::int32_t remaining = axis - used;
+            switch (m_style.justify) {
+            case Justify::Start: cursor = 0; break;
+            case Justify::Center: cursor = remaining > 0 ? remaining / 2 : 0; break;
+            case Justify::End: cursor = remaining > 0 ? remaining : 0; break;
+            case Justify::SpaceBetween:
+                if (relative_count > 1 && remaining > 0) {
+                    step = remaining / static_cast<std::int32_t>(relative_count - 1);
+                }
+                break;
+            case Justify::SpaceAround:
+                if (remaining > 0) {
+                    step = remaining / static_cast<std::int32_t>(relative_count);
+                    cursor = step / 2;
+                }
+                break;
+            }
+        } else {
+            const std::int32_t available = axis - gaps - margin_total;
+            const std::int32_t each = available > 0 ? available / count : 0;
+            for (std::size_t index = 0; index < relative_count; ++index) {
+                slots[index] = each;
+            }
+        }
+        for (std::size_t index = 0; index < relative_count; ++index) {
+            const std::int32_t length = slots[index];
             const std::int32_t offset = cursor + margins[index];
             if (vertical) {
-                m_children[index]->Arrange(gfx::Rect<std::int32_t>{
+                relative[index]->ArrangeWithContext(gfx::Rect<std::int32_t>{
                     content.x + margins[index], content.y + offset,
                     content.width - margins[index] * 2,
-                    length > 0 ? length : 0});
+                    length > 0 ? length : 0}, m_context);
             } else {
-                m_children[index]->Arrange(gfx::Rect<std::int32_t>{
+                relative[index]->ArrangeWithContext(gfx::Rect<std::int32_t>{
                     content.x + offset, content.y + margins[index],
                     length > 0 ? length : 0,
-                    content.height - margins[index] * 2});
+                    content.height - margins[index] * 2}, m_context);
             }
-            cursor += each + margins[index] * 2 + m_style.gap;
+            cursor += length + margins[index] * 2 + m_style.gap + step;
+        }
+        // Enfants absolus.
+        for (std::size_t index = 0; index < absolute_count; ++index) {
+            Widget& child = *absolute[index];
+            const WidgetStyle& style = child.Style();
+            const gfx::Size<std::int32_t> measured =
+                child.Measure(gfx::Size<std::int32_t>{content.width, content.height});
+            std::int32_t width = style.preferred_width > 0
+                                     ? style.preferred_width
+                                     : (style.width.IsSet()
+                                            ? Resolve(style.width, m_context,
+                                                      measured.width)
+                                            : measured.width);
+            std::int32_t height = style.preferred_height > 0
+                                      ? style.preferred_height
+                                      : (style.height.IsSet()
+                                             ? Resolve(style.height, m_context,
+                                                       measured.height)
+                                             : measured.height);
+            std::int32_t x = content.x;
+            std::int32_t y = content.y;
+            switch (style.anchor) {
+            case Anchor::Center:
+                x = content.x + (content.width - width) / 2;
+                y = content.y + (content.height - height) / 2;
+                break;
+            case Anchor::Top:
+                x = content.x + (content.width - width) / 2;
+                break;
+            case Anchor::Bottom:
+                x = content.x + (content.width - width) / 2;
+                y = content.Bottom() - height;
+                break;
+            case Anchor::Left:
+                y = content.y + (content.height - height) / 2;
+                break;
+            case Anchor::Right:
+                x = content.Right() - width;
+                y = content.y + (content.height - height) / 2;
+                break;
+            case Anchor::TopLeft:
+                break;
+            case Anchor::TopRight:
+                x = content.Right() - width;
+                break;
+            case Anchor::BottomLeft:
+                y = content.Bottom() - height;
+                break;
+            case Anchor::BottomRight:
+                x = content.Right() - width;
+                y = content.Bottom() - height;
+                break;
+            case Anchor::None:
+                break;
+            }
+            if (style.pos_x.IsSet()) {
+                x = content.x + Resolve(style.pos_x, m_context, 0);
+            }
+            if (style.pos_y.IsSet()) {
+                y = content.y + Resolve(style.pos_y, m_context, 0);
+            }
+            child.ArrangeWithContext(
+                gfx::Rect<std::int32_t>{x + style.margin, y + style.margin,
+                                        width, height},
+                m_context);
         }
         return;
     }
@@ -104,8 +236,8 @@ void Container::ArrangeChildren(gfx::Rect<std::int32_t> content) {
     if (remaining < 0) remaining = 0;
     std::int32_t distributed = 0;
     std::int32_t flex_seen = 0;
-    for (std::size_t index = 0; index < m_count; ++index) {
-        const std::int32_t flex = m_children[index]->Style().flex;
+    for (std::size_t index = 0; index < relative_count; ++index) {
+        const std::int32_t flex = relative[index]->Style().flex;
         if (flex <= 0) continue;
         flex_seen += flex;
         std::int32_t share =
@@ -117,19 +249,57 @@ void Container::ArrangeChildren(gfx::Rect<std::int32_t> content) {
     }
 
     std::int32_t cursor = 0;
-    for (std::size_t index = 0; index < m_count; ++index) {
+    for (std::size_t index = 0; index < relative_count; ++index) {
         const std::int32_t margin = margins[index];
         const std::int32_t offset = cursor + margin;
         if (vertical) {
-            m_children[index]->Arrange(gfx::Rect<std::int32_t>{
+            relative[index]->ArrangeWithContext(gfx::Rect<std::int32_t>{
                 content.x + margin, content.y + offset,
-                content.width - margin * 2, slots[index]});
+                content.width - margin * 2, slots[index]}, m_context);
         } else {
-            m_children[index]->Arrange(gfx::Rect<std::int32_t>{
+            relative[index]->ArrangeWithContext(gfx::Rect<std::int32_t>{
                 content.x + offset, content.y + margin, slots[index],
-                content.height - margin * 2});
+                content.height - margin * 2}, m_context);
         }
         cursor += margin * 2 + slots[index] + m_style.gap;
+    }
+    for (std::size_t index = 0; index < absolute_count; ++index) {
+        Widget& child = *absolute[index];
+        const WidgetStyle& style = child.Style();
+        const gfx::Size<std::int32_t> measured =
+            child.Measure(gfx::Size<std::int32_t>{content.width, content.height});
+        const std::int32_t width = style.preferred_width > 0
+                                       ? style.preferred_width
+                                       : (style.width.IsSet()
+                                              ? Resolve(style.width, m_context,
+                                                        measured.width)
+                                              : measured.width);
+        const std::int32_t height = style.preferred_height > 0
+                                        ? style.preferred_height
+                                        : (style.height.IsSet()
+                                               ? Resolve(style.height, m_context,
+                                                         measured.height)
+                                               : measured.height);
+        std::int32_t x = content.x;
+        std::int32_t y = content.y;
+        if (style.anchor == Anchor::Center) {
+            x = content.x + (content.width - width) / 2;
+            y = content.y + (content.height - height) / 2;
+        } else if (style.anchor == Anchor::Top) {
+            x = content.x + (content.width - width) / 2;
+        } else if (style.anchor == Anchor::Bottom) {
+            x = content.x + (content.width - width) / 2;
+            y = content.Bottom() - height;
+        } else if (style.anchor == Anchor::Right) {
+            x = content.Right() - width;
+        } else if (style.anchor == Anchor::BottomRight) {
+            x = content.Right() - width;
+            y = content.Bottom() - height;
+        }
+        if (style.pos_x.IsSet()) x = content.x + Resolve(style.pos_x, m_context, 0);
+        if (style.pos_y.IsSet()) y = content.y + Resolve(style.pos_y, m_context, 0);
+        child.ArrangeWithContext(gfx::Rect<std::int32_t>{
+            x + style.margin, y + style.margin, width, height}, m_context);
     }
 }
 
@@ -188,6 +358,10 @@ void Label::Draw(gfx::Canvas& canvas, const Theme& theme) {
     }
     const std::int32_t y = m_bounds.y + (m_bounds.height - 16 * m_scale) / 2;
     canvas.DrawTextClipped(m_bounds, x, y, m_text.View(), ColorFor(theme), m_scale);
+    if (m_bold) {
+        canvas.DrawTextClipped(m_bounds, x + 1, y, m_text.View(), ColorFor(theme),
+                               m_scale);
+    }
 }
 
 gfx::Size<std::int32_t> Label::Measure(gfx::Size<std::int32_t> available) const {

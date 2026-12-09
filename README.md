@@ -6440,6 +6440,11 @@ marges et bornes min/max sont pris en compte par `Container`, et
 `ui::LayoutHost::Update` ne relance le parcours que si le viewport a change.
 `ui::CanvasView` permet d'insérer un rendu personnalisé clippé dans cet arbre.
 
+La factory arborescente `ui::Ui` + `ui::NodeBuilder` ajoute des IDs stables,
+une arene fixe, la composition a la HTML et les unites `Dimension` (px et
+pourcentages). Voir `docs/UI_FACTORY.md` ; les raccourcis `ui::Box`,
+`ui::Text` et les factories `ui::factory::Button` sont disponibles.
+
 Les Paramètres sont désormais entièrement construits avec les builders de
 widgets. Le Moniteur et le lecteur Multimédia utilisent le même en-tête et leurs
 actions en builders, avec un `CanvasView` pour les graphes, les listes et

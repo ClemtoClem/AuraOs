@@ -52,8 +52,11 @@ namespace aura::ui {
         }
 
         bool Add(Widget& child);
+        bool AddChild(Widget& child) override { return Add(child); }
         void ClearChildren();
         void Arrange(gfx::Rect<std::int32_t> bounds) override;
+        void ArrangeWithContext(gfx::Rect<std::int32_t> bounds,
+                                const LayoutContext& context) override;
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         bool OnEvent(const Event& event) override;
         [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
@@ -105,6 +108,8 @@ namespace aura::ui {
         Widget* m_children[MAX_CHILDREN]{};
         std::size_t m_count = 0;
         Direction m_direction = Direction::Vertical;
+        LayoutContext m_context{};
+        std::int32_t m_content_height = 0;
     };
 
     class Panel : public Container {
@@ -250,6 +255,11 @@ namespace aura::ui {
         void SetRole(Role role) { m_role = role; }
         void SetCentered(bool centered) { m_centered = centered; }
         void SetScale(std::int32_t scale) { m_scale = scale < 1 ? 1 : scale; }
+        void SetBold(bool bold) override { m_bold = bold; }
+        void SetFontSize(std::int32_t pixels) override {
+            m_scale = pixels / 16;
+            if (m_scale < 1) m_scale = 1;
+        }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
         class Builder : public ::aura::ui::Builder {
@@ -280,6 +290,7 @@ namespace aura::ui {
         core::BasicText<384> m_text{};
         Role m_role = Role::Normal;
         bool m_centered = false;
+        bool m_bold = false;
         std::int32_t m_scale = 1;
     };
 
@@ -572,12 +583,34 @@ namespace aura::ui {
         core::BasicText<48> m_group{};
     };
 
-    class Spacer : public Widget {
+    /// Ligne horizontale de separation, epaisseur 1 px par defaut.
+    class SeparatorWidget : public Widget {
+    public:
+        SeparatorWidget() {
+            m_style.preferred_height = 1;
+            m_style.min_height = 1;
+        }
+        void Draw(gfx::Canvas& canvas, const Theme& theme) override {
+            if (!m_visible) return;
+            canvas.FillRect(m_bounds, theme.palette.border);
+        }
+        [[nodiscard]] gfx::Size<std::int32_t> Measure(
+            gfx::Size<std::int32_t> available) const override {
+            return gfx::Size<std::int32_t>{available.width, 1};
+        }
+        class Builder : public ::aura::ui::Builder {
+        public:
+            Builder(SeparatorWidget& widget, const Theme& theme)
+                : ::aura::ui::Builder(widget, theme) {}
+        };
+    };
+
+    class SpacerWidget : public Widget {
     public:
         void Draw(gfx::Canvas&, const Theme&) override {}
         class Builder : public ::aura::ui::Builder {
         public:
-            Builder(Spacer& widget, const Theme& theme)
+            Builder(SpacerWidget& widget, const Theme& theme)
                 : ::aura::ui::Builder(widget, theme) {}
         };
     };
