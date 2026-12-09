@@ -518,7 +518,34 @@ gfx::Size<std::int32_t> ListView::Measure(gfx::Size<std::int32_t> available) con
 }
 
 gfx::Size<std::int32_t> Container::Measure(gfx::Size<std::int32_t> available) const {
-    return gfx::Size<std::int32_t>{available.width, available.height};
+    if (m_count == 0) {
+        return gfx::Size<std::int32_t>{m_style.padding * 2, m_style.padding * 2};
+    }
+    const bool vertical = m_direction == Direction::Vertical;
+    std::int32_t width = m_style.padding * 2;
+    std::int32_t height = m_style.padding * 2;
+    for (std::size_t index = 0; index < m_count; ++index) {
+        const Widget& child = *m_children[index];
+        const gfx::Size<std::int32_t> measured = child.Measure(available);
+        const std::int32_t margin = child.Style().margin;
+        if (vertical) {
+            height += measured.height + margin * 2;
+            const std::int32_t candidate =
+                measured.width + margin * 2 + m_style.padding * 2;
+            if (candidate > width) width = candidate;
+        } else {
+            width += measured.width + margin * 2;
+            const std::int32_t candidate =
+                measured.height + margin * 2 + m_style.padding * 2;
+            if (candidate > height) height = candidate;
+        }
+    }
+    if (vertical) {
+        height += m_style.gap * static_cast<std::int32_t>(m_count - 1);
+    } else {
+        width += m_style.gap * static_cast<std::int32_t>(m_count - 1);
+    }
+    return gfx::Size<std::int32_t>{width, height};
 }
 
 } /* namespace aura::ui */

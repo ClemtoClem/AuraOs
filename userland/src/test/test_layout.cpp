@@ -57,3 +57,27 @@ REGISTER_TEST(layout, hote_dynamique, kernel::test::Phase::Userland, 170) {
     KTEST_EXPECT_EQ(left.Bounds().width, 50);
     KTEST_EXPECT_EQ(right.Bounds().width, 100);
 }
+
+REGISTER_TEST(layout, en_tete_et_contenu, kernel::test::Phase::Userland, 180) {
+    ui::Container root(ui::Container::Direction::Vertical);
+    ui::Container header(ui::Container::Direction::Horizontal);
+    ui::Label title;
+    ui::Button button;
+    ui::CanvasView body;
+    header.SetPadding(8);
+    header.SetGap(8);
+    title.SetText("Moniteur");
+    title.SetFlex(1);
+    button.SetText("Ressources");
+    button.SetFlex(0);
+    body.SetFlex(1);
+    header.Add(title);
+    header.Add(button);
+    root.Add(header);
+    root.Add(body);
+    root.Arrange(gfx::Rect<std::int32_t>{0, 0, 600, 400});
+    KTEST_EXPECT_LT(header.Bounds().height, 80);
+    KTEST_EXPECT_GT(body.Bounds().height, 300);
+    KTEST_EXPECT_EQ(header.Bounds().y, 0);
+    KTEST_EXPECT_EQ(body.Bounds().y, header.Bounds().height);
+}

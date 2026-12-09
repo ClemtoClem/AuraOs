@@ -6438,6 +6438,11 @@ dans `docs/SDL3_ANALYSE.md`.
 Le layout de `ui` est dynamique : `Widget::InvalidateLayout`, poids `flex`,
 marges et bornes min/max sont pris en compte par `Container`, et
 `ui::LayoutHost::Update` ne relance le parcours que si le viewport a change.
+`ui::CanvasView` permet d'insérer un rendu personnalisé clippé dans cet arbre.
+
+Les Paramètres sont désormais entièrement construits avec les builders de
+widgets. Le Moniteur utilise le même en-tête et les mêmes onglets builders,
+avec un `CanvasView` pour les graphes et les listes.
 
 #### Protocole de messages
 

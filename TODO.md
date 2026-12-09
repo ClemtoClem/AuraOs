@@ -237,8 +237,13 @@
         `gfx.texture_surface`, `gfx.pipeline_3d`, `gfx.maths_fixe_3d`,
         `gfx.cadence_vsync`, `layout.flex_et_marges`, `layout.hote_dynamique`.
   - [ ] Backend Vulkan/GPU et compilation de shaders SPIR-V.
-  - [ ] Réécriture de toutes les applications en arbres de widgets/builders.
-  - [ ] Réécriture de l'interface du bureau et des fenêtres en widgets.
+  - [x] `ui::CanvasView` : contenu personnalisé clippé dans un arbre de widgets.
+  - [x] Paramètres entièrement reconstruit avec `Container`, `Label` et
+        `Button::Builder` ; layout dynamique au redimensionnement.
+  - [x] Moniteur : en-tête et onglets en builders, corps graphique en
+        `CanvasView`.
+  - [ ] Migrer Terminal, Éditeur, Multimédia et Explorateur vers ce modèle.
+  - [ ] Réécrire l'interface du bureau et des fenêtres en widgets.
 
 - [ ] **4.2 octies Finitions**
   - [ ] Test : chaque application s'ouvre par le lanceur et se ferme.
