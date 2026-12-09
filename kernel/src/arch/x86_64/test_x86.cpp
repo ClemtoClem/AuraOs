@@ -7,6 +7,7 @@
  * elle. Ce qui n'a de sens que sur x86 n'a donc pas besoin de `#if` — l'absence
  * de ce fichier des autres compilations est la garde.
  */
+#include "arch/x86_64/arch_registers.hpp"
 #include "arch/x86_64/cpuid.hpp"
 #include "arch/x86_64/msr.hpp"
 #include "arch/x86_64/smp.hpp"
@@ -147,6 +148,18 @@ REGISTER_TEST(msr, le_bit_non_executable_est_arme, kernel::test::Phase::Core, 87
     KTEST_EXPECT_TRUE((Msr::Read(MsrNumber::Efer) & x86_64::EFER_NXE) != 0);
     // Et le mode long est bien actif, ce qui va de soi mais se lit ici.
     KTEST_EXPECT_TRUE((Msr::Read(MsrNumber::Efer) & x86_64::EFER_LMA) != 0);
+}
+
+REGISTER_TEST(msr, le_write_combining_est_disponible, kernel::test::Phase::Vmm, 88) {
+    // Le framebuffer est projete avec le bit PAT ; l'entree 4 du MSR doit donc
+    // designer WC. Un hyperviseur qui ignore l'ecriture laisserait le bit
+    // designer WB, et les pixels resteraient dans un cache que l'ecran ne lit
+    // jamais.
+    if (!Cpuid::Has(CpuFeature::Pat)) {
+        return;
+    }
+    const std::uint64_t pat = x86_64::ReadMsr(x86_64::MSR_IA32_PAT);
+    KTEST_EXPECT_EQ((pat >> 32) & 0xFFull, 0x01ull);
 }
 
 REGISTER_TEST(smp, l_adresse_du_trampoline_est_legale, kernel::test::Phase::Core, 89) {

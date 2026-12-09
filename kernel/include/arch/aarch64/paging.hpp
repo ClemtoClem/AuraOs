@@ -104,8 +104,10 @@ namespace aarch64 {
             const bool device = attributes.type == MemoryType::Device;
             const std::uint64_t attribute_index =
                 device ? MAIR_INDEX_DEVICE
-                       : (IsCacheable(attributes.type) ? MAIR_INDEX_NORMAL_WB
-                                                       : MAIR_INDEX_NORMAL_NC);
+                       : ((attributes.type == MemoryType::WriteCombining ||
+                           !IsCacheable(attributes.type))
+                              ? MAIR_INDEX_NORMAL_NC
+                              : MAIR_INDEX_NORMAL_WB);
             entry |= attribute_index << ATTR_INDEX_SHIFT;
 
             // La mémoire de périphérique est par nature non partageable ; la

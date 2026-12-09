@@ -37,12 +37,14 @@ header_start:
     dw 5
     dw 0
     dd 20
-    ; 0 = pas de preference : GRUB choisit le meilleur mode de sa liste,
-    ; ce qui permet de demarrer en 4K quand la carte le permet et de retomber
-    ; proprement en 1080p ou 800x600 sinon.
-    dd 0
-    dd 0
-    dd 0
+    ; Resolution preferee : 4K. GRUB essaie ce mode, puis toute profondeur
+    ; pour la meme resolution, puis « auto » — ce dernier choisit le mode
+    ; natif annonce par l'ecran (EDID), donc 1080p sur une dalle 1080p.
+    ; Laisser 0 ici ne signifie pas « le meilleur mode » : le pilote VBE
+    ; retombe alors sur le mode prefere du firmware, souvent 800x600.
+    dd 3840
+    dd 2160
+    dd 32
 
     ; Tag de fin (type 0, flags 0, taille 8)
     align 8

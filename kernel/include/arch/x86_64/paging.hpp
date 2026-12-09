@@ -20,6 +20,7 @@
 #include <cstdint>
 
 #include "arch/x86_64/arch_registers.hpp"
+#include "arch/x86_64/cpuid.hpp"
 #include "hal/interrupt.hpp"
 #include "memory/core/memory_attributes.hpp"
 #include "memory/vmm/page_table.hpp"
@@ -45,6 +46,11 @@ namespace x86_64 {
         static constexpr Entry HUGE          = 1ull << 7;
         static constexpr Entry GLOBAL        = 1ull << 8;
         static constexpr Entry NO_EXECUTE    = 1ull << 63;
+
+        /// Bit PAT aux deux positions que le format lui reserve : bit 7 dans
+        /// une page de 4 Kio, bit 12 dans un bloc (2 Mio ou 1 Gio).
+        static constexpr Entry PAT_LEAF      = 1ull << 7;
+        static constexpr Entry PAT_BLOCK     = 1ull << 12;
 
         /// Bits 12..51 : l'adresse physique portee par l'entree.
         static constexpr Entry ADDRESS_MASK = 0x000F'FFFF'FFFF'F000ull;
@@ -115,10 +121,10 @@ namespace x86_64 {
                 entry |= WRITE_THROUGH;
                 break;
             case MemoryType::WriteCombining:
-                // Sans reprogrammation du PAT, le plus proche disponible est le
-                // write-through : il regroupe moins bien mais ne se comporte
-                // jamais de facon incorrecte.
-                entry |= WRITE_THROUGH;
+                // Entree 4 du PAT, programmee en WC par PrepareTranslation().
+                // Une page de dernier niveau utilise le bit 7 ; un bloc utilise
+                // le bit 12, libre car son adresse est alignee sur sa taille.
+                entry |= (level + 1 == LEVELS) ? PAT_LEAF : PAT_BLOCK;
                 break;
             case MemoryType::Normal:
             case MemoryType::WriteBack:
@@ -131,7 +137,7 @@ namespace x86_64 {
             return entry;
         }
 
-        static kernel::memory::MemoryAttributes AttributesOf(Entry entry, unsigned) {
+        static kernel::memory::MemoryAttributes AttributesOf(Entry entry, unsigned level) {
             using namespace kernel::memory;
 
             MemoryAttributes attributes{};
@@ -153,7 +159,12 @@ namespace x86_64 {
                                                          : Privilege::Kernel;
             attributes.global = (entry & GLOBAL) != 0;
 
-            if ((entry & CACHE_DISABLE) != 0) {
+            const bool pat = (level + 1 == LEVELS)
+                                 ? ((entry & PAT_LEAF) != 0)
+                                 : ((entry & PAT_BLOCK) != 0);
+            if (pat) {
+                attributes.type = MemoryType::WriteCombining;
+            } else if ((entry & CACHE_DISABLE) != 0) {
                 attributes.type = MemoryType::Device;
             } else if ((entry & WRITE_THROUGH) != 0) {
                 attributes.type = MemoryType::WriteThrough;
@@ -261,11 +272,19 @@ namespace x86_64 {
         static void Barrier() { PagingFormat::Barrier(); }
 
         static kernel::memory::MemoryStatus PrepareTranslation() {
-            // Rien a programmer : le format des entrees est fige par
-            // l'architecture. CR4.PGE autorise les pages globales, qui
-            // survivent aux rechargements de CR3 et rendent peu couteux un
-            // futur changement d'espace utilisateur.
+            // CR4.PGE autorise les pages globales, qui survivent aux
+            // rechargements de CR3 et rendent peu couteux un futur changement
+            // d'espace utilisateur.
             WriteCr4(ReadCr4() | CR4_PGE);
+
+            // Entree 4 du PAT : write-combining. Les entrees par defaut du
+            // firmware ne la definissent pas toujours, et sans elle le bit PAT
+            // des pages framebuffer designerait un autre type.
+            if (Cpuid::Has(CpuFeature::Pat)) {
+                const std::uint64_t pat = ReadMsr(MSR_IA32_PAT);
+                WriteMsr(MSR_IA32_PAT,
+                         (pat & ~(0xFFull << 32)) | (0x01ull << 32));
+            }
             return {};
         }
 

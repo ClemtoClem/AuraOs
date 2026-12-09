@@ -96,7 +96,8 @@ namespace kernel::gfx {
          * @brief Projette la surface decrite par le chargeur.
          *
          * @returns `InvalidFormat` si le framebuffer est absent (mode texte,
-         *          machine sans video) ou si sa profondeur n'est pas 24/32 bits.
+         *          machine sans video) ou si sa profondeur n'est ni 16 (RGB565),
+         *          ni 24, ni 32 bits.
          */
         [[nodiscard]] GfxResult<void> Initialise(const HAL::BootInfo& info);
 

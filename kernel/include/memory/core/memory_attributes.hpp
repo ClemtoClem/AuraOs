@@ -170,6 +170,12 @@ namespace kernel::memory {
         inline constexpr MemoryAttributes DeviceRegisters{
             MemoryPermissions::ReadWrite, MemoryType::Device, Privilege::Kernel, true};
 
+        // Surface graphique : les écritures sont regroupées, jamais relues par
+        // le processeur. Sans cela, chaque pixel d'un plein écran 4K part en
+        // écriture non combinée et la présentation devient le goulot d'étranglement.
+        inline constexpr MemoryAttributes Framebuffer{
+            MemoryPermissions::ReadWrite, MemoryType::WriteCombining, Privilege::Kernel, true};
+
         // Page de garde : toute référence doit fauter.
         inline constexpr MemoryAttributes Guard{
             MemoryPermissions::None, MemoryType::Normal, Privilege::Kernel, false};

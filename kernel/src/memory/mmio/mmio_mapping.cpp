@@ -15,7 +15,7 @@ void MmioRegion::Release() {
 }
 
 MemoryResult<MmioRegion> MapDevice(PhysicalAddress physical, std::uint64_t bytes,
-                                   const char* label) {
+                                   const char* label, MemoryAttributes attributes) {
     if (bytes == 0) {
         return lib::Err(MemoryError::InvalidRange);
     }
@@ -28,11 +28,25 @@ MemoryResult<MmioRegion> MapDevice(PhysicalAddress physical, std::uint64_t bytes
     const PhysicalRange aligned =
         PhysicalRange::FromLength(physical, bytes).AlignedOutward(Page::SIZE);
 
-    const auto range = KernelSpace().Map(aligned.Length(), Attributes::DeviceRegisters,
-                                         MemoryBacking::Fixed(aligned.Start()),
-                                         Page::SIZE, label);
+    // Priorite a l'identite : un peripherique projete a son adresse physique
+    // evite d'ajouter un alias dans la fenetre d'allocation du noyau. Si la
+    // plage est deja occupee (MMIO bas, par exemple), on retombe sur une
+    // allocation ordinaire.
+    const VirtualRange identity = VirtualRange::FromBounds(
+        VirtualAddress{aligned.Start().Value()},
+        VirtualAddress{aligned.End().Value()});
+    auto range = KernelSpace().MapAt(identity, attributes,
+                                     MemoryBacking::Fixed(aligned.Start()),
+                                     VmaFlag::Fixed, label);
+    VirtualRange mapped_range = identity;
     if (range.IsError()) {
-        return lib::Err(range.Error());
+        const auto fallback = KernelSpace().Map(
+            aligned.Length(), attributes,
+            MemoryBacking::Fixed(aligned.Start()), Page::SIZE, label);
+        if (fallback.IsError()) {
+            return lib::Err(fallback.Error());
+        }
+        mapped_range = fallback.Value();
     }
 
     MmioRegion region;
@@ -40,8 +54,8 @@ MemoryResult<MmioRegion> MapDevice(PhysicalAddress physical, std::uint64_t bytes
     // l'appelant retrouve exactement ce qu'il a demande, page alignee ou non.
     const std::uint64_t offset = physical.Value() - aligned.Start().Value();
 
-    region.m_range     = VirtualRange::FromLength(range.Value().Start() + offset, bytes);
-    region.m_vma_start = range.Value().Start();
+    region.m_range     = VirtualRange::FromLength(mapped_range.Start() + offset, bytes);
+    region.m_vma_start = mapped_range.Start();
     region.m_physical  = physical;
 
     return lib::Ok(static_cast<MmioRegion&&>(region));

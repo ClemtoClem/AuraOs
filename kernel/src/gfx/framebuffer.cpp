@@ -22,6 +22,131 @@ namespace {
 
     constexpr std::uint32_t MAX_DIMENSION = 8192;
 
+    /// RGB565 : le format des modes VBE 16 bpp, tres courant en 4K quand la
+    /// memoire video ne suffit pas pour 32 bpp.
+    [[nodiscard]] constexpr std::uint16_t ToRgb565Word(std::uint32_t xrgb) {
+        return static_cast<std::uint16_t>(((xrgb >> 8) & 0xF800u) |
+                                          ((xrgb >> 5) & 0x07E0u) |
+                                          ((xrgb >> 3) & 0x001Fu));
+    }
+
+    [[nodiscard]] constexpr std::uint16_t ToRgb565(Pixel colour) {
+        return ToRgb565Word(colour.ToXrgb());
+    }
+
+    /// Lit un pixel source XRGB8888 sans supposer l'alignement du pointeur.
+    [[nodiscard]] inline std::uint32_t LoadXrgb(const std::uint8_t* row,
+                                                std::uint32_t x) {
+        std::uint32_t word = 0;
+        __builtin_memcpy(&word, row + static_cast<std::size_t>(x) * 4u,
+                         sizeof(word));
+        return word & 0x00FFFFFFu;
+    }
+
+    // Un ecrivain par format de destination. Le format est choisi une fois,
+    // hors de la boucle : le chemin 4K ne paie plus un test par pixel.
+    struct Xrgb32Span {
+        volatile std::uint8_t* base;
+
+        void Store(std::uint64_t offset, std::uint32_t count,
+                   std::uint32_t xrgb) const {
+            auto* out = reinterpret_cast<volatile std::uint32_t*>(base + offset);
+            for (std::uint32_t i = 0; i < count; ++i) {
+                out[i] = xrgb;
+            }
+        }
+    };
+
+    struct Rgb565Span {
+        volatile std::uint8_t* base;
+
+        void Store(std::uint64_t offset, std::uint32_t count,
+                   std::uint32_t xrgb) const {
+            auto* out = reinterpret_cast<volatile std::uint16_t*>(base + offset);
+            const std::uint16_t value = ToRgb565Word(xrgb);
+            for (std::uint32_t i = 0; i < count; ++i) {
+                out[i] = value;
+            }
+        }
+    };
+
+    struct Bgr24Span {
+        volatile std::uint8_t* base;
+
+        void Store(std::uint64_t offset, std::uint32_t count,
+                   std::uint32_t xrgb) const {
+            auto* out = base + offset;
+            const std::uint8_t blue  = static_cast<std::uint8_t>(xrgb);
+            const std::uint8_t green = static_cast<std::uint8_t>(xrgb >> 8);
+            const std::uint8_t red   = static_cast<std::uint8_t>(xrgb >> 16);
+            for (std::uint32_t i = 0; i < count; ++i) {
+                out[0] = blue;
+                out[1] = green;
+                out[2] = red;
+                out += 3;
+            }
+        }
+    };
+
+    /// Agrandit ou reduit une image XRGB8888 vers un rectangle de l'ecran.
+    ///
+    /// Les coordonnees source avancent en virgule fixe 32.32 : une addition et
+    /// un decalage par pixel, aucune division. Une colonne source identique
+    /// n'est convertie qu'une fois, meme lorsque l'echelle la repete.
+    template <typename Span>
+    void ScaleImage(Span span, const std::uint8_t* source,
+                    std::uint32_t stride_bytes, std::uint32_t width,
+                    std::uint32_t height, std::uint32_t destination_width,
+                    std::uint32_t destination_height, std::uint32_t offset_x,
+                    std::uint32_t offset_y, std::uint64_t pitch,
+                    std::uint32_t bytes_per_pixel) {
+        const std::uint64_t step_x =
+            (static_cast<std::uint64_t>(width) << 32) / destination_width;
+        const std::uint64_t step_y =
+            (static_cast<std::uint64_t>(height) << 32) / destination_height;
+
+        std::uint64_t fixed_y = 0;
+        for (std::uint32_t y = 0; y < destination_height; ++y) {
+            const std::uint32_t source_y =
+                static_cast<std::uint32_t>(fixed_y >> 32);
+            fixed_y += step_y;
+
+            const auto* row =
+                source + static_cast<std::uint64_t>(source_y) * stride_bytes;
+            const std::uint64_t row_offset =
+                static_cast<std::uint64_t>(offset_y + y) * pitch +
+                static_cast<std::uint64_t>(offset_x) * bytes_per_pixel;
+
+            std::uint64_t fixed_x = 0;
+            std::uint32_t run_start = 0;
+            std::uint32_t run_source = 0;
+            std::uint32_t run_colour = 0;
+            for (std::uint32_t x = 0; x < destination_width; ++x) {
+                const std::uint32_t source_x =
+                    static_cast<std::uint32_t>(fixed_x >> 32);
+                fixed_x += step_x;
+
+                if (x == 0) {
+                    run_source = source_x;
+                    run_colour = LoadXrgb(row, source_x);
+                    continue;
+                }
+                if (source_x != run_source) {
+                    span.Store(row_offset + static_cast<std::uint64_t>(run_start) *
+                                                bytes_per_pixel,
+                               x - run_start, run_colour);
+                    run_start   = x;
+                    run_source  = source_x;
+                    run_colour  = LoadXrgb(row, source_x);
+                }
+            }
+
+            span.Store(row_offset +
+                           static_cast<std::uint64_t>(run_start) * bytes_per_pixel,
+                       destination_width - run_start, run_colour);
+        }
+    }
+
 } /* namespace */
 
 const char* Describe(GfxError error) {
@@ -57,7 +182,13 @@ GfxResult<void> Framebuffer::Initialise(const HAL::BootInfo& info) {
         screen.pitch == 0) {
         return lib::Err(GfxError::InvalidFormat);
     }
-    if (screen.bpp != 24 && screen.bpp != 32) {
+    if (screen.bpp != 16 && screen.bpp != 24 && screen.bpp != 32) {
+        return lib::Err(GfxError::InvalidFormat);
+    }
+    // Les chemins rapides ecrivent des mots de 16 ou 32 bits : un pas impair
+    // rendrait la deuxieme ligne non alignee.
+    if ((screen.bpp == 32 && (screen.pitch % 4u) != 0) ||
+        (screen.bpp == 16 && (screen.pitch % 2u) != 0)) {
         return lib::Err(GfxError::InvalidFormat);
     }
     if (screen.width > MAX_DIMENSION || screen.height > MAX_DIMENSION) {
@@ -67,11 +198,12 @@ GfxResult<void> Framebuffer::Initialise(const HAL::BootInfo& info) {
     const std::uint64_t bytes =
         static_cast<std::uint64_t>(screen.pitch) * static_cast<std::uint64_t>(screen.height);
 
-    // La mémoire vidéo est un périphérique : elle doit être projetée en
-    // MemoryType::Device, sinon les écritures pourraient rester dans un cache
-    // que le contrôleur graphique ne lit jamais.
+    // La memoire video est une surface, pas un registre : elle est projetee en
+    // write-combining, sinon un plein ecran 4K part en ecritures non combinees.
+    // Elle reste hors du cache (WC ne conserve rien), donc le controleur lit
+    // toujours les pixels presentes.
     auto mapped = memory::MapDevice(memory::PhysicalAddress{screen.address}, bytes,
-                                    "framebuffer");
+                                    "framebuffer", memory::Attributes::Framebuffer);
     if (mapped.IsError()) {
         return lib::Err(GfxError::NotImplemented);
     }
@@ -99,6 +231,10 @@ void Framebuffer::WritePixel(std::uint64_t offset, Pixel colour) {
         *reinterpret_cast<volatile std::uint32_t*>(base + offset) = colour.ToXrgb();
         return;
     }
+    if (m_info.bpp == 16) {
+        *reinterpret_cast<volatile std::uint16_t*>(base + offset) = ToRgb565(colour);
+        return;
+    }
 
     base[offset + 0] = colour.blue;
     base[offset + 1] = colour.green;
@@ -121,24 +257,38 @@ GfxResult<void> Framebuffer::Present(const void* pixels, std::uint32_t width,
     }
 
     const auto* source = static_cast<const std::uint8_t*>(pixels);
-    const std::uint64_t bytes_per_pixel = m_info.bpp / 8u;
+    auto* base = reinterpret_cast<volatile std::uint8_t*>(m_base);
 
-    for (std::uint32_t y = 0; y < height; ++y) {
-        const auto* row = source + static_cast<std::uint64_t>(y) * stride_bytes;
-        const std::uint64_t destination =
-            static_cast<std::uint64_t>(y) * m_info.pitch;
-
-        for (std::uint32_t x = 0; x < width; ++x) {
-            std::uint32_t word = 0;
-            // L'image source est déclarée XRGB8888, donc les octets sont B,G,R,X
-            // sur une machine little-endian. On les assemble sans supposer
-            // l'alignement du pointeur d'appel.
-            word = static_cast<std::uint32_t>(row[static_cast<std::size_t>(x) * 4 + 0]) |
-                   (static_cast<std::uint32_t>(row[static_cast<std::size_t>(x) * 4 + 1]) << 8) |
-                   (static_cast<std::uint32_t>(row[static_cast<std::size_t>(x) * 4 + 2]) << 16);
-
-            WritePixel(destination + static_cast<std::uint64_t>(x) * bytes_per_pixel,
-                       Pixel::FromXrgb(word));
+    if (m_info.bpp == 32) {
+        // Source et destination partagent le meme mot XRGB : la copie se fait
+        // mot par mot, sans reconstruire un objet Pixel.
+        for (std::uint32_t y = 0; y < height; ++y) {
+            const auto* row = source + static_cast<std::uint64_t>(y) * stride_bytes;
+            auto* out = reinterpret_cast<volatile std::uint32_t*>(
+                base + static_cast<std::uint64_t>(y) * m_info.pitch);
+            for (std::uint32_t x = 0; x < width; ++x) {
+                out[x] = LoadXrgb(row, x);
+            }
+        }
+    } else if (m_info.bpp == 16) {
+        for (std::uint32_t y = 0; y < height; ++y) {
+            const auto* row = source + static_cast<std::uint64_t>(y) * stride_bytes;
+            auto* out = reinterpret_cast<volatile std::uint16_t*>(
+                base + static_cast<std::uint64_t>(y) * m_info.pitch);
+            for (std::uint32_t x = 0; x < width; ++x) {
+                out[x] = ToRgb565Word(LoadXrgb(row, x));
+            }
+        }
+    } else {
+        for (std::uint32_t y = 0; y < height; ++y) {
+            const auto* row = source + static_cast<std::uint64_t>(y) * stride_bytes;
+            auto* out = base + static_cast<std::uint64_t>(y) * m_info.pitch;
+            for (std::uint32_t x = 0; x < width; ++x) {
+                const std::uint32_t word = LoadXrgb(row, x);
+                *out++ = static_cast<std::uint8_t>(word);
+                *out++ = static_cast<std::uint8_t>(word >> 8);
+                *out++ = static_cast<std::uint8_t>(word >> 16);
+            }
         }
     }
 
@@ -196,51 +346,79 @@ GfxResult<void> Framebuffer::PresentScaled(const void* pixels, std::uint32_t wid
                        destination_height, black);
     }
 
-    if (destination_width == width && destination_height == height) {
+    if (destination_width == width && destination_height == height &&
+        offset_x == 0 && offset_y == 0) {
         // Cas exact : la copie rapide, sans interpolation.
-        const std::uint64_t bytes_per_pixel = m_info.bpp / 8u;
-        const auto* source = static_cast<const std::uint8_t*>(pixels);
-        for (std::uint32_t y = 0; y < height; ++y) {
-            const auto* row = source + static_cast<std::uint64_t>(y) * stride_bytes;
-            const std::uint64_t destination =
-                static_cast<std::uint64_t>(offset_y + y) * m_info.pitch +
-                static_cast<std::uint64_t>(offset_x) * bytes_per_pixel;
-            for (std::uint32_t x = 0; x < width; ++x) {
-                const std::uint32_t word =
-                    static_cast<std::uint32_t>(row[static_cast<std::size_t>(x) * 4 + 0]) |
-                    (static_cast<std::uint32_t>(
-                         row[static_cast<std::size_t>(x) * 4 + 1]) << 8) |
-                    (static_cast<std::uint32_t>(
-                         row[static_cast<std::size_t>(x) * 4 + 2]) << 16);
-                WritePixel(destination + static_cast<std::uint64_t>(x) * bytes_per_pixel,
-                           Pixel::FromXrgb(word));
-            }
-        }
-        HAL::IO::Barrier();
-        return lib::Ok<void>{};
+        return Present(pixels, width, height, stride_bytes);
     }
 
+    auto* base = reinterpret_cast<volatile std::uint8_t*>(m_base);
+    const std::uint32_t bytes_per_pixel =
+        static_cast<std::uint32_t>(m_info.bpp / 8u);
     const auto* source = static_cast<const std::uint8_t*>(pixels);
-    const std::uint32_t bytes_per_pixel = static_cast<std::uint32_t>(m_info.bpp / 8u);
-    for (std::uint32_t y = 0; y < destination_height; ++y) {
-        const std::uint32_t source_y = static_cast<std::uint32_t>(
-            static_cast<std::uint64_t>(y) * height / destination_height);
-        const auto* row = source + static_cast<std::uint64_t>(source_y) * stride_bytes;
-        const std::uint64_t destination_row =
-            static_cast<std::uint64_t>(offset_y + y) * m_info.pitch;
-        for (std::uint32_t x = 0; x < destination_width; ++x) {
-            const std::uint32_t source_x = static_cast<std::uint32_t>(
-                static_cast<std::uint64_t>(x) * width / destination_width);
-            const std::uint32_t word =
-                static_cast<std::uint32_t>(row[static_cast<std::size_t>(source_x) * 4 + 0]) |
-                (static_cast<std::uint32_t>(
-                     row[static_cast<std::size_t>(source_x) * 4 + 1]) << 8) |
-                (static_cast<std::uint32_t>(
-                     row[static_cast<std::size_t>(source_x) * 4 + 2]) << 16);
-            WritePixel(destination_row +
-                           static_cast<std::uint64_t>(offset_x + x) * bytes_per_pixel,
-                       Pixel::FromXrgb(word));
+
+    // Cas 4K : l'image logique 1920x1080 est agrandie exactement deux fois.
+    // Chaque pixel source alimente quatre pixels de destination ; les ecrire
+    // par paires de 64 bits divise par deux le nombre d'acces au framebuffer.
+    if (destination_width == width * 2 && destination_height == height * 2) {
+        if (m_info.bpp == 32 && (m_info.pitch % 8u) == 0 && (offset_x % 2u) == 0) {
+            for (std::uint32_t y = 0; y < height; ++y) {
+                const auto* row = source +
+                                  static_cast<std::uint64_t>(y) * stride_bytes;
+                const std::uint64_t first =
+                    static_cast<std::uint64_t>(offset_y + y * 2u) * m_info.pitch +
+                    static_cast<std::uint64_t>(offset_x) * 4u;
+                auto* out0 = reinterpret_cast<volatile std::uint64_t*>(base + first);
+                auto* out1 = reinterpret_cast<volatile std::uint64_t*>(
+                    base + first + m_info.pitch);
+                for (std::uint32_t x = 0; x < width; ++x) {
+                    const std::uint64_t word = LoadXrgb(row, x);
+                    out0[x] = word | (word << 32);
+                }
+                for (std::uint32_t x = 0; x < width; ++x) {
+                    const std::uint64_t word = LoadXrgb(row, x);
+                    out1[x] = word | (word << 32);
+                }
+            }
+            HAL::IO::Barrier();
+            return lib::Ok<void>{};
         }
+        if (m_info.bpp == 16 && (m_info.pitch % 4u) == 0 && (offset_x % 2u) == 0) {
+            for (std::uint32_t y = 0; y < height; ++y) {
+                const auto* row = source +
+                                  static_cast<std::uint64_t>(y) * stride_bytes;
+                const std::uint64_t first =
+                    static_cast<std::uint64_t>(offset_y + y * 2u) * m_info.pitch +
+                    static_cast<std::uint64_t>(offset_x) * 2u;
+                auto* out0 = reinterpret_cast<volatile std::uint32_t*>(base + first);
+                auto* out1 = reinterpret_cast<volatile std::uint32_t*>(
+                    base + first + m_info.pitch);
+                for (std::uint32_t x = 0; x < width; ++x) {
+                    const std::uint32_t value = ToRgb565Word(LoadXrgb(row, x));
+                    out0[x] = value | (value << 16);
+                }
+                for (std::uint32_t x = 0; x < width; ++x) {
+                    const std::uint32_t value = ToRgb565Word(LoadXrgb(row, x));
+                    out1[x] = value | (value << 16);
+                }
+            }
+            HAL::IO::Barrier();
+            return lib::Ok<void>{};
+        }
+    }
+
+    if (m_info.bpp == 32) {
+        ScaleImage(Xrgb32Span{base}, source, stride_bytes, width, height,
+                   destination_width, destination_height, offset_x, offset_y,
+                   m_info.pitch, bytes_per_pixel);
+    } else if (m_info.bpp == 16) {
+        ScaleImage(Rgb565Span{base}, source, stride_bytes, width, height,
+                   destination_width, destination_height, offset_x, offset_y,
+                   m_info.pitch, bytes_per_pixel);
+    } else {
+        ScaleImage(Bgr24Span{base}, source, stride_bytes, width, height,
+                   destination_width, destination_height, offset_x, offset_y,
+                   m_info.pitch, bytes_per_pixel);
     }
     HAL::IO::Barrier();
     return lib::Ok<void>{};
@@ -252,19 +430,33 @@ GfxResult<void> Framebuffer::Fill(Pixel colour) {
     }
 
     auto* base = reinterpret_cast<volatile std::uint8_t*>(m_base);
-    const std::uint64_t bytes_per_pixel = m_info.bpp / 8u;
     const std::uint32_t word = colour.ToXrgb();
 
-    for (std::uint32_t y = 0; y < m_info.height; ++y) {
-        for (std::uint32_t x = 0; x < m_info.width; ++x) {
-            const std::uint64_t offset = static_cast<std::uint64_t>(y) * m_info.pitch +
-                                         static_cast<std::uint64_t>(x) * bytes_per_pixel;
-            if (m_info.bpp == 32) {
-                *reinterpret_cast<volatile std::uint32_t*>(base + offset) = word;
-            } else {
-                base[offset + 0] = colour.blue;
-                base[offset + 1] = colour.green;
-                base[offset + 2] = colour.red;
+    if (m_info.bpp == 32) {
+        for (std::uint32_t y = 0; y < m_info.height; ++y) {
+            auto* out = reinterpret_cast<volatile std::uint32_t*>(
+                base + static_cast<std::uint64_t>(y) * m_info.pitch);
+            for (std::uint32_t x = 0; x < m_info.width; ++x) {
+                out[x] = word;
+            }
+        }
+    } else if (m_info.bpp == 16) {
+        const std::uint16_t value = ToRgb565(colour);
+        for (std::uint32_t y = 0; y < m_info.height; ++y) {
+            auto* out = reinterpret_cast<volatile std::uint16_t*>(
+                base + static_cast<std::uint64_t>(y) * m_info.pitch);
+            for (std::uint32_t x = 0; x < m_info.width; ++x) {
+                out[x] = value;
+            }
+        }
+    } else {
+        for (std::uint32_t y = 0; y < m_info.height; ++y) {
+            auto* out = base + static_cast<std::uint64_t>(y) * m_info.pitch;
+            for (std::uint32_t x = 0; x < m_info.width; ++x) {
+                out[0] = colour.blue;
+                out[1] = colour.green;
+                out[2] = colour.red;
+                out += 3;
             }
         }
     }

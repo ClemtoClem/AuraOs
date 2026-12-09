@@ -21,8 +21,8 @@ REGISTER_TEST(gfx, surface_lineaire, kernel::test::Phase::Gfx, 10) {
     const auto& info = screen.Info();
     KTEST_EXPECT_GT(info.width, 0u);
     KTEST_EXPECT_GT(info.height, 0u);
-    KTEST_EXPECT((info.bpp == 24u || info.bpp == 32u));
-    KTEST_EXPECT_GE(info.pitch, info.width * 3u);
+    KTEST_EXPECT((info.bpp == 16u || info.bpp == 24u || info.bpp == 32u));
+    KTEST_EXPECT_GE(info.pitch, info.width * 2u);
 
     const auto pixel = screen.SetPixel(0, 0, kernel::gfx::Pixel::FromXrgb(0x123456));
     KTEST_EXPECT(pixel.IsOk());
@@ -36,6 +36,9 @@ REGISTER_TEST(gfx, surface_lineaire, kernel::test::Phase::Gfx, 10) {
     // Mise a l'echelle logique : une petite image doit remplir l'ecran sans
     // depasser et sans laisser de bande non initialisee.
     KTEST_EXPECT(screen.PresentScaled(image, 2, 2, 8).IsOk());
+    // L'image de test vient de couvrir tout l'ecran : le splash doit retrouver
+    // son fond avant que l'amorcage ne continue.
+    kernel::gfx::Splash::Refresh();
     KTEST_EXPECT(screen.FillRect(0, 0, 4, 4,
                                  kernel::gfx::Pixel::FromXrgb(0x112233)).IsOk());
     KTEST_EXPECT(screen.FillRect(0, 0, 0, 4,

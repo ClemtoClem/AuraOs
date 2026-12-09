@@ -10,7 +10,10 @@
  * regrouper deux écritures en une, ou à les réordonner — et le périphérique ne
  * verra jamais ce que le pilote croit lui avoir dit.
  *
- * Toute projection passe donc par MemoryType::Device, sans exception possible.
+ * Toute projection de registres passe donc par MemoryType::Device. Une surface
+ * graphique fait exception explicitement : elle demande `Framebuffer`
+ * (write-combining) parce qu'elle est ecrite en masse et jamais relue par le
+ * processeur, mais elle reste projetee par le meme chemin.
  *
  * ## Écriture seule, appliquée par le compilateur
  * Certains registres ne doivent jamais être lus : le registre de données d'un
@@ -156,7 +159,7 @@ namespace kernel::memory {
         void Barrier() const { HAL::IO::Barrier(); }
 
         friend MemoryResult<MmioRegion> MapDevice(PhysicalAddress, std::uint64_t,
-                                                  const char*);
+                                                  const char*, MemoryAttributes);
 
     private:
         void Adopt(MmioRegion& other) {
@@ -186,10 +189,15 @@ namespace kernel::memory {
      *
      * @param label Nom affiché par le gestionnaire de fautes si un accès
      *              déborde ; sans lui, seul un numéro apparaîtrait.
+     * @param attributes Type memoire de la projection. Les registres gardent
+     *              `DeviceRegisters` ; une surface graphique peut demander
+     *              `Framebuffer` (write-combining) sans etre prise pour un
+     *              registre.
      */
-    [[nodiscard]] MemoryResult<MmioRegion> MapDevice(PhysicalAddress physical,
-                                                     std::uint64_t bytes,
-                                                     const char* label = "mmio");
+    [[nodiscard]] MemoryResult<MmioRegion> MapDevice(
+        PhysicalAddress physical, std::uint64_t bytes,
+        const char* label = "mmio",
+        MemoryAttributes attributes = Attributes::DeviceRegisters);
 
 }
  // namespace kernel::memory

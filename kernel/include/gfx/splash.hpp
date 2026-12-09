@@ -33,6 +33,10 @@ namespace kernel::gfx::Splash {
     /// Met a jour la barre et le libelle d'etape (0..100).
     void Advance(std::uint32_t percent, const char* label);
 
+    /// Redessine le fond et l'etat courant. Utile apres un test graphique qui a
+    /// couvert l'ecran avec sa propre image.
+    void Refresh();
+
     /// Termine la barre avant le passage au compositeur.
     void Finish();
 

@@ -210,6 +210,14 @@ void Advance(std::uint32_t percent, const char* label) {
     DrawProgress();
 }
 
+void Refresh() {
+    if (!g_visible) {
+        return;
+    }
+    DrawStatic();
+    DrawProgress();
+}
+
 void Finish() {
     if (!g_visible) {
         return;

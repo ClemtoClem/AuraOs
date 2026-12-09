@@ -165,6 +165,11 @@ namespace kernel::memory {
                 }
 
                 *entry = Format::MakeLeaf(target, attributes, level);
+                // Une ancienne traduction (souvent une grande page identite)
+                // peut encore etre cachee dans le TLB. Sans cette invalidation,
+                // les ecritures vers un MMIO recemment mappe partent vers la
+                // memoire physique ordinaire et l'ecran reste fige.
+                Format::InvalidatePage(current);
                 const std::uint64_t step = SizeAt(level);
                 current   += step;
                 target    += step;

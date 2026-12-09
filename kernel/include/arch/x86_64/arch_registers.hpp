@@ -64,6 +64,7 @@ namespace x86_64 {
     // ====================================================
 
     constexpr std::uint32_t MSR_EFER = 0xC0000080;
+    constexpr std::uint32_t MSR_IA32_PAT = 0x277;
 
     constexpr std::uint64_t EFER_SCE = 1ull << 0;  // System Call Extensions
     constexpr std::uint64_t EFER_LME = 1ull << 8;  // Long Mode Enable
