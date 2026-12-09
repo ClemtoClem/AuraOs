@@ -316,7 +316,8 @@ namespace {
         return true;
     }
 
-    void PruneAppWindows() {
+    bool PruneAppWindows() {
+        bool closed = false;
         for (AppWindow& app_window : g_app_windows) {
             if (!app_window.used) continue;
             const kernel::proc::Process* process =
@@ -326,8 +327,10 @@ namespace {
                 process->State() == kernel::proc::ProcessState::Failed) {
                 app::Release(app_window.pid);
                 CloseAppWindow(app_window);
+                closed = true;
             }
         }
+        return closed;
     }
 
     void DisplayService(kernel::proc::Process& process, void* argument) {
@@ -391,12 +394,42 @@ namespace {
                                        : gfx::VSyncMode::Disabled);
         bool failed_present = false;
         bool dirty = true;
+        bool full_damage = true;
+        bool has_damage = false;
+        gfx::Rect<std::int32_t> pending_damage{};
+
+        auto mark_full = [&full_damage]() { full_damage = true; };
+        auto mark_damage = [&](gfx::Rect<std::int32_t> rect) {
+            if (full_damage || rect.Empty()) {
+                return;
+            }
+            if (!has_damage) {
+                pending_damage = rect;
+                has_damage = true;
+                return;
+            }
+            const std::int32_t left =
+                rect.x < pending_damage.x ? rect.x : pending_damage.x;
+            const std::int32_t top =
+                rect.y < pending_damage.y ? rect.y : pending_damage.y;
+            const std::int32_t right =
+                rect.Right() > pending_damage.Right() ? rect.Right()
+                                                      : pending_damage.Right();
+            const std::int32_t bottom =
+                rect.Bottom() > pending_damage.Bottom() ? rect.Bottom()
+                                                        : pending_damage.Bottom();
+            pending_damage = gfx::Rect<std::int32_t>{left, top, right - left,
+                                                     bottom - top};
+        };
 
         LogLine("[display] boucle de composition\n");
         while (!process.StopRequested()) {
             kernel::proc::Message message;
             while (process.Box().TryReceive(message)) {
                 if (message.kind == kernel::proc::MessageKind::Input) {
+                    // Une entree peut changer un survol, un focus ou deplacer
+                    // une fenetre : seule une presentation complete est sure.
+                    mark_full();
                     if (message.a == static_cast<std::uint64_t>(InputKind::Key)) {
                         const auto flags = message.c;
                         const bool pressed = (flags & INPUT_PRESSED) != 0;
@@ -448,17 +481,25 @@ namespace {
                     }
                 } else if (message.kind == kernel::proc::MessageKind::AppOpen) {
                     if (OpenAppWindow(message)) {
+                        mark_full();
                         dirty = true;
                     } else {
                         LogLine("[display] fenetre applicative refusee\n");
                     }
                 } else if (message.kind == kernel::proc::MessageKind::AppDamage) {
+                    AppWindow* app_window = FindAppWindow(message.sender);
+                    if (app_window != nullptr && app_window->window != nullptr) {
+                        mark_damage(app_window->window->ContentBounds());
+                    } else {
+                        mark_full();
+                    }
                     dirty = true;
                 } else if (message.kind == kernel::proc::MessageKind::AppClose) {
                     AppWindow* app_window = FindAppWindow(message.sender);
                     if (app_window != nullptr) {
                         app::Release(message.sender);
                         CloseAppWindow(*app_window);
+                        mark_full();
                         dirty = true;
                     }
                 } else if (message.kind == kernel::proc::MessageKind::DeviceEvent) {
@@ -466,6 +507,7 @@ namespace {
                     notification.Append("peripheriques : ");
                     notification.AppendUnsigned(message.a);
                     desktop->SetNotification(notification.View());
+                    mark_full();
                     dirty = true;
                 }
             }
@@ -483,6 +525,7 @@ namespace {
                         pacer.Configure(settings.vsync
                                             ? gfx::VSyncMode::EveryRefresh
                                             : gfx::VSyncMode::Disabled);
+                        mark_full();
                         dirty = true;
                     } else {
                         settings = latest;
@@ -505,6 +548,9 @@ namespace {
                     if (!clock.Equals(displayed_clock.View())) {
                         displayed_clock.Assign(clock.View());
                         desktop->SetClock(clock.View());
+                        mark_damage(gfx::Rect<std::int32_t>{
+                            surface_width - 100, 0, 100,
+                            desktop->GetTheme().topbar_height});
                         dirty = true;
                     }
                 }
@@ -547,7 +593,15 @@ namespace {
                     }
                     desktop->SetProcessCount(processes);
                     desktop->SetDeviceCount(devices);
-                    PruneAppWindows();
+                    const bool closed = PruneAppWindows();
+                    if (closed) {
+                        mark_full();
+                    } else {
+                        const std::int32_t topbar =
+                            desktop->GetTheme().topbar_height;
+                        mark_damage(gfx::Rect<std::int32_t>{
+                            surface_width - 260, topbar + 10, 250, 200});
+                    }
                     dirty = true;
                 }
             }
@@ -555,14 +609,60 @@ namespace {
             if (dirty) {
                 desktop->Draw();
                 DrawLauncher(compositor, desktop->GetTheme());
-                const auto presented = kernel::sys::Present(
-                    pixels, static_cast<std::uint32_t>(surface_width),
-                    static_cast<std::uint32_t>(surface_height),
-                    static_cast<std::uint32_t>(surface_width * 4));
-                if (!presented.IsOk() && !failed_present) {
+
+                // Un chemin qui aurait oublie de marquer sa zone doit rester
+                // correct : on retombe alors sur une presentation complete.
+                if (!full_damage && !has_damage) {
+                    full_damage = true;
+                }
+
+                bool presented_ok = false;
+                if (full_damage) {
+                    const auto presented = kernel::sys::Present(
+                        pixels, static_cast<std::uint32_t>(surface_width),
+                        static_cast<std::uint32_t>(surface_height),
+                        static_cast<std::uint32_t>(surface_width * 4));
+                    presented_ok = presented.IsOk();
+                } else {
+                    std::int32_t left = pending_damage.x;
+                    std::int32_t top = pending_damage.y;
+                    std::int32_t right = pending_damage.Right();
+                    std::int32_t bottom = pending_damage.Bottom();
+                    if (left < 0) left = 0;
+                    if (top < 0) top = 0;
+                    if (right > surface_width) right = surface_width;
+                    if (bottom > surface_height) bottom = surface_height;
+                    if (left < right && top < bottom) {
+                        const kernel::sys::DisplayDamage damage{
+                            left, top, right - left, bottom - top};
+                        const auto presented = kernel::sys::PresentRegion(
+                            pixels, static_cast<std::uint32_t>(surface_width),
+                            static_cast<std::uint32_t>(surface_height),
+                            static_cast<std::uint32_t>(surface_width * 4),
+                            damage);
+                        presented_ok = presented.IsOk();
+                        if (!presented_ok) {
+                            // Une region refusee ne doit pas laisser l'ecran
+                            // desynchronise : repasser par l'image complete.
+                            const auto fallback = kernel::sys::Present(
+                                pixels,
+                                static_cast<std::uint32_t>(surface_width),
+                                static_cast<std::uint32_t>(surface_height),
+                                static_cast<std::uint32_t>(surface_width * 4));
+                            presented_ok = fallback.IsOk();
+                        }
+                    } else {
+                        presented_ok = true;
+                    }
+                }
+
+                if (!presented_ok && !failed_present) {
                     failed_present = true;
                     LogLine("[display] presentation impossible\n");
                 }
+                full_damage = false;
+                has_damage = false;
+                pending_damage = gfx::Rect<std::int32_t>{};
                 dirty = false;
                 pacer.MarkPresented(static_cast<std::uint64_t>(
                     kernel::sys::UptimeMs().value));
