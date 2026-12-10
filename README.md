@@ -6605,12 +6605,31 @@ aura> c.inc()
 aura> system.info()
 AuraOS - noyau bare-metal
 ...
+
+aura> const plafond = 3
+aura> var total = 0
+aura> for n in [1, 2, 3, 4] {
+...    if n == 3 { continue }
+...    total = total + n
+... }
+aura> total
+7
+
+aura> do { total = total - 1 } while total > 5
+aura> switch total { case 5 { "cinq" } case 6 { "six" } }
 ```
 
 Namespaces disponibles : `system`, `memory`, `file`, `directory`, `device`,
-`driver`, `disk`, `task`, `user`, `shell`, `mouse`, `date`. Fonctions natives :
-`echo`, `print`, `count`, `len`, `str`, `int`, `type`, `range`, `help`,
-`assert`.
+`driver`, `disk`, `task`, `user`, `shell`, `mouse`, `date`, `app`, `display`.
+Fonctions natives : `echo`, `print`, `count`, `len`, `str`, `int`, `type`,
+`range`, `help`, `assert`.
+
+Contrôle de flux : `var` (mutable), `const` (immuable), `for nom in liste`,
+`do { } while condition`, `break`, `continue`, `switch`/`case` sans
+fallthrough, et `xor` avec `^`. Les jetons `import`, `export`, `namespace`,
+`interface`, `implements`, `abstract`, `override`, `factory`, `static`,
+`async`, `await`, `enum`, `is` et `as` sont réservés pour les extensions
+ultérieures.
 
 #### Garanties de déterminisme
 
