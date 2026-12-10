@@ -56,6 +56,11 @@ namespace {
         {"range", Builtin::Range},
         {"help", Builtin::Help},
         {"assert", Builtin::Assert},
+        {"keys", Builtin::Keys},
+        {"values", Builtin::Values},
+        {"has", Builtin::Has},
+        {"join", Builtin::Join},
+        {"format", Builtin::Format},
     };
 
 } /* namespace */
@@ -514,6 +519,91 @@ bool Interpreter::ExecuteNode(NodeId node, Flow& flow) {
     }
     case NodeKind::Case:
         return Fail(node, "case hors d'un switch");
+    case NodeKind::NamespaceDecl: {
+        Value table;
+        if (!Lookup(statement.name, table)) {
+            if (!m_values.MakeTable(nullptr, 0, table) ||
+                !Bind(statement.name, table)) {
+                return Fail(node, "namespace impossible");
+            }
+        }
+        if (table.kind != ValueKind::Table) {
+            return Fail(node, "namespace en conflit avec une valeur");
+        }
+        PushFrame();
+        for (std::size_t index = 0; index < m_values.TableCount(table); ++index) {
+            const TableEntry entry = m_values.TableAt(table, index);
+            if (!Bind(entry.key, entry.value)) {
+                PopFrame();
+                return Fail(node, "namespace trop grand");
+            }
+        }
+        Flow inner = Flow::Normal;
+        if (!ExecuteList(statement.a, inner)) {
+            PopFrame();
+            return false;
+        }
+        Frame& frame = m_frames[m_frame_count - 1];
+        for (std::uint8_t index = 0; index < frame.count; ++index) {
+            if (!m_values.TableSet(table, frame.bindings[index].name,
+                                   frame.bindings[index].value)) {
+                PopFrame();
+                return Fail(node, "table de namespace pleine");
+            }
+        }
+        PopFrame();
+        return true;
+    }
+    case NodeKind::EnumDecl: {
+        Value table;
+        if (!m_values.MakeTable(nullptr, 0, table)) {
+            return Fail(node, "arena de tables pleine");
+        }
+        const NameId ordinal_name = m_names.Intern("ordinal");
+        const NameId value_name = m_names.Intern("value");
+        const NameId name_name = m_names.Intern("name");
+        const NameId values_name = m_names.Intern("values");
+        Value values[ValueArena::LIST_CAPACITY]{};
+        std::size_t value_count = 0;
+        std::int64_t next = 0;
+        NodeId current = statement.a;
+        while (current != INVALID_NODE) {
+            const Node& item = m_nodes.At(current);
+            std::int64_t ordinal = static_cast<std::int64_t>(value_count);
+            std::int64_t value = next;
+            if (item.a != INVALID_NODE) {
+                Value explicit_value;
+                if (!Evaluate(item.a, explicit_value) ||
+                    explicit_value.kind != ValueKind::Int) {
+                    return Fail(current, "valeur d'enum entiere attendue");
+                }
+                value = explicit_value.number;
+            }
+            Value member;
+            TableEntry entries[3]{};
+            entries[0] = TableEntry{ordinal_name, Value::Int(ordinal)};
+            entries[1] = TableEntry{value_name, Value::Int(value)};
+            if (!MakeText(m_names.At(item.name), entries[2].value)) {
+                return Fail(current, "arena de textes pleine");
+            }
+            entries[2].key = name_name;
+            if (!m_values.MakeTable(entries, 3, member) ||
+                !m_values.TableSet(table, item.name, member) ||
+                value_count >= ValueArena::LIST_CAPACITY) {
+                return Fail(current, "enum trop grand");
+            }
+            values[value_count++] = member;
+            next = value + 1;
+            current = item.next;
+        }
+        Value value_list;
+        if (!m_values.MakeList(values, value_count, value_list) ||
+            !m_values.TableSet(table, values_name, value_list) ||
+            !Bind(statement.name, table)) {
+            return Fail(node, "enum impossible");
+        }
+        return true;
+    }
     case NodeKind::Break:
         flow = Flow::Break;
         return true;
@@ -590,6 +680,7 @@ bool Interpreter::DefineClass(NodeId node) {
     klass.parent_name = declaration.d;
     klass.used = true;
     klass.parent = -1;
+    klass.abstract = declaration.b != 0;
 
     if (declaration.d != INVALID_NAME) {
         Value parent;
@@ -602,22 +693,43 @@ bool Interpreter::DefineClass(NodeId node) {
     NodeId member = declaration.a;
     while (member != INVALID_NODE) {
         const Node& item = m_nodes.At(member);
+        const bool is_static = item.number != 0;
         if (item.kind == NodeKind::FunctionDecl) {
-            if (klass.method_count >= MAX_METHODS) {
-                return Fail(member, "trop de methodes dans la classe");
-            }
             std::uint16_t function = 0;
             if (!DefineFunction(member, function)) {
                 return false;
             }
-            klass.methods[klass.method_count++] =
-                MethodDefinition{item.name, function};
-        } else if (item.kind == NodeKind::Let) {
-            if (klass.field_count >= MAX_FIELDS) {
-                return Fail(member, "trop de champs dans la classe");
+            if (is_static) {
+                if (klass.static_method_count >= MAX_METHODS) {
+                    return Fail(member, "trop de methodes statiques");
+                }
+                klass.static_methods[klass.static_method_count++] =
+                    MethodDefinition{item.name, function};
+            } else {
+                if (klass.method_count >= MAX_METHODS) {
+                    return Fail(member, "trop de methodes dans la classe");
+                }
+                klass.methods[klass.method_count++] =
+                    MethodDefinition{item.name, function};
             }
-            klass.fields[klass.field_count++] =
-                FieldDefinition{item.name, item.a};
+        } else if (item.kind == NodeKind::Let) {
+            if (is_static) {
+                if (klass.static_field_count >= MAX_FIELDS) {
+                    return Fail(member, "trop de champs statiques");
+                }
+                Value initial = Value::Nil();
+                if (item.a != INVALID_NODE && !Evaluate(item.a, initial)) {
+                    return false;
+                }
+                klass.static_fields[klass.static_field_count++] =
+                    ClassDefinition::StaticField{item.name, initial};
+            } else {
+                if (klass.field_count >= MAX_FIELDS) {
+                    return Fail(member, "trop de champs dans la classe");
+                }
+                klass.fields[klass.field_count++] =
+                    FieldDefinition{item.name, item.a};
+            }
         } else {
             return Fail(member, "membre de classe invalide");
         }
@@ -662,6 +774,8 @@ bool Interpreter::Evaluate(NodeId node, Value& value) {
         return true;
     case NodeKind::ListLiteral:
         return EvaluateList(node, value);
+    case NodeKind::TableLiteral:
+        return EvaluateTable(node, value);
     case NodeKind::Member:
         return EvaluateMember(node, value);
     case NodeKind::Index: {
@@ -669,6 +783,20 @@ bool Interpreter::Evaluate(NodeId node, Value& value) {
         Value index;
         if (!Evaluate(expression.a, object) || !Evaluate(expression.b, index)) {
             return false;
+        }
+        if (object.kind == ValueKind::Table) {
+            NameId key = INVALID_NAME;
+            if (index.kind == ValueKind::Text) {
+                key = m_names.Intern(m_values.Text(index));
+            } else if (index.kind == ValueKind::Int) {
+                core::BasicText<32> text;
+                text.AppendSigned(index.number);
+                key = m_names.Intern(text.View());
+            }
+            if (key == INVALID_NAME || !m_values.TableGet(object, key, value)) {
+                value = Value::Nil();
+            }
+            return true;
         }
         if (index.kind != ValueKind::Int) {
             return Fail(node, "index entier attendu");
@@ -696,6 +824,14 @@ bool Interpreter::Evaluate(NodeId node, Value& value) {
         return EvaluateBinary(node, value);
     case NodeKind::Assign:
         return EvaluateAssignment(node, value);
+    case NodeKind::Lambda: {
+        std::uint16_t function = 0;
+        if (!DefineFunction(node, function)) {
+            return false;
+        }
+        value = Value::Function(function);
+        return true;
+    }
     case NodeKind::NewClass: {
         Value klass;
         if (!Lookup(expression.name, klass) || klass.kind != ValueKind::Class) {
@@ -737,7 +873,26 @@ bool Interpreter::EvaluateMember(NodeId node, Value& value) {
                 return true;
             }
         }
-        return Fail(node, "champ inconnu");
+        value = Value::Nil();
+        return true;
+    }
+    if (object.kind == ValueKind::Table) {
+        if (m_values.TableGet(object, member.name, value)) {
+            return true;
+        }
+        value = Value::Nil();
+        return true;
+    }
+    if (object.kind == ValueKind::Class) {
+        if (FindStaticField(object.index, member.name, value)) {
+            return true;
+        }
+        std::uint16_t function = 0;
+        if (FindStaticMethod(object.index, member.name, function)) {
+            value = Value::Function(function);
+            return true;
+        }
+        return Fail(node, "membre statique inconnu");
     }
     if (object.kind == ValueKind::Text && (name == core::StringView{"length"} ||
                                            name == core::StringView{"size"})) {
@@ -770,8 +925,7 @@ bool Interpreter::EvaluateUnary(NodeId node, Value& value) {
     return true;
 }
 
-bool Interpreter::EvaluateBinary(NodeId node, Value& value) {
-    const Node& expression = m_nodes.At(node);
+bool Interpreter::EvaluateBinary(NodeId node, Value& value) {    const Node& expression = m_nodes.At(node);
     const auto op = static_cast<TokenType>(expression.c);
 
     if (op == TokenType::Pipe) {
@@ -849,9 +1003,32 @@ bool Interpreter::EvaluateBinary(NodeId node, Value& value) {
         return true;
     }
 
+    if (op == TokenType::Is || op == TokenType::As) {
+        if (right.kind != ValueKind::Class) {
+            return Fail(node, "classe attendue a droite de is/as");
+        }
+        std::uint16_t class_index = 0xFFFFu;
+        if (left.kind == ValueKind::Object) {
+            class_index = m_values.Object(left).class_index;
+        } else if (left.kind == ValueKind::Class) {
+            class_index = left.index;
+        }
+        const bool derived =
+            class_index != 0xFFFFu &&
+            DerivesFrom(class_index, static_cast<std::uint16_t>(right.index));
+        if (op == TokenType::Is) {
+            value = Value::Bool(derived);
+            return true;
+        }
+        if (!derived) {
+            return Fail(node, "conversion as impossible");
+        }
+        value = left;
+        return true;
+    }
+
     if (op == TokenType::Less || op == TokenType::LessEqual ||
-        op == TokenType::Greater || op == TokenType::GreaterEqual) {
-        int comparison = 0;
+        op == TokenType::Greater || op == TokenType::GreaterEqual) {        int comparison = 0;
         if (left.kind == ValueKind::Int && right.kind == ValueKind::Int) {
             comparison = left.number < right.number ? -1
                                                      : (left.number > right.number ? 1 : 0);
@@ -868,6 +1045,39 @@ bool Interpreter::EvaluateBinary(NodeId node, Value& value) {
         default: result = comparison >= 0; break;
         }
         value = Value::Bool(result);
+        return true;
+    }
+
+    if (op == TokenType::Concat) {
+        Value left_text;
+        Value right_text;
+        if (!ToText(left, left_text) || !ToText(right, right_text)) {
+            return Fail(node, "concatenation impossible");
+        }
+        core::BasicText<256> text;
+        text.Append(m_values.Text(left_text));
+        text.Append(m_values.Text(right_text));
+        return MakeText(text.View(), value)
+                   ? true
+                   : Fail(node, "arena de textes pleine");
+    }
+
+    if (op == TokenType::PowBinary) {
+        if (left.kind != ValueKind::Int || right.kind != ValueKind::Int ||
+            right.number < 0) {
+            return Fail(node, "puissance entiere positive attendue");
+        }
+        std::int64_t result = 1;
+        std::int64_t base = left.number;
+        std::int64_t exponent = right.number;
+        while (exponent > 0) {
+            if ((exponent & 1) != 0) {
+                result *= base;
+            }
+            base *= base;
+            exponent >>= 1;
+        }
+        value = Value::Int(result);
         return true;
     }
 
@@ -956,6 +1166,16 @@ bool Interpreter::EvaluateAssignment(NodeId node, Value& value) {
         if (!Evaluate(assignment.b, value)) {
             return false;
         }
+        if (object.kind == ValueKind::Table) {
+            return m_values.TableSet(object, target.name, value)
+                       ? true
+                       : Fail(node, "table pleine");
+        }
+        if (object.kind == ValueKind::Class) {
+            return SetStaticField(object.index, target.name, value)
+                       ? true
+                       : Fail(node, "champ statique inconnu");
+        }
         if (object.kind != ValueKind::Object) {
             return Fail(node, "affectation de champ sur un non-objet");
         }
@@ -981,6 +1201,22 @@ bool Interpreter::EvaluateAssignment(NodeId node, Value& value) {
         }
         if (!Evaluate(assignment.b, value)) {
             return false;
+        }
+        if (object.kind == ValueKind::Table) {
+            NameId key = INVALID_NAME;
+            if (index.kind == ValueKind::Text) {
+                key = m_names.Intern(m_values.Text(index));
+            } else if (index.kind == ValueKind::Int) {
+                core::BasicText<32> text;
+                text.AppendSigned(index.number);
+                key = m_names.Intern(text.View());
+            }
+            if (key == INVALID_NAME) {
+                return Fail(node, "cle de table invalide");
+            }
+            return m_values.TableSet(object, key, value)
+                       ? true
+                       : Fail(node, "table pleine");
         }
         if (index.kind != ValueKind::Int || object.kind != ValueKind::List) {
             return Fail(node, "affectation d'index invalide");
@@ -1033,6 +1269,28 @@ bool Interpreter::EvaluateList(NodeId node, Value& value) {
                : Fail(node, "arena de listes pleine");
 }
 
+bool Interpreter::EvaluateTable(NodeId node, Value& value) {
+    const Node& table = m_nodes.At(node);
+    TableEntry entries[TableNode::MAX_ENTRIES]{};
+    std::size_t count = 0;
+    NodeId current = table.a;
+    while (current != INVALID_NODE) {
+        if (count >= TableNode::MAX_ENTRIES) {
+            return Fail(node, "table trop longue");
+        }
+        const Node& item = m_nodes.At(current);
+        if (!Evaluate(item.a, entries[count].value)) {
+            return false;
+        }
+        entries[count].key = item.name;
+        ++count;
+        current = item.next;
+    }
+    return m_values.MakeTable(entries, count, value)
+               ? true
+               : Fail(node, "arena de tables pleine");
+}
+
 // ============================================================================
 // APPELS
 // ============================================================================
@@ -1060,6 +1318,27 @@ bool Interpreter::EvaluateCall(NodeId node, Value& value) {
             return false;
         }
         const core::StringView method = m_names.At(member->name);
+        if (object.kind == ValueKind::Super) {
+            return CallSuperMethod(object, method, arguments, count, value);
+        }
+        if (object.kind == ValueKind::Class) {
+            const NameId method_name = m_names.Find(method);
+            if (method_name == INVALID_NAME) {
+                return Fail(node, "methode statique inconnue");
+            }
+            return CallStaticMethod(object.index, method_name, arguments, count,
+                                    value);
+        }
+        if (object.kind == ValueKind::Table) {
+            Value callee;
+            const NameId method_name = m_names.Find(method);
+            if (method_name == INVALID_NAME ||
+                !m_values.TableGet(object, method_name, callee) ||
+                !callee.IsCallable()) {
+                return Fail(node, "membre de table non appelable");
+            }
+            return CallValue(callee, arguments, count, value);
+        }
         if (object.kind == ValueKind::Namespace) {
             return CallNative(object.Native(), method, arguments, count, value);
         }
@@ -1140,6 +1419,9 @@ bool Interpreter::Instantiate(std::uint16_t class_index, const Value* arguments,
     if (class_index >= m_class_count || !m_classes[class_index].used) {
         return Fail("classe inconnue");
     }
+    if (m_classes[class_index].abstract) {
+        return Fail("classe abstraite : instanciation interdite");
+    }
 
     Value object;
     if (!m_values.MakeObject(static_cast<std::uint8_t>(class_index), object)) {
@@ -1194,11 +1476,17 @@ bool Interpreter::Instantiate(std::uint16_t class_index, const Value* arguments,
 
     const NameId init_name = m_names.Intern("init");
     std::uint16_t init_function = 0;
-    if (FindMethod(class_index, init_name, init_function)) {
+    std::uint16_t init_owner = 0;
+    if (FindMethod(class_index, init_name, init_function, &init_owner)) {
         const FunctionDefinition& function = m_functions[init_function];
         if (count > function.parameter_count) {
             PopFrame();
             return Fail("trop d'arguments pour init");
+        }
+        const NameId super_name = m_names.Intern("super");
+        if (!Bind(super_name, Value::Super(object.index, init_owner))) {
+            PopFrame();
+            return Fail("trop de variables locales");
         }
         NodeId parameter = function.parameters;
         std::size_t index = 0;
@@ -1223,8 +1511,83 @@ bool Interpreter::Instantiate(std::uint16_t class_index, const Value* arguments,
     return true;
 }
 
+bool Interpreter::FindStaticMethod(std::uint16_t class_index, NameId name,
+                                   std::uint16_t& function) const {
+    std::int16_t current = static_cast<std::int16_t>(class_index);
+    std::size_t guard = 0;
+    while (current >= 0 && guard++ < MAX_CLASSES) {
+        const ClassDefinition& klass = m_classes[static_cast<std::uint16_t>(current)];
+        for (std::uint8_t index = 0; index < klass.static_method_count; ++index) {
+            if (klass.static_methods[index].name == name) {
+                function = klass.static_methods[index].function;
+                return true;
+            }
+        }
+        current = klass.parent;
+    }
+    return false;
+}
+
+bool Interpreter::FindStaticField(std::uint16_t class_index, NameId name,
+                                  Value& value) const {
+    std::int16_t current = static_cast<std::int16_t>(class_index);
+    std::size_t guard = 0;
+    while (current >= 0 && guard++ < MAX_CLASSES) {
+        const ClassDefinition& klass = m_classes[static_cast<std::uint16_t>(current)];
+        for (std::uint8_t index = 0; index < klass.static_field_count; ++index) {
+            if (klass.static_fields[index].name == name) {
+                value = klass.static_fields[index].value;
+                return true;
+            }
+        }
+        current = klass.parent;
+    }
+    return false;
+}
+
+bool Interpreter::SetStaticField(std::uint16_t class_index, NameId name,
+                                 Value value) {
+    std::int16_t current = static_cast<std::int16_t>(class_index);
+    std::size_t guard = 0;
+    while (current >= 0 && guard++ < MAX_CLASSES) {
+        ClassDefinition& klass = m_classes[static_cast<std::uint16_t>(current)];
+        for (std::uint8_t index = 0; index < klass.static_field_count; ++index) {
+            if (klass.static_fields[index].name == name) {
+                klass.static_fields[index].value = value;
+                return true;
+            }
+        }
+        current = klass.parent;
+    }
+    return false;
+}
+
+bool Interpreter::CallStaticMethod(std::uint16_t class_index, NameId name,
+                                   const Value* arguments, std::size_t count,
+                                   Value& result) {
+    std::uint16_t function = 0;
+    if (!FindStaticMethod(class_index, name, function)) {
+        return Fail("methode statique inconnue");
+    }
+    return CallFunction(function, arguments, count, result);
+}
+
+bool Interpreter::DerivesFrom(std::uint16_t class_index,
+                              std::uint16_t target) const {
+    std::int16_t current = static_cast<std::int16_t>(class_index);
+    std::size_t guard = 0;
+    while (current >= 0 && guard++ < MAX_CLASSES) {
+        if (static_cast<std::uint16_t>(current) == target) {
+            return true;
+        }
+        current = m_classes[static_cast<std::uint16_t>(current)].parent;
+    }
+    return false;
+}
+
 bool Interpreter::FindMethod(std::uint16_t class_index, NameId name,
-                             std::uint16_t& function) const {
+                             std::uint16_t& function,
+                             std::uint16_t* owner) const {
     std::int16_t current = static_cast<std::int16_t>(class_index);
     std::size_t guard = 0;
     while (current >= 0 && guard++ < MAX_CLASSES) {
@@ -1232,12 +1595,71 @@ bool Interpreter::FindMethod(std::uint16_t class_index, NameId name,
         for (std::uint8_t index = 0; index < klass.method_count; ++index) {
             if (klass.methods[index].name == name) {
                 function = klass.methods[index].function;
+                if (owner != nullptr) {
+                    *owner = static_cast<std::uint16_t>(current);
+                }
                 return true;
             }
         }
         current = klass.parent;
     }
     return false;
+}
+
+bool Interpreter::CallSuperMethod(Value super, core::StringView method,
+                                  const Value* arguments, std::size_t count,
+                                  Value& result) {
+    if (super.kind != ValueKind::Super ||
+        super.aux >= m_class_count) {
+        return Fail("super invalide");
+    }
+    const ClassDefinition& owner_class = m_classes[super.aux];
+    if (owner_class.parent < 0) {
+        return Fail("super sans classe parente");
+    }
+    const NameId method_name = m_names.Find(method);
+    if (method_name == INVALID_NAME) {
+        return Fail("methode de super inconnue");
+    }
+    std::uint16_t function = 0;
+    std::uint16_t defining = 0;
+    if (!FindMethod(static_cast<std::uint16_t>(owner_class.parent), method_name,
+                    function, &defining)) {
+        return Fail("methode de super inconnue");
+    }
+    const FunctionDefinition& definition = m_functions[function];
+    if (count > definition.parameter_count) {
+        return Fail("trop d'arguments pour la methode de super");
+    }
+    PushFrame();
+    const NameId self_name = m_names.Intern("this");
+    const NameId super_name = m_names.Intern("super");
+    if (!Bind(self_name, Value::Object(super.index)) ||
+        !Bind(super_name, Value::Super(super.index, defining))) {
+        PopFrame();
+        return Fail("trop de variables locales");
+    }
+    NodeId parameter = definition.parameters;
+    std::size_t index = 0;
+    while (parameter != INVALID_NODE) {
+        const Node& parameter_node = m_nodes.At(parameter);
+        if (!Bind(parameter_node.name,
+                  index < count ? arguments[index] : Value::Nil())) {
+            PopFrame();
+            return Fail("trop de variables locales");
+        }
+        ++index;
+        parameter = parameter_node.next;
+    }
+    Flow flow = Flow::Normal;
+    if (!ExecuteList(definition.body, flow)) {
+        PopFrame();
+        return false;
+    }
+    result = flow == Flow::Return ? m_return_value : Value::Nil();
+    m_return_value = Value::Nil();
+    PopFrame();
+    return true;
 }
 
 bool Interpreter::HasField(Value object, NameId name, std::size_t& index) const {
@@ -1322,7 +1744,70 @@ bool Interpreter::CallValueMethod(Value object, core::StringView method,
             }
             return m_values.MakeList(items, item_count, result);
         }
+        if (method == core::StringView{"sub"} ||
+            method == core::StringView{"substring"}) {
+            if (!has || arguments[0].kind != ValueKind::Int) {
+                return Fail("sub attend un index entier");
+            }
+            std::int64_t start = arguments[0].number;
+            if (start < 0) start = 0;
+            if (start > static_cast<std::int64_t>(text.Size())) {
+                start = static_cast<std::int64_t>(text.Size());
+            }
+            std::int64_t length = static_cast<std::int64_t>(text.Size()) - start;
+            if (count > 1 && arguments[1].kind == ValueKind::Int) {
+                length = arguments[1].number - start;
+            }
+            if (length < 0) length = 0;
+            const std::int64_t available =
+                static_cast<std::int64_t>(text.Size()) - start;
+            if (length > available) length = available;
+            return MakeText(
+                text.Sub(static_cast<std::size_t>(start),
+                         static_cast<std::size_t>(length)),
+                result);
+        }
         return Fail("methode de texte inconnue");
+    }
+
+    if (object.kind == ValueKind::Table) {
+        if (method == core::StringView{"length"} || method == core::StringView{"size"} ||
+            method == core::StringView{"count"}) {
+            result = Value::Int(
+                static_cast<std::int64_t>(m_values.TableCount(object)));
+            return true;
+        }
+        if (method == core::StringView{"has"}) {
+            if (!has || arguments[0].kind != ValueKind::Text) {
+                return Fail("has attend une cle texte");
+            }
+            const NameId key = m_names.Find(m_values.Text(arguments[0]));
+            Value ignored;
+            result = Value::Bool(key != INVALID_NAME &&
+                                 m_values.TableGet(object, key, ignored));
+            return true;
+        }
+        if (method == core::StringView{"keys"} ||
+            method == core::StringView{"values"}) {
+            Value items[ValueArena::LIST_CAPACITY]{};
+            std::size_t item_count = 0;
+            const std::size_t table_count = m_values.TableCount(object);
+            for (std::size_t index = 0;
+                 index < table_count && item_count < ValueArena::LIST_CAPACITY;
+                 ++index) {
+                const TableEntry entry = m_values.TableAt(object, index);
+                if (method == core::StringView{"keys"}) {
+                    if (!MakeText(m_names.At(entry.key), items[item_count])) {
+                        return Fail("arena de textes pleine");
+                    }
+                } else {
+                    items[item_count] = entry.value;
+                }
+                ++item_count;
+            }
+            return m_values.MakeList(items, item_count, result);
+        }
+        return Fail("methode de table inconnue");
     }
 
     if (object.kind == ValueKind::List) {
@@ -1394,7 +1879,8 @@ bool Interpreter::CallValueMethod(Value object, core::StringView method,
         }
         const ObjectNode& instance = m_values.Object(object);
         std::uint16_t function = 0;
-        if (!FindMethod(instance.class_index, method_name, function)) {
+        std::uint16_t owner = 0;
+        if (!FindMethod(instance.class_index, method_name, function, &owner)) {
             return Fail("methode inconnue");
         }
         const FunctionDefinition& definition = m_functions[function];
@@ -1403,7 +1889,9 @@ bool Interpreter::CallValueMethod(Value object, core::StringView method,
         }
         PushFrame();
         const NameId self_name = m_names.Intern("this");
-        if (!Bind(self_name, object)) {
+        const NameId super_name = m_names.Intern("super");
+        if (!Bind(self_name, object) ||
+            !Bind(super_name, Value::Super(object.index, owner))) {
             PopFrame();
             return Fail("trop de variables locales");
         }
@@ -1478,6 +1966,8 @@ bool Interpreter::CallBuiltin(Builtin builtin, const Value* arguments,
         std::int64_t length = 0;
         if (value.kind == ValueKind::List) {
             length = static_cast<std::int64_t>(m_values.Count(value));
+        } else if (value.kind == ValueKind::Table) {
+            length = static_cast<std::int64_t>(m_values.TableCount(value));
         } else if (value.kind == ValueKind::Text) {
             length = static_cast<std::int64_t>(m_values.Text(value).Size());
         } else if (value.kind == ValueKind::Object) {
@@ -1567,6 +2057,87 @@ bool Interpreter::CallBuiltin(Builtin builtin, const Value* arguments,
         result = Value::Nil();
         return true;
     }
+    case Builtin::Keys:
+    case Builtin::Values: {
+        if (count == 0 || arguments[0].kind != ValueKind::Table) {
+            return Fail("keys/values attendent une table");
+        }
+        Value items[ValueArena::LIST_CAPACITY]{};
+        std::size_t item_count = 0;
+        const std::size_t table_count = m_values.TableCount(arguments[0]);
+        for (std::size_t index = 0;
+             index < table_count && item_count < ValueArena::LIST_CAPACITY;
+             ++index) {
+            const TableEntry entry = m_values.TableAt(arguments[0], index);
+            if (builtin == Builtin::Keys) {
+                if (!MakeText(m_names.At(entry.key), items[item_count])) {
+                    return Fail("arena de textes pleine");
+                }
+            } else {
+                items[item_count] = entry.value;
+            }
+            ++item_count;
+        }
+        return m_values.MakeList(items, item_count, result)
+                   ? true
+                   : Fail("arena de listes pleine");
+    }
+    case Builtin::Has: {
+        if (count < 2 || arguments[0].kind != ValueKind::Table ||
+            arguments[1].kind != ValueKind::Text) {
+            return Fail("has attend une table et une cle texte");
+        }
+        const NameId key = m_names.Find(m_values.Text(arguments[1]));
+        Value ignored;
+        result = Value::Bool(key != INVALID_NAME &&
+                             m_values.TableGet(arguments[0], key, ignored));
+        return true;
+    }
+    case Builtin::Join: {
+        if (count == 0 || arguments[0].kind != ValueKind::List) {
+            return Fail("join attend une liste");
+        }
+        core::BasicText<256> separator;
+        if (count > 1) {
+            Value text;
+            if (!ToText(arguments[1], text)) return false;
+            separator.Append(m_values.Text(text));
+        }
+        core::BasicText<256> joined;
+        const std::size_t list_count = m_values.Count(arguments[0]);
+        for (std::size_t index = 0; index < list_count; ++index) {
+            if (index != 0) joined.Append(separator.View());
+            Value item;
+            if (!ToText(m_values.At(arguments[0], index), item)) return false;
+            joined.Append(m_values.Text(item));
+            if (joined.Size() > 220) break;
+        }
+        return MakeText(joined.View(), result);
+    }
+    case Builtin::Format: {
+        if (count == 0 || arguments[0].kind != ValueKind::Text) {
+            return Fail("format attend un texte");
+        }
+        const core::StringView format = m_values.Text(arguments[0]);
+        core::BasicText<256> output;
+        std::size_t argument = 1;
+        for (std::size_t index = 0; index < format.Size(); ++index) {
+            if (format[index] == '{' && index + 1 < format.Size() &&
+                format[index + 1] == '}') {
+                if (argument < count) {
+                    Value text;
+                    if (!ToText(arguments[argument], text)) return false;
+                    output.Append(m_values.Text(text));
+                    ++argument;
+                }
+                ++index;
+                continue;
+            }
+            output.Append(format[index]);
+            if (output.Size() > 220) break;
+        }
+        return MakeText(output.View(), result);
+    }
     }
     return Fail("fonction native inconnue");
 }
@@ -1581,7 +2152,7 @@ bool Interpreter::ToText(Value value, Value& text) {
         return true;
     }
     core::BasicText<256> description;
-    if (!Describe(m_values, value, description)) {
+    if (!Describe(m_values, m_names, value, description)) {
         return Fail("valeur non convertible");
     }
     return MakeText(description.View(), text);

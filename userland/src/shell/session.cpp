@@ -63,7 +63,8 @@ bool Session::ExecuteLine(core::StringView line, core::Text& output) {
         const lang::Value result = m_interpreter->LastResult();
         if (!result.IsNil()) {
             core::BasicText<256> description;
-            (void)lang::Describe(m_interpreter->Arena(), result, description);
+            (void)lang::Describe(m_interpreter->Arena(),
+                                 m_interpreter->Names(), result, description);
             output.Append(description.View());
             output.Append('\n');
         }

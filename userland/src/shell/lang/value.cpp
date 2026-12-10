@@ -55,12 +55,14 @@ const char* KindName(ValueKind kind) {
     case ValueKind::Int: return "int";
     case ValueKind::Text: return "text";
     case ValueKind::List: return "list";
+    case ValueKind::Table: return "table";
     case ValueKind::Object: return "object";
     case ValueKind::Function: return "function";
     case ValueKind::Class: return "class";
     case ValueKind::Namespace: return "namespace";
     case ValueKind::NativeMethod: return "native";
     case ValueKind::Builtin: return "builtin";
+    case ValueKind::Super: return "super";
     }
     return "?";
 }
@@ -118,6 +120,10 @@ void ValueArena::Reset() {
         list.used = false;
         list.count = 0;
     }
+    m_table_count = 0;
+    for (auto& table : m_tables) {
+        table = TableNode{};
+    }
     m_object_count = 0;
 }
 
@@ -154,8 +160,22 @@ bool ValueArena::MakeList(const Value* items, std::size_t count, Value& value) {
     return true;
 }
 
-bool ValueArena::MakeObject(std::uint8_t class_index, Value& value) {
-    if (m_object_count >= MAX_OBJECT) {
+bool ValueArena::MakeTable(const TableEntry* entries, std::size_t count,
+                           Value& value) {
+    if (m_table_count >= MAX_TABLE || count > TableNode::MAX_ENTRIES) {
+        return false;
+    }
+    TableNode& node = m_tables[m_table_count];
+    node = TableNode{};
+    node.count = static_cast<std::uint8_t>(count);
+    for (std::size_t index = 0; index < count; ++index) {
+        node.entries[index] = entries[index];
+    }
+    value = Value::Table(m_table_count++);
+    return true;
+}
+
+bool ValueArena::MakeObject(std::uint8_t class_index, Value& value) {    if (m_object_count >= MAX_OBJECT) {
         return false;
     }
     ObjectNode& node = m_objects[m_object_count];
@@ -179,6 +199,58 @@ ObjectNode& ValueArena::MutableObject(Value value) {
 
 const ObjectNode& ValueArena::Object(Value value) const {
     return m_objects[value.index];
+}
+
+const TableNode& ValueArena::Table(Value value) const {
+    return m_tables[value.index];
+}
+
+bool ValueArena::TableGet(Value table, NameId key, Value& value) const {
+    if (table.kind != ValueKind::Table || table.index >= m_table_count) {
+        return false;
+    }
+    const TableNode& node = m_tables[table.index];
+    for (std::uint8_t index = 0; index < node.count; ++index) {
+        if (node.entries[index].key == key) {
+            value = node.entries[index].value;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ValueArena::TableSet(Value table, NameId key, Value value) {
+    if (table.kind != ValueKind::Table || table.index >= m_table_count ||
+        key == INVALID_NAME) {
+        return false;
+    }
+    TableNode& node = m_tables[table.index];
+    for (std::uint8_t index = 0; index < node.count; ++index) {
+        if (node.entries[index].key == key) {
+            node.entries[index].value = value;
+            return true;
+        }
+    }
+    if (node.count >= TableNode::MAX_ENTRIES) {
+        return false;
+    }
+    node.entries[node.count++] = TableEntry{key, value};
+    return true;
+}
+
+std::size_t ValueArena::TableCount(Value table) const {
+    if (table.kind != ValueKind::Table || table.index >= m_table_count) {
+        return 0;
+    }
+    return m_tables[table.index].count;
+}
+
+TableEntry ValueArena::TableAt(Value table, std::size_t index) const {
+    if (table.kind != ValueKind::Table || table.index >= m_table_count) {
+        return TableEntry{};
+    }
+    const TableNode& node = m_tables[table.index];
+    return index < node.count ? node.entries[index] : TableEntry{};
 }
 
 bool ValueArena::Push(Value list, Value item) {
@@ -224,7 +296,8 @@ std::size_t ValueArena::Count(Value list) const {
 // CONVERSIONS
 // ============================================================================
 
-bool Describe(const ValueArena& arena, Value value, core::BasicText<256>& output) {
+bool Describe(const ValueArena& arena, const NamePool& names, Value value,
+              core::BasicText<256>& output) {
     output.Clear();
     switch (value.kind) {
     case ValueKind::Nil:
@@ -247,7 +320,7 @@ bool Describe(const ValueArena& arena, Value value, core::BasicText<256>& output
                 output.Append(", ");
             }
             core::BasicText<256> item;
-            (void)Describe(arena, arena.At(value, index), item);
+            (void)Describe(arena, names, arena.At(value, index), item);
             output.Append(item.View());
             if (output.Size() > 220) {
                 output.Append("...");
@@ -257,8 +330,34 @@ bool Describe(const ValueArena& arena, Value value, core::BasicText<256>& output
         output.Append(']');
         return true;
     }
+    case ValueKind::Table: {
+        output.Append('{');
+        const std::size_t count = arena.TableCount(value);
+        for (std::size_t index = 0; index < count; ++index) {
+            if (index != 0) {
+                output.Append(", ");
+            }
+            const TableEntry entry = arena.TableAt(value, index);
+            output.Append(names.At(entry.key));
+            output.Append(": ");
+            core::BasicText<256> item;
+            (void)Describe(arena, names, entry.value, item);
+            output.Append(item.View());
+            if (output.Size() > 220) {
+                output.Append("...");
+                break;
+            }
+        }
+        output.Append('}');
+        return true;
+    }
     case ValueKind::Object:
         output.Append("<object #");
+        output.AppendUnsigned(value.index);
+        output.Append('>');
+        return true;
+    case ValueKind::Super:
+        output.Append("<super #");
         output.AppendUnsigned(value.index);
         output.Append('>');
         return true;
@@ -317,6 +416,8 @@ bool ValuesEqual(const ValueArena& arena, Value left, Value right) {
         }
         return true;
     }
+    case ValueKind::Table:
+        return left.index == right.index;
     default:
         return left.index == right.index;
     }
@@ -334,6 +435,8 @@ bool Truthy(const ValueArena& arena, Value value) {
         return !arena.Text(value).Empty();
     case ValueKind::List:
         return arena.Count(value) != 0;
+    case ValueKind::Table:
+        return arena.TableCount(value) != 0;
     default:
         return true;
     }

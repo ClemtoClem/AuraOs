@@ -14,6 +14,7 @@ namespace {
         {"var", TokenType::Var},
         {"const", TokenType::Const},
         {"fn", TokenType::Fn},
+        {"func", TokenType::Fn},
         {"class", TokenType::Class},
         {"extends", TokenType::Extends},
         {"if", TokenType::If},
@@ -32,6 +33,20 @@ namespace {
         {"false", TokenType::False},
         {"nil", TokenType::Nil},
         {"this", TokenType::This},
+        {"super", TokenType::Super},
+        {"static", TokenType::Static},
+        {"factory", TokenType::Factory},
+        {"export", TokenType::Export},
+        {"abstract", TokenType::Abstract},
+        {"enum", TokenType::Enum},
+        {"namespace", TokenType::Namespace},
+        {"and", TokenType::AndBinary},
+        {"or", TokenType::OrBinary},
+        {"not", TokenType::Not},
+        {"xor", TokenType::XorBinary},
+        {"is", TokenType::Is},
+        {"as", TokenType::As},
+        {"implements", TokenType::Implements},
     };
 
 } /* namespace */
@@ -103,6 +118,33 @@ bool Lexer::Scan() {
             }
             continue;
         }
+        if (character == '/' && m_index + 1 < m_source.Size() &&
+            m_source[m_index + 1] == '/') {
+            while (m_index < m_source.Size() && m_source[m_index] != '\n') {
+                ++m_index;
+            }
+            continue;
+        }
+        if (character == '/' && m_index + 1 < m_source.Size() &&
+            m_source[m_index + 1] == '*') {
+            m_index += 2;
+            bool closed = false;
+            while (m_index + 1 < m_source.Size()) {
+                if (m_source[m_index] == '*' && m_source[m_index + 1] == '/') {
+                    m_index += 2;
+                    closed = true;
+                    break;
+                }
+                if (m_source[m_index] == '\n') {
+                    ++m_line;
+                }
+                ++m_index;
+            }
+            if (!closed) {
+                return Fail("commentaire de bloc non termine");
+            }
+            continue;
+        }
         if (character == '\n') {
             Emit(TokenType::Newline, m_index, 1);
             ++m_index;
@@ -128,6 +170,25 @@ bool Lexer::Scan() {
                 ++m_index;
             }
             Emit(TokenType::Variable, start, m_index - start);
+            continue;
+        }
+        if (character == '0' && m_index + 1 < m_source.Size() &&
+            (m_source[m_index + 1] == 'x' || m_source[m_index + 1] == 'X')) {
+            const std::size_t start = m_index;
+            m_index += 2;
+            std::int64_t value = 0;
+            while (m_index < m_source.Size()) {
+                const char digit = m_source[m_index];
+                std::int64_t part = -1;
+                if (digit >= '0' && digit <= '9') part = digit - '0';
+                else if (digit >= 'a' && digit <= 'f') part = digit - 'a' + 10;
+                else if (digit >= 'A' && digit <= 'F') part = digit - 'A' + 10;
+                if (part < 0) break;
+                value = value * 16 + part;
+                ++m_index;
+            }
+            Emit(TokenType::Integer, start, m_index - start);
+            m_tokens[m_count - 1].number = value;
             continue;
         }
         if (character >= '0' && character <= '9') {
@@ -188,6 +249,12 @@ bool Lexer::Scan() {
         if (match(">=", 2)) { Emit(TokenType::GreaterEqual, m_index, 2); m_index += 2; continue; }
         if (match("&&", 2)) { Emit(TokenType::AndBinary, m_index, 2); m_index += 2; continue; }
         if (match("||", 2)) { Emit(TokenType::OrBinary, m_index, 2); m_index += 2; continue; }
+        if (match("..", 2)) { Emit(TokenType::Concat, m_index, 2); m_index += 2; continue; }
+        if (match("+=", 2)) { Emit(TokenType::PlusAssign, m_index, 2); m_index += 2; continue; }
+        if (match("-=", 2)) { Emit(TokenType::MinusAssign, m_index, 2); m_index += 2; continue; }
+        if (match("*=", 2)) { Emit(TokenType::StarAssign, m_index, 2); m_index += 2; continue; }
+        if (match("/=", 2)) { Emit(TokenType::SlashAssign, m_index, 2); m_index += 2; continue; }
+        if (match("%=", 2)) { Emit(TokenType::PercentAssign, m_index, 2); m_index += 2; continue; }
 
         TokenType single = TokenType::End;
         switch (character) {
@@ -207,7 +274,7 @@ bool Lexer::Scan() {
         case '*': single = TokenType::Star; break;
         case '/': single = TokenType::Slash; break;
         case '%': single = TokenType::Percent; break;
-        case '^': single = TokenType::XorBinary; break;
+        case '^': single = TokenType::PowBinary; break;
         case '=': single = TokenType::Assign; break;
         case '<': single = TokenType::Less; break;
         case '>': single = TokenType::Greater; break;

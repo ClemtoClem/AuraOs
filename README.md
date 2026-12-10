@@ -6626,10 +6626,26 @@ Fonctions natives : `echo`, `print`, `count`, `len`, `str`, `int`, `type`,
 
 Contrôle de flux : `var` (mutable), `const` (immuable), `for nom in liste`,
 `do { } while condition`, `break`, `continue`, `switch`/`case` sans
-fallthrough, et `xor` avec `^`. Les jetons `import`, `export`, `namespace`,
-`interface`, `implements`, `abstract`, `override`, `factory`, `static`,
-`async`, `await`, `enum`, `is` et `as` sont réservés pour les extensions
-ultérieures.
+fallthrough, et `xor` avec le mot-clé `xor`. `abstract`, `static`, `factory`,
+`super`, `is`, `as`, `namespace` et `enum` sont également actifs ; `import`,
+`export` et `interface` restent réservés à la vérification des interfaces ou
+aux modules.
+
+Le langage reprend maintenant aussi de `foundation/script` :
+
+- les tables `{a: 1, "b c": 2}`, l’accès `t.a`, `t["b c"]`, l’affectation et
+  les fonctions `keys`, `values`, `has`, `join`, `format` ;
+- les opérateurs `^` (puissance), `..` (concaténation), `and`, `or`, `not`,
+  `xor` et les affectations composées `+= -= *= /= %=` ;
+- les classes avec `super`, `static let`, `static fn`, `factory fn`,
+  `abstract class`, `implements` syntaxique et `is`/`as` ;
+- les namespaces ré-ouvrables et les enums (`ordinal`, `value`, `values`) ;
+- les lambdas `fn(x) { ... }` sans capture et les commentaires `//`, `/* */`.
+
+Limites assumées : les fermetures capturantes, les flottants, les modules
+`import`, les interfaces vérifiées et les `future`/`async` ne sont pas encore
+portés ; les lambdas voient les globales mais pas la portée locale de leur
+création.
 
 #### Garanties de déterminisme
 

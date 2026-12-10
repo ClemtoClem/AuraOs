@@ -35,12 +35,14 @@ namespace aura::shell::lang {
         Int,
         Text,
         List,
+        Table,
         Object,
         Function,
         Class,
         Namespace,
         NativeMethod,
         Builtin,
+        Super,
     };
 
     /// Fonctions natives implementees par l'interpreteur lui-meme.
@@ -54,6 +56,11 @@ namespace aura::shell::lang {
         Range,
         Help,
         Assert,
+        Keys,
+        Values,
+        Has,
+        Join,
+        Format,
     };
 
     /// Namespaces exposes au script.
@@ -128,6 +135,9 @@ namespace aura::shell::lang {
         [[nodiscard]] static constexpr Value List(std::uint16_t index) {
             return Value{ValueKind::List, index, 0, 0};
         }
+        [[nodiscard]] static constexpr Value Table(std::uint16_t index) {
+            return Value{ValueKind::Table, index, 0, 0};
+        }
         [[nodiscard]] static constexpr Value Object(std::uint16_t index) {
             return Value{ValueKind::Object, index, 0, 0};
         }
@@ -148,13 +158,21 @@ namespace aura::shell::lang {
         [[nodiscard]] static constexpr Value Builtin(Builtin value) {
             return Value{ValueKind::Builtin, static_cast<std::uint16_t>(value), 0, 0};
         }
+        [[nodiscard]] static constexpr Value Super(std::uint16_t object,
+                                                   std::uint16_t owner_class) {
+            return Value{ValueKind::Super, object, owner_class, 0};
+        }
 
         [[nodiscard]] constexpr bool IsNil() const { return kind == ValueKind::Nil; }
         [[nodiscard]] constexpr bool IsInt() const { return kind == ValueKind::Int; }
         [[nodiscard]] constexpr bool IsText() const { return kind == ValueKind::Text; }
         [[nodiscard]] constexpr bool IsList() const { return kind == ValueKind::List; }
+        [[nodiscard]] constexpr bool IsTable() const { return kind == ValueKind::Table; }
         [[nodiscard]] constexpr bool IsObject() const {
             return kind == ValueKind::Object;
+        }
+        [[nodiscard]] constexpr bool IsSuper() const {
+            return kind == ValueKind::Super;
         }
         [[nodiscard]] constexpr bool IsCallable() const {
             return kind == ValueKind::Function || kind == ValueKind::Class ||
@@ -184,6 +202,24 @@ namespace aura::shell::lang {
         std::uint8_t field_count = 0;
     };
 
+    /// Entree d'une table associative.
+    struct TableEntry {
+        NameId key = INVALID_NAME;
+        Value value{};
+    };
+
+    /**
+     * @brief Table associative a cle textuelle.
+     *
+     * Les cles sont internees dans le NamePool, ce qui rend la recherche
+     * lineaire mais sans allocation et sans comparaison de chaine repetee.
+     */
+    struct TableNode {
+        static constexpr std::size_t MAX_ENTRIES = 16;
+        TableEntry entries[MAX_ENTRIES]{};
+        std::uint8_t count = 0;
+    };
+
     /**
      * @brief Reservoir de textes, listes et objets.
      *
@@ -195,6 +231,7 @@ namespace aura::shell::lang {
     public:
         static constexpr std::size_t MAX_TEXT = 768;
         static constexpr std::size_t MAX_LIST = 64;
+        static constexpr std::size_t MAX_TABLE = 48;
         static constexpr std::size_t MAX_OBJECT = 48;
         static constexpr std::size_t LIST_CAPACITY = 24;
         static constexpr std::size_t TEXT_CAPACITY = 192;
@@ -203,16 +240,24 @@ namespace aura::shell::lang {
 
         [[nodiscard]] bool MakeText(core::StringView text, Value& value);
         [[nodiscard]] bool MakeList(const Value* items, std::size_t count, Value& value);
+        [[nodiscard]] bool MakeTable(const TableEntry* entries, std::size_t count,
+                                     Value& value);
         [[nodiscard]] bool MakeObject(std::uint8_t class_index, Value& value);
 
         [[nodiscard]] core::StringView Text(Value value) const;
         [[nodiscard]] ObjectNode& MutableObject(Value value);
         [[nodiscard]] const ObjectNode& Object(Value value) const;
+        [[nodiscard]] const TableNode& Table(Value value) const;
 
         [[nodiscard]] bool Push(Value list, Value item);
         [[nodiscard]] bool Set(Value list, std::size_t index, Value item);
         [[nodiscard]] Value At(Value list, std::size_t index) const;
         [[nodiscard]] std::size_t Count(Value list) const;
+
+        [[nodiscard]] bool TableGet(Value table, NameId key, Value& value) const;
+        [[nodiscard]] bool TableSet(Value table, NameId key, Value value);
+        [[nodiscard]] std::size_t TableCount(Value table) const;
+        [[nodiscard]] TableEntry TableAt(Value table, std::size_t index) const;
 
         void Reset();
 
@@ -228,13 +273,16 @@ namespace aura::shell::lang {
         ListStorage m_lists[MAX_LIST]{};
         std::uint16_t m_list_count = 0;
 
+        TableNode m_tables[MAX_TABLE]{};
+        std::uint16_t m_table_count = 0;
+
         ObjectNode m_objects[MAX_OBJECT]{};
         std::uint16_t m_object_count = 0;
     };
 
     /// Convertit une valeur en texte lisible.
-    [[nodiscard]] bool Describe(const ValueArena& arena, Value value,
-                                core::BasicText<256>& output);
+    [[nodiscard]] bool Describe(const ValueArena& arena, const NamePool& names,
+                                Value value, core::BasicText<256>& output);
 
     /// Egalite structurelle sur les scalaires et les textes.
     [[nodiscard]] bool ValuesEqual(const ValueArena& arena, Value left, Value right);

@@ -62,12 +62,15 @@ namespace aura::shell::lang {
         [[nodiscard]] NodeId ParseLet();
         [[nodiscard]] NodeId ParseBinding(bool constant);
         [[nodiscard]] NodeId ParseFunction();
-        [[nodiscard]] NodeId ParseClass();
+        [[nodiscard]] NodeId ParseLambda();
+        [[nodiscard]] NodeId ParseClass(bool abstract = false);
         [[nodiscard]] NodeId ParseIf();
         [[nodiscard]] NodeId ParseWhile();
         [[nodiscard]] NodeId ParseFor();
         [[nodiscard]] NodeId ParseDoWhile();
         [[nodiscard]] NodeId ParseSwitch();
+        [[nodiscard]] NodeId ParseNamespace();
+        [[nodiscard]] NodeId ParseEnum();
         [[nodiscard]] NodeId ParseBreak(bool is_continue);
         [[nodiscard]] NodeId ParseReturn();
         [[nodiscard]] NodeId ParseBlock();
@@ -81,9 +84,11 @@ namespace aura::shell::lang {
         [[nodiscard]] NodeId ParseAnd();
         [[nodiscard]] NodeId ParseEquality();
         [[nodiscard]] NodeId ParseComparison();
+        [[nodiscard]] NodeId ParseConcat();
         [[nodiscard]] NodeId ParseAdditive();
         [[nodiscard]] NodeId ParseMultiplicative();
         [[nodiscard]] NodeId ParseUnary();
+        [[nodiscard]] NodeId ParsePower();
         [[nodiscard]] NodeId ParsePostfix();
         [[nodiscard]] NodeId ParsePrimary();
         [[nodiscard]] NodeId ParseArguments();

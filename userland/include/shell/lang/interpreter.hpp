@@ -109,6 +109,15 @@ namespace aura::shell::lang {
             std::uint8_t method_count = 0;
             FieldDefinition fields[MAX_FIELDS]{};
             std::uint8_t field_count = 0;
+            struct StaticField {
+                NameId name = INVALID_NAME;
+                Value value{};
+            };
+            StaticField static_fields[MAX_FIELDS]{};
+            std::uint8_t static_field_count = 0;
+            MethodDefinition static_methods[MAX_METHODS]{};
+            std::uint8_t static_method_count = 0;
+            bool abstract = false;
             bool used = false;
         };
 
@@ -140,6 +149,7 @@ namespace aura::shell::lang {
         bool EvaluateArguments(NodeId first, Value* arguments, std::size_t capacity,
                                std::size_t& count);
         bool EvaluateList(NodeId node, Value& value);
+        bool EvaluateTable(NodeId node, Value& value);
 
         // --- Appels ---
         bool CallValue(Value callee, const Value* arguments, std::size_t count,
@@ -160,7 +170,21 @@ namespace aura::shell::lang {
         bool Instantiate(std::uint16_t class_index, const Value* arguments,
                          std::size_t count, Value& result);
         bool FindMethod(std::uint16_t class_index, NameId name,
-                        std::uint16_t& function) const;
+                        std::uint16_t& function,
+                        std::uint16_t* owner = nullptr) const;
+        bool FindStaticMethod(std::uint16_t class_index, NameId name,
+                              std::uint16_t& function) const;
+        bool FindStaticField(std::uint16_t class_index, NameId name,
+                             Value& value) const;
+        bool SetStaticField(std::uint16_t class_index, NameId name, Value value);
+        bool CallStaticMethod(std::uint16_t class_index, NameId name,
+                              const Value* arguments, std::size_t count,
+                              Value& result);
+        bool CallSuperMethod(Value super, core::StringView method,
+                             const Value* arguments, std::size_t count,
+                             Value& result);
+        [[nodiscard]] bool DerivesFrom(std::uint16_t class_index,
+                                       std::uint16_t target) const;
         bool HasField(Value object, NameId name, std::size_t& index) const;
 
         // --- Definitions ---
