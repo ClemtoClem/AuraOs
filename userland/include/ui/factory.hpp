@@ -327,6 +327,7 @@ namespace aura::ui {
         NodeBuilder Panel();
         NodeBuilder Text(core::StringView text);
         NodeBuilder Button(core::StringView text);
+        NodeBuilder Button(core::StringView text, aura::ui::Widget::Action onclick, void *context = (void *)nullptr);
         NodeBuilder Spacer();
         NodeBuilder Separator();
         NodeBuilder Canvas(CanvasView::DrawFn draw, CanvasView::EventFn event,

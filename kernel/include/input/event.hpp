@@ -14,8 +14,9 @@
 namespace kernel::input {
 
     /// Nature d'un evenement.
-    enum class EventType : std::uint8_t {
+    enum class EventType : std::uint16_t {
         None,
+        Quit,
         Key,
         Mouse,
     };

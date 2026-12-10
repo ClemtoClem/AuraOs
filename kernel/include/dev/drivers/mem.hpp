@@ -23,6 +23,7 @@ namespace kernel::dev {
     public:
         static constexpr const char*       NAME         = "mem";
         static constexpr const char* const COMPATIBLE[] = {"aura,null", "aura,zero", "aura,full"};
+        static constexpr DeviceClass       CLASS        = DeviceClass::Stream;
 
         /// Choisit le comportement d'après `compatible`, puis publie `/dev/<nom>`.
         [[nodiscard]] static DeviceResult<lib::Box<MemStream>> Create(Device& device);

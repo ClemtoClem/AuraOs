@@ -280,7 +280,7 @@ void ExplorerApplication::Build() {
     root.Add(ui::factory::Canvas(&ExplorerApplication::DrawBody,
                                  &ExplorerApplication::HandleBody, this)
                  .Grow(1));
-    root.Add(ui::Text("").Margin(4).Ref(m_status_widget));
+    root.Add(ui::factory::Text("").Margin(4).Ref(m_status_widget));
     m_ui.Root(root);
 }
 

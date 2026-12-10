@@ -114,9 +114,10 @@ void PciHostBridge::DeclareFunctions() {
 
         DeviceDescription description{};
         description.name     = name.View();
-        description.bus      = BusKind::Pci;
-        description.parent   = m_device;
-        description.bus_data = &function;
+        description.bus          = BusKind::Pci;
+        description.parent       = m_device;
+        description.bus_data     = &function;
+        description.device_class = ClassifyPci(function.class_code);
 
         description.pci.vendor           = function.vendor;
         description.pci.device           = function.device;

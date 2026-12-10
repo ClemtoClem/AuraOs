@@ -116,39 +116,42 @@ namespace {
 
     void SettingsApplication::Build() {
         ui::NodeBuilder root = ui::Box()
-                                   .Padding(14)
-                                   .Gap(8)
-                                   .Background(m_theme.palette.background);
-        root.Add(ui::Text("Parametres systeme").Bold().FontSize(32));
-        root.Add(ui::Text("Les changements sont appliques a chaud."));
+            .Padding(14)
+            .Gap(8)
+            .Background(m_theme.palette.background)
+            .Children({
+                ui::factory::Text("Parametres systeme").Bold().FontSize(32),
+                ui::factory::Text("Les changements sont appliques a chaud.")
+            });
 
         for (std::size_t index = 0; index < SETTING_COUNT; ++index) {
             m_bindings[index] = Binding{this, index};
             ui::Widget* row = nullptr;
             ui::Widget* label = nullptr;
             ui::Widget* button = nullptr;
-            root.Add(ui::Row()
-                         .Gap(8)
-                         .Flex(1)
-                         .Padding(6)
-                         .Radius(8)
-                         .Background(m_theme.palette.surface)
-                         .Children({
-                             ui::Text(LabelFor(index)).Grow(1).Ref(label),
-                             ui::factory::Button(Value(index))
-                                 .OnClick(&SettingsApplication::OnSetting,
-                                          &m_bindings[index])
-                                 .Grow(1)
-                                 .Ref(button),
-                         })
-                         .Ref(row));
+            root.Add(
+                ui::Row()
+                    .Gap(8)
+                    .Flex(1)
+                    .Padding(6)
+                    .Radius(8)
+                    .Background(m_theme.palette.surface)
+                    .Children({
+                        ui::factory::Text(LabelFor(index)).Grow(1).Ref(label),
+                        ui::factory::Button(Value(index))
+                            .OnClick(&SettingsApplication::OnSetting,
+                                    &m_bindings[index])
+                            .Grow(1)
+                            .Ref(button),
+                    })
+                    .Ref(row));
             m_rows[index] = row;
             m_labels[index] = label;
             m_buttons[index] = button;
         }
 
-        root.Add(ui::Text("").Ref(m_status));
-        root.Add(ui::Text(config::SETTINGS_PATH));
+        root.Add(ui::factory::Text("").Ref(m_status));
+        root.Add(ui::factory::Text(config::SETTINGS_PATH));
         m_ui.Root(root);
     }
 

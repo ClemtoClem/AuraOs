@@ -35,6 +35,8 @@
 
 namespace kernel::memory {
 
+    class SharedMemory;
+
     /**
      * @brief Origine du contenu d'une zone.
      *
@@ -69,21 +71,31 @@ namespace kernel::memory {
         // Décalage, dans le support, du premier octet de la zone.
         std::uint64_t offset = 0;
 
+        // Objet propriétaire des trames, pour BackingKind::Shared.
+        SharedMemory* shared = nullptr;
+
         [[nodiscard]] static MemoryBacking Anonymous() {
-            return MemoryBacking{BackingKind::Anonymous, PhysicalAddress{}, nullptr, 0};
+            return MemoryBacking{BackingKind::Anonymous, PhysicalAddress{}, nullptr, 0, nullptr};
         }
 
         [[nodiscard]] static MemoryBacking Fixed(PhysicalAddress address) {
-            return MemoryBacking{BackingKind::Physical, address, nullptr, 0};
+            return MemoryBacking{BackingKind::Physical, address, nullptr, 0, nullptr};
         }
 
-        // Trames partagées : leur contenu initial vient de la zone d'origine.
-        [[nodiscard]] static MemoryBacking Shared() {
-            return MemoryBacking{BackingKind::Shared, PhysicalAddress{}, nullptr, 0};
+        /**
+         * @brief Trames partagées, prêtées par un objet stable.
+         *
+         * @param memory Objet qui possède les trames. Il doit survivre à la zone.
+         * @param offset Décalage du premier octet de la zone, aligné sur une page.
+         */
+        [[nodiscard]] static MemoryBacking Shared(SharedMemory& memory,
+                                                  std::uint64_t offset = 0) {
+            return MemoryBacking{BackingKind::Shared, PhysicalAddress{}, nullptr,
+                                 offset, &memory};
         }
 
         [[nodiscard]] static MemoryBacking CopyOnWrite() {
-            return MemoryBacking{BackingKind::CopyOnWrite, PhysicalAddress{}, nullptr, 0};
+            return MemoryBacking{BackingKind::CopyOnWrite, PhysicalAddress{}, nullptr, 0, nullptr};
         }
 
         /**
@@ -94,7 +106,7 @@ namespace kernel::memory {
          */
         [[nodiscard]] static MemoryBacking File(PageProvider& provider,
                                                 std::uint64_t offset = 0) {
-            return MemoryBacking{BackingKind::File, PhysicalAddress{}, &provider, offset};
+            return MemoryBacking{BackingKind::File, PhysicalAddress{}, &provider, offset, nullptr};
         }
 
         /**

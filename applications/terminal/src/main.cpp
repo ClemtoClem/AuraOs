@@ -84,20 +84,20 @@ void TerminalApplication::Build() {
                                .Background(m_theme.palette.background)
                                .Ref(m_root_widget);
     root.Add(ui::Row()
-                 .Padding(8)
-                 .Gap(8)
-                 .Background(m_theme.palette.surface)
-                 .Ref(m_header_widget)
-                 .Children({
-                     ui::Text("Terminal").Grow(1),
-                     ui::Text("retour ligne : oui")
-                         .Ref(m_wrap_widget)
-                         .Margin(4),
-                     ui::factory::Button("Copier tout")
-                         .OnClick(&TerminalApplication::OnCopy, this),
-                     ui::factory::Button("Parametres")
-                         .OnClick(&TerminalApplication::OnSettings, this),
-                 }));
+        .Padding(8)
+        .Gap(8)
+        .Background(m_theme.palette.surface)
+        .Ref(m_header_widget)
+        .Children({
+            ui::factory::Text("Terminal").Grow(1),
+            ui::factory::Text("retour ligne : oui")
+                .Ref(m_wrap_widget)
+                .Margin(4),
+            ui::factory::Button("Copier tout")
+                .OnClick(&TerminalApplication::OnCopy, this),
+            ui::factory::Button("Parametres")
+                .OnClick(&TerminalApplication::OnSettings, this),
+        }));
     root.Add(ui::NodeBuilder(m_terminal, m_ui).Grow(1));
     m_ui.Root(root);
 }

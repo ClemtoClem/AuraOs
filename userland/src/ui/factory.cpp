@@ -126,6 +126,13 @@ NodeBuilder Button(core::StringView text) {
     return NodeBuilder(ui.Create<::aura::ui::Button>(text), ui);
 }
 
+NodeBuilder Button(core::StringView text, aura::ui::Widget::Action onclick, void *context) {
+    Ui& ui = RequireUi();
+    auto& btn = ui.Create<::aura::ui::Button>(text);
+    btn.SetOnClick(onclick, context);
+    return NodeBuilder(btn, ui);
+}
+
 NodeBuilder Spacer() {
     Ui& ui = RequireUi();
     return NodeBuilder(ui.Create<::aura::ui::SpacerWidget>(), ui);

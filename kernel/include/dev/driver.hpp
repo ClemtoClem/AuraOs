@@ -28,12 +28,28 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "dev/class.hpp"
 #include "dev/device.hpp"
 #include "dev/error.hpp"
 #include "lib/box.hpp"
 #include "lib/span.hpp"
 
 namespace kernel::dev {
+
+    /**
+     * @brief Force d'une correspondance.
+     *
+     * Un pilote qui reconnaît un identifiant constructeur-modèle est plus
+     * spécifique qu'un pilote qui se contente de la classe du périphérique.
+     * Le gestionnaire consulte ce rang avant de lier : un pilote générique
+     * enregistré avant le pilote spécifique ne peut donc pas lui voler le
+     * matériel.
+     */
+    enum class MatchRank : std::uint8_t {
+        None     = 0, ///< Aucune correspondance.
+        Class    = 1, ///< Correspondance par fonction (`DeviceClass`).
+        Specific = 2, ///< Correspondance par identité : compatible ou PCI.
+    };
 
     class Driver {
     public:
@@ -58,6 +74,20 @@ namespace kernel::dev {
         [[nodiscard]] virtual bool Match(const Device& device) const = 0;
 
         /**
+         * @brief Force de la correspondance, si `Match` a répondu vrai.
+         *
+         * Par défaut, un pilote est spécifique. Un pilote de classe — « le
+         * premier disque », « n'importe quel flux » — rend `Class` pour être
+         * essayé après les pilotes qui connaissent le modèle exact.
+         *
+         * Le gestionnaire ne l'appelle jamais sur un pilote dont `Match` a
+         * répondu faux.
+         */
+        [[nodiscard]] virtual MatchRank Rank(const Device& /*device*/) const {
+            return MatchRank::Specific;
+        }
+
+        /**
          * @brief Se saisit du périphérique.
          *
          * Appelé **sans** le verrou du gestionnaire : un pilote peut y déclarer
@@ -77,6 +107,70 @@ namespace kernel::dev {
          * rien ne doit désigner le périphérique de son côté.
          */
         virtual void Unbind(Device& /*device*/) {}
+
+        /**
+         * @brief Fonction assurée par ce pilote.
+         *
+         * Sert au classement et aux requêtes « le premier disque », sans
+         * connaître le nom du pilote. Un pilote qui ne se prononce pas reste
+         * `Generic` ; ce n'est pas une erreur.
+         */
+        [[nodiscard]] virtual DeviceClass Class() const {
+            return DeviceClass::Generic;
+        }
+
+        /**
+         * @brief Met le matériel en veille.
+         *
+         * Appelé par la politique d'alimentation, jamais par le gestionnaire de
+         * bus. Le pilote doit laisser le périphérique dans un état où `Resume`
+         * peut le reprendre ; un pilote qui ne sait pas faire rend
+         * `NotSupported` plutôt que de faire semblant.
+         */
+        [[nodiscard]] virtual DeviceStatus Suspend(Device& /*device*/) { return {}; }
+
+        /// Réveille le matériel après `Suspend`.
+        [[nodiscard]] virtual DeviceStatus Resume(Device& /*device*/) { return {}; }
+
+        /**
+         * @brief Prépare une extinction ou un redémarrage.
+         *
+         * N'est pas `Unbind` : le périphérique reste lié, mais le pilote range
+         * ce qui doit l'être — caches d'écriture, files DMA — avant que
+         * l'alimentation ne disparaisse.
+         */
+        virtual void Shutdown(Device& /*device*/) {}
+    };
+
+    /**
+     * @brief Base d'un pilote qui reconnaît une fonction, pas un modèle.
+     *
+     * Un pilote de classe est volontairement moins prioritaire qu'un pilote
+     * qui connaît un identifiant constructeur-modèle. Il sert de repli :
+     * « le premier disque dont personne ne s'occupe », « n'importe quel flux ».
+     * Le dériver ne dispense pas d'écrire `Bind` et `Unbind` : la classe ne
+     * sait pas comment parler au matériel.
+     */
+    class ClassDriver : public Driver {
+    public:
+        [[nodiscard]] const char* Name() const override { return m_name; }
+        [[nodiscard]] DeviceClass Class() const override { return m_class; }
+
+        [[nodiscard]] bool Match(const Device& device) const override {
+            return device.Class() == m_class;
+        }
+
+        [[nodiscard]] MatchRank Rank(const Device& /*device*/) const override {
+            return MatchRank::Class;
+        }
+
+    protected:
+        constexpr ClassDriver(DeviceClass device_class, const char* name)
+            : m_name(name), m_class(device_class) {}
+
+    private:
+        const char* m_name;
+        DeviceClass m_class;
     };
 
     /// Joker d'une table PCI : n'importe quelle valeur convient.
@@ -154,6 +248,12 @@ namespace kernel::dev {
         { lib::Span<const PciMatch>{T::PCI_IDS} };
     };
 
+    /// L'instance déclare la fonction qu'elle assure.
+    template <typename T>
+    concept HasDeviceClass = requires {
+        { T::CLASS } -> std::convertible_to<DeviceClass>;
+    };
+
     /**
      * @brief Ce qu'une instance doit fournir pour qu'un pilote en soit tiré.
      *
@@ -181,6 +281,14 @@ namespace kernel::dev {
     class InstanceDriver final : public Driver {
     public:
         [[nodiscard]] const char* Name() const override { return Instance::NAME; }
+
+        [[nodiscard]] DeviceClass Class() const override {
+            if constexpr (HasDeviceClass<Instance>) {
+                return Instance::CLASS;
+            } else {
+                return DeviceClass::Generic;
+            }
+        }
 
         [[nodiscard]] bool Match(const Device& device) const override {
             if constexpr (HasCompatibleTable<Instance>) {

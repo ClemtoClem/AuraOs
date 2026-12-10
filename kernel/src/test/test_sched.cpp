@@ -12,6 +12,8 @@
 #include "hal/timer.hpp"
 #include "memory/sync/atomic.hpp"
 #include "sched/runtime.hpp"
+#include "sched/worker.hpp"
+#include "sched/work_queue.hpp"
 #include "test/framework.hpp"
 
 namespace {
@@ -20,6 +22,8 @@ using kernel::memory::Atomic;
 using kernel::memory::MemoryOrder;
 using kernel::sched::Priority;
 using kernel::sched::PRIORITY_NORMAL;
+using kernel::sched::Task;
+using kernel::sched::TaskClass;
 using kernel::sched::Thread;
 using kernel::sched::ThreadState;
 
@@ -63,6 +67,50 @@ void Remettre() {
     }
     g_ordre.Store(0);
 }
+
+Atomic<std::uint64_t> g_task_runs{0};
+Atomic<std::uint64_t> g_work_runs{0};
+Atomic<std::uint64_t> g_work_last{0};
+
+/// Travail de test : il s'exécute depuis une file, sans fil dédié.
+class WorkItem final : public Task {
+public:
+    WorkItem() = default;
+    explicit WorkItem(std::uint64_t id) : m_id(id) {}
+
+    [[nodiscard]] const char* Name() const override { return "work-item"; }
+    [[nodiscard]] TaskClass   Class() const override { return TaskClass::Worker; }
+
+    void Run() override {
+        g_work_runs.FetchAdd(1, MemoryOrder::Relaxed);
+        g_work_last.Store(m_id, MemoryOrder::Release);
+    }
+
+private:
+    std::uint64_t m_id = 0;
+};
+
+/// Tâche de test : elle prouve que le corps abstrait est bien appelé par un fil.
+class CountingTask final : public Task {
+public:
+    explicit CountingTask(TaskClass task_class) : m_class(task_class) {}
+
+    [[nodiscard]] const char* Name() const override { return "tache-test"; }
+    [[nodiscard]] TaskClass   Class() const override { return m_class; }
+
+    void Run() override {
+        g_task_runs.FetchAdd(1, MemoryOrder::Release);
+        m_finished.Store(true, MemoryOrder::Release);
+    }
+
+    [[nodiscard]] bool IsFinished() const override {
+        return m_finished.Load(MemoryOrder::Acquire);
+    }
+
+private:
+    TaskClass     m_class;
+    Atomic<bool>  m_finished{false};
+};
 
 /**
  * @brief Suspend la préemption sur le cœur courant le temps d'une portée.
@@ -164,6 +212,82 @@ REGISTER_TEST(sched, un_fil_s_execute_reellement, kernel::test::Phase::Smp, 122)
     KTEST_EXPECT_EQ(kernel::sched::CurrentScheduler().ReadyCount(), std::size_t{0});
     KTEST_EXPECT_GT(kernel::sched::CurrentScheduler().SwitchCount(), commutations);
 
+    KTEST_EXPECT_EQ(kernel::sched::Reap(), std::size_t{1});
+}
+
+REGISTER_TEST(sched, une_tache_abstraite_s_execute, kernel::test::Phase::Smp, 134) {
+    g_task_runs.Store(0);
+
+    CountingTask tache{TaskClass::Worker};
+    const auto fil = kernel::sched::Spawn(tache);
+    KTEST_ASSERT_TRUE(fil.IsSome());
+    KTEST_EXPECT_EQ(fil.Unwrap()->Class(), TaskClass::Worker);
+
+    Drainer();
+
+    KTEST_EXPECT_EQ(g_task_runs.Load(), std::uint64_t{1});
+    KTEST_EXPECT_TRUE(tache.IsFinished());
+    KTEST_EXPECT_EQ(kernel::sched::Reap(), std::size_t{1});
+}
+
+REGISTER_TEST(sched, la_file_de_travail_est_bornee, kernel::test::Phase::Smp, 135) {
+    g_work_runs.Store(0);
+    g_work_last.Store(0);
+
+    kernel::sched::WorkQueue queue;
+    KTEST_EXPECT_TRUE(queue.IsEmpty());
+    KTEST_EXPECT_FALSE(queue.RunOne());
+
+    WorkItem premier{1};
+    WorkItem second{2};
+    KTEST_ASSERT_TRUE(queue.Submit(premier));
+    KTEST_ASSERT_TRUE(queue.Submit(second));
+    KTEST_EXPECT_EQ(queue.Count(), std::size_t{2});
+
+    KTEST_EXPECT_EQ(queue.Drain(), std::size_t{2});
+    KTEST_EXPECT_EQ(g_work_runs.Load(), std::uint64_t{2});
+    KTEST_EXPECT_EQ(g_work_last.Load(), std::uint64_t{2});
+    KTEST_EXPECT_TRUE(queue.IsEmpty());
+
+    WorkItem items[kernel::sched::WorkQueue::CAPACITY + 1];
+    for (std::size_t index = 0; index < kernel::sched::WorkQueue::CAPACITY; ++index) {
+        KTEST_ASSERT_TRUE(queue.Submit(items[index]));
+    }
+    KTEST_EXPECT_TRUE(queue.IsFull());
+    KTEST_EXPECT_FALSE(queue.Submit(items[kernel::sched::WorkQueue::CAPACITY]));
+    KTEST_EXPECT_EQ(queue.Drain(), kernel::sched::WorkQueue::CAPACITY);
+    KTEST_EXPECT_TRUE(queue.IsEmpty());
+}
+
+REGISTER_TEST(sched, un_travailleur_draine_la_file, kernel::test::Phase::Smp, 136) {
+    g_work_runs.Store(0);
+    g_work_last.Store(0);
+
+    kernel::sched::WorkQueue queue;
+    kernel::sched::Worker    worker{queue};
+
+    // Les travaux sont déposés avant le fil : le travailleur est un lot, pas
+    // une boucle qui attend indéfiniment.
+    WorkItem travaux[4];
+    for (WorkItem& travail : travaux) {
+        KTEST_ASSERT_TRUE(queue.Submit(travail));
+    }
+
+    const auto fil = kernel::sched::Spawn(worker);
+    KTEST_ASSERT_TRUE(fil.IsSome());
+    KTEST_EXPECT_EQ(fil.Unwrap()->Class(), TaskClass::Worker);
+
+    // Le travailleur et le test se partagent le cœur ; on rend la main jusqu'à
+    // ce qu'il ait fini.
+    for (int garde = 0;
+         garde < 100'000 && fil.Unwrap()->State() != ThreadState::Terminated;
+         ++garde) {
+        (void)kernel::sched::Yield();
+    }
+
+    KTEST_EXPECT_EQ(g_work_runs.Load(), std::uint64_t{4});
+    KTEST_EXPECT_TRUE(worker.IsFinished());
+    KTEST_EXPECT_EQ(fil.Unwrap()->State(), ThreadState::Terminated);
     KTEST_EXPECT_EQ(kernel::sched::Reap(), std::size_t{1});
 }
 

@@ -86,6 +86,7 @@ namespace kernel::dev {
     public:
         static constexpr const char*       NAME         = "ramdisk";
         static constexpr const char* const COMPATIBLE[] = {"aura,ramdisk"};
+        static constexpr DeviceClass       CLASS        = DeviceClass::Block;
 
         /// Prend les trames, publie `/dev/<nom>`, puis le premier `diskN` libre.
         [[nodiscard]] static DeviceResult<lib::Box<RamDisk>> Create(Device& device);

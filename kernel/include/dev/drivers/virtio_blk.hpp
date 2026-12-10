@@ -45,6 +45,7 @@ namespace kernel::dev {
     public:
         static constexpr const char*       NAME         = "virtio-blk";
         static constexpr const char* const COMPATIBLE[] = {"virtio,device2"};
+        static constexpr DeviceClass       CLASS        = DeviceClass::Block;
 
         [[nodiscard]] static DeviceResult<lib::Box<VirtioBlk>> Create(Device& device);
 

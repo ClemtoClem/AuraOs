@@ -21,6 +21,7 @@
 #include "kernel/console.hpp"
 #include "lib/crc32.hpp"
 #include "kernel/panic.hpp"
+#include "memory/core/memory_medium.hpp"
 #include "memory/pma/bootstrap.hpp"
 #include "fs/init.hpp"
 #include "gfx/framebuffer.hpp"
@@ -289,6 +290,24 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
         kernel::Panic("Aucune plage de mémoire physique libre exploitable.");
     }
     kernel::test::Runner::RunPhase(kernel::test::Phase::Bootstrap);
+
+    // --- 3 ter (suite). Supports mémoire ---
+    // La carte du firmware décrit des supports de natures différentes : RAM
+    // allouable, tables ACPI en lecture seule, fenêtres réservées. Les nommer
+    // et les classer une fois évite que chaque pilote réinvente la distinction.
+    {
+        const auto media = kernel::memory::MemoryMedia().InitialiseFrom(HAL::GetBootInfo());
+        kernel::Console::Status(media.IsOk(), "Supports mémoire");
+        if (media.IsOk()) {
+            kernel::Console::Printf(
+                "  Supports                  : %u décrits, %lu Mio de DRAM allouable\n",
+                static_cast<unsigned>(kernel::memory::MemoryMedia().Count()),
+                static_cast<unsigned long>(
+                    kernel::memory::MemoryMedia().TotalBytes(
+                        kernel::memory::MemoryMediumKind::Dram) /
+                    (1024 * 1024)));
+        }
+    }
 
     // --- 3 quater. Gestionnaire de mémoire physique ---
     // Il prend le relais de l'allocateur d'amorçage, dont il absorbe le
@@ -564,6 +583,11 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
     if (UserlandMain != nullptr) {
         UserlandMain();
     }
+
+    // --- 6 sexies. Banc d'essai ---
+    // Il tourne après les autotests userland pour ne pas modifier l'état dont
+    // ceux-ci dépendent, et avant le bilan pour que ses échecs comptent.
+    kernel::test::Runner::RunPhase(kernel::test::Phase::Stress);
 
     kernel::test::Runner::PrintSummary();
     kernel::Console::PrintLine("");

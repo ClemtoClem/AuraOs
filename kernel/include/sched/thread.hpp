@@ -24,6 +24,7 @@
 #include "lib/string.hpp"
 #include "memory/core/address.hpp"
 #include "memory/pma/zone.hpp"
+#include "sched/task.hpp"
 #include "sched/types.hpp"
 
 namespace kernel::sched {
@@ -96,7 +97,8 @@ namespace kernel::sched {
             const char* name,
             Priority priority,
             memory::PhysicalMemoryManager& frames,
-            std::size_t stack_size = HAL::Thread::DEFAULT_STACK_SIZE);
+            std::size_t stack_size = HAL::Thread::DEFAULT_STACK_SIZE,
+            TaskClass task_class = TaskClass::Kernel);
 
         // Rend la pile au gestionnaire physique. Le fil devient inutilisable.
         void Release();
@@ -105,6 +107,7 @@ namespace kernel::sched {
         [[nodiscard]] ThreadId
         Id() const { return m_id; }
         [[nodiscard]] lib::StringView Name() const { return lib::StringView{m_name}; }
+        [[nodiscard]] TaskClass      Class() const { return m_class; }
         [[nodiscard]] Priority
         GetPriority() const { return m_priority; }
         void
@@ -167,6 +170,8 @@ namespace kernel::sched {
           m_name    = "";
         ThreadState
           m_state   = ThreadState::Created;
+        TaskClass
+             m_class   = TaskClass::Kernel;
         Priority
              m_priority{};
         TimeSlice

@@ -112,19 +112,18 @@ void EditorApplication::Build() {
                                .Background(m_theme.palette.background)
                                .Ref(m_root_widget);
     root.Add(ui::Row()
-                 .Padding(8)
-                 .Gap(8)
-                 .Background(m_theme.palette.surface)
-                 .Ref(m_header_widget)
-                 .Children({
-                     ui::Text("").Grow(1).Ref(m_path_widget),
-                     ui::factory::Button("Enregistrer")
-                         .OnClick(&EditorApplication::OnSave, this),
-                 }));
+        .Padding(8)
+        .Gap(8)
+        .Background(m_theme.palette.surface)
+        .Ref(m_header_widget)
+        .Children({
+            ui::factory::Text("").Grow(1).Ref(m_path_widget),
+            ui::factory::Button("Enregistrer")
+                .OnClick(&EditorApplication::OnSave, this),
+        }));
     root.Add(ui::factory::Canvas(&EditorApplication::DrawBody,
-                                 &EditorApplication::HandleBody, this)
-                 .Grow(1));
-    root.Add(ui::Text("").Margin(4).Ref(m_status_widget));
+                                 &EditorApplication::HandleBody, this).Grow(1));
+    root.Add(ui::factory::Text("").Margin(4).Ref(m_status_widget));
     m_ui.Root(root);
 }
 

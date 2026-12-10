@@ -4,27 +4,27 @@
  * @file cpu_local.hpp
  * @brief État logiciel propre à un processeur.
  *
- * Chaque cœur possède un CpuLocal et un seul[cite: 57]. La structure rassemble tout ce
+ * Chaque cœur possède un CpuLocal et un seul. La structure rassemble tout ce
  * qui n'a de sens que pour un cœur donné : son identité, son état d'avancement
  * dans la séquence de démarrage, sa pile noyau, le fil qu'il exécute, son
- * ordonnanceur local et ses compteurs[cite: 57].
+ * ordonnanceur local et ses compteurs.
  *
  * ## Propriété et durée de vie
  *
  * Les CpuLocal sont des objets statiques du noyau, propriété de CpuTopology :
  * ils existent d'un bout à l'autre de la vie du système et ne sont jamais ni
- * alloués, ni libérés, ni déplacés[cite: 57]. Une référence obtenue de CpuTopology reste
+ * alloués, ni libérés, ni déplacés. Une référence obtenue de CpuTopology reste
  * donc valide indéfiniment — ce qui est indispensable, un cœur secondaire ayant
- * besoin de la sienne avant que le tas n'existe de son point de vue[cite: 57].
+ * besoin de la sienne avant que le tas n'existe de son point de vue.
  *
  * ## Garanties SMP
  *
  * Seul `status` est écrit par un cœur autre que son propriétaire : le cœur
- * d'amorçage l'observe pour savoir où en est un cœur secondaire[cite: 57]. Il est donc
- * atomique[cite: 57]. Les autres champs sont écrits par le cœur propriétaire uniquement[cite: 57].
+ * d'amorçage l'observe pour savoir où en est un cœur secondaire. Il est donc
+ * atomique. Les autres champs sont écrits par le cœur propriétaire uniquement.
  *
  * Chaque CpuLocal est aligné sur une ligne de cache : deux cœurs qui mettent à
- * jour leurs statistiques respectives ne doivent pas se disputer la même ligne[cite: 57].
+ * jour leurs statistiques respectives ne doivent pas se disputer la même ligne.
  */
 
 #include <cstddef>
@@ -45,7 +45,7 @@ namespace kernel {
      * @brief Avancement d'un cœur dans la séquence de démarrage.
      *
      * Nommé CpuStatus et non CpuState : ce dernier désignerait tout aussi bien
-     * l'ensemble de l'état logiciel du cœur, qui est CpuLocal[cite: 57].
+     * l'ensemble de l'état logiciel du cœur, qui est CpuLocal.
      */
     enum class CpuStatus : std::uint32_t {
         Offline = 0,  ///< Déclaré par le firmware, jamais démarré.
@@ -55,10 +55,10 @@ namespace kernel {
         Halted,       ///< Arrêté ; il ne répondra plus qu'à un nouveau démarrage.
     };
 
-    /// Nom lisible d'un état, pour les journaux et les tests[cite: 57].
+    /// Nom lisible d'un état, pour les journaux et les tests.
     const char* CpuStatusName(CpuStatus status);
 
-    /// Compteurs tenus par chaque cœur pour lui-même[cite: 57].
+    /// Compteurs tenus par chaque cœur pour lui-même.
     struct CpuStatistics {
         std::uint64_t interrupts     = 0;  ///< Interruptions traitées.
         std::uint64_t context_switch = 0;  ///< Commutations de contexte.
@@ -66,7 +66,7 @@ namespace kernel {
         std::uint64_t idle_ticks     = 0;  ///< Ticks passés dans le fil de repos.
     };
 
-    /// Taille d'une ligne de cache supposée, pour éviter le faux partage[cite: 57].
+    /// Taille d'une ligne de cache supposée, pour éviter le faux partage.
     inline constexpr std::size_t CACHE_LINE_SIZE = 64;
 
     class alignas(CACHE_LINE_SIZE) CpuLocal {
@@ -74,7 +74,7 @@ namespace kernel {
         CpuLocal() = default;
 
         // Un CpuLocal est l'unique représentant d'un cœur physique : le copier
-        // créerait un second état pour le même matériel[cite: 57].
+        // créerait un second état pour le même matériel.
         CpuLocal(const CpuLocal&)            = delete;
         CpuLocal& operator=(const CpuLocal&) = delete;
 
@@ -93,7 +93,7 @@ namespace kernel {
 
         void SetStatus(CpuStatus status) {
             // Ordre par défaut (séquentiel) : le passage à Online doit être
-            // observé après tout ce que le cœur a écrit avant de l'annoncer[cite: 57].
+            // observé après tout ce que le cœur a écrit avant de l'annoncer.
             m_status.Store(static_cast<std::uint32_t>(status));
         }
 
@@ -109,9 +109,9 @@ namespace kernel {
         // --- Ordonnancement ---
         //
         // L'ordonnanceur lui-même ne figure pas ici : il vit dans un
-        // `PerCpu<Scheduler>`, indexé par le même identifiant logique[cite: 57]. Un
+        // `PerCpu<Scheduler>`, indexé par le même identifiant logique. Un
         // pointeur de plus n'apporterait qu'une occasion de désaccord entre deux
-        // façons d'atteindre le même objet[cite: 57].
+        // façons d'atteindre le même objet.
 
         [[nodiscard]] sched::Thread* CurrentThread() const { return m_current_thread; }
         [[nodiscard]] sched::Thread* IdleThread() const { return m_idle_thread; }
@@ -123,12 +123,12 @@ namespace kernel {
         //
         // Un compteur, et non un booléen : les sections critiques s'imbriquent,
         // et un booléen rendrait la main dès la première sortie alors qu'une
-        // section englobante l'interdit encore[cite: 57].
+        // section englobante l'interdit encore.
 
-        /// Interdit la préemption sur ce cœur. Réentrant[cite: 57].
+        /// Interdit la préemption sur ce cœur. Réentrant.
         void DisablePreemption() { ++m_preempt_depth; }
 
-        /// Autorise à nouveau la préemption. @returns `true` si elle redevient permise[cite: 57].
+        /// Autorise à nouveau la préemption. @returns `true` si elle redevient permise.
         bool EnablePreemption() {
             KERNEL_REQUIRE(m_preempt_depth != 0,
                            "CpuLocal : sortie d'une section critique jamais entrée");
@@ -138,7 +138,7 @@ namespace kernel {
         [[nodiscard]] bool          IsPreemptible() const { return m_preempt_depth == 0; }
         [[nodiscard]] std::uint32_t PreemptionDepth() const { return m_preempt_depth; }
 
-        /// Profondeur d'imbrication des interruptions en cours de traitement[cite: 57].
+        /// Profondeur d'imbrication des interruptions en cours de traitement.
         [[nodiscard]] std::uint32_t InterruptDepth() const { return m_interrupt_depth; }
         void EnterInterrupt() { ++m_interrupt_depth; }
         void LeaveInterrupt() {
@@ -156,7 +156,7 @@ namespace kernel {
         friend class CpuTopology;
 
         /// Réservé à CpuTopology : l'identité ne se fixe qu'à la construction
-        /// de la table, et ne change plus jamais ensuite[cite: 57].
+        /// de la table, et ne change plus jamais ensuite.
         void Describe(CpuId id, HardwareCpuId hardware_id, bool usable) {
             m_id          = id;
             m_hardware_id = hardware_id;

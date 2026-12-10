@@ -31,6 +31,7 @@
 #include "kernel/memory.hpp"
 #include "lib/option.hpp"
 #include "memory/core/memory_attributes.hpp"
+#include "memory/core/memory_medium.hpp"
 #include "memory/core/memory_error.hpp"
 #include "memory/core/page.hpp"
 #include "memory/core/range.hpp"
@@ -40,6 +41,7 @@
 #include "memory/vmm/hardware_paging.hpp"
 #include "memory/vmm/page_fault.hpp"
 #include "memory/vmm/page_table.hpp"
+#include "memory/vmm/shared_memory.hpp"
 #include "memory/vmm/swap.hpp"
 #include "memory/vmm/tlb.hpp"
 #include "memory/vmm/vma.hpp"
@@ -406,9 +408,13 @@ namespace kernel::memory {
             if (source.range.Start() != source_start) {
                 return lib::Err(MemoryError::InvalidRange);
             }
-            if (!source.backing.OwnsFrames()) {
+            if (!source.backing.OwnsFrames() ||
+                source.backing.kind == BackingKind::Shared) {
                 // Partager un framebuffer en Copy-on-Write n'a pas de sens : ses
                 // trames n'appartiennent à personne et ne se dupliquent pas.
+                // Une zone déjà partagée a un propriétaire stable ; la convertir
+                // en Copy-on-Write exigerait de recopier son support page par
+                // page, ce que ce chemin ne sait pas faire.
                 return lib::Err(MemoryError::NotSupported);
             }
             if (target.PageCount() != source.range.PageCount()) {
@@ -528,9 +534,13 @@ namespace kernel::memory {
             }
 
             const VirtualMemoryArea& area = *found.Unwrap();
-            if (!area.backing.OwnsFrames()) {
+            if (!area.backing.OwnsFrames() ||
+                area.backing.kind == BackingKind::Shared) {
                 // On ne peut pas évincer ce qu'on ne possède pas : les registres
-                // d'un périphérique ne se rangent nulle part.
+                // d'un périphérique ne se rangent nulle part. Une zone partagée
+                // a la même contrainte pour une autre raison : sa source reste
+                // la référence, et évincer une page modifiée la ferait revenir
+                // avec l'ancien contenu.
                 return lib::Err(MemoryError::NotSupported);
             }
 
@@ -624,6 +634,145 @@ namespace kernel::memory {
         MemoryStatus Munmap(VirtualAddress start) { return Unmap(start); }
 
         // ====================================================================
+        // MÉMOIRE PARTAGÉE
+        // ====================================================================
+
+        /**
+         * @brief Projette une plage d'un objet partagé à une adresse choisie.
+         *
+         * Les pages ne sont pas copiées : chaque faute retrouve la trame de
+         * l'objet et en prend une référence. Une écriture d'un espace est donc
+         * vue par tous les autres — c'est l'objet du partage.
+         *
+         * @param memory Objet propriétaire, qui doit survivre à la zone.
+         * @param range  Plage virtuelle alignée sur une page.
+         * @param flags  `Populated` mappe immédiatement ; sans lui, les pages
+         *               naissent à la première faute. Une page partagée n'est
+         *               jamais fabriquée : elle existe déjà dans l'objet.
+         *
+         * @returns `InvalidRange` si la plage dépasse la taille de l'objet.
+         */
+        MemoryStatus MapSharedAt(SharedMemory& memory, VirtualRange range,
+                                 MemoryAttributes attributes,
+                                 VmaFlag flags = VmaFlag::None,
+                                 const char* label = "shared") {
+            if (range.IsEmpty() || !range.IsAlignedTo(Page::SIZE)) {
+                return lib::Err(MemoryError::InvalidRange);
+            }
+            if (range.PageCount() > memory.PageCount()) {
+                return lib::Err(MemoryError::InvalidRange);
+            }
+            return MapAt(range, attributes, MemoryBacking::Shared(memory), flags, label);
+        }
+
+        /**
+         * @brief Projette `length` octets d'un objet partagé dans une plage libre.
+         * @returns La plage retenue.
+         */
+        MemoryResult<VirtualRange> MapShared(SharedMemory& memory, std::uint64_t length,
+                                             MemoryAttributes attributes,
+                                             VmaFlag flags = VmaFlag::None,
+                                             const char* label = "shared") {
+            if (!m_ready) {
+                return lib::Err(MemoryError::InvalidState);
+            }
+            if (length == 0 || length > memory.Bytes()) {
+                return lib::Err(MemoryError::InvalidRange);
+            }
+
+            const std::uint64_t size = AlignUp(length, Page::SIZE);
+            lib::Option<VirtualRange> found;
+            {
+                const LockGuard guard(m_lock);
+                found = m_areas.FindFreeRange(m_window, size, Page::SIZE);
+            }
+            if (found.IsNone()) {
+                return lib::Err(MemoryError::NoSpace);
+            }
+
+            const auto status = MapSharedAt(memory, found.Unwrap(), attributes, flags, label);
+            if (status.IsError()) {
+                return lib::Err(status.Error());
+            }
+            return lib::Ok(found.Unwrap());
+        }
+
+        // ====================================================================
+        // MÉMOIRE FIXE
+        // ====================================================================
+
+        /**
+         * @brief Projette une plage d'un support fixe.
+         *
+         * Le support décrit ses droits et sa nature ; l'espace en déduit les
+         * attributs de la MMU. C'est le chemin d'une ROM, d'une NVRAM, d'une
+         * fenêtre MMIO ou d'une mémoire persistante — pas celui d'une page
+         * anonyme, qui doit rester allouable et copiable.
+         *
+         * @param medium Support source. Il doit survivre à la zone.
+         * @param range  Plage virtuelle, dans les bornes du support.
+         *
+         * @returns `PermissionDenied` si le support n'autorise aucun accès,
+         *          `InvalidAlignment` si son adresse physique n'est pas alignée.
+         */
+        MemoryStatus MapMediumAt(const MemoryMedium& medium, VirtualRange range,
+                                 Privilege privilege = Privilege::Kernel,
+                                 const char* label = "medium") {
+            if (!m_ready) {
+                return lib::Err(MemoryError::InvalidState);
+            }
+            if (range.IsEmpty() || !range.IsAlignedTo(Page::SIZE)) {
+                return lib::Err(MemoryError::InvalidRange);
+            }
+            if (!medium.Range().Start().IsAlignedTo(Page::SIZE)) {
+                return lib::Err(MemoryError::InvalidAlignment);
+            }
+            if (range.Length() > medium.Range().Length()) {
+                return lib::Err(MemoryError::InvalidRange);
+            }
+            if (medium.Traits().access == MediumAccess::None) {
+                return lib::Err(MemoryError::PermissionDenied);
+            }
+
+            return MapAt(range, AttributesForMedium(medium, privilege),
+                         MemoryBacking::Fixed(medium.Range().Start()),
+                         VmaFlag::Populated, label);
+        }
+
+        /**
+         * @brief Projette un support fixe dans une plage libre.
+         * @returns La plage retenue.
+         */
+        MemoryResult<VirtualRange> MapMedium(const MemoryMedium& medium,
+                                             std::uint64_t length,
+                                             Privilege privilege = Privilege::Kernel,
+                                             const char* label = "medium") {
+            if (!m_ready) {
+                return lib::Err(MemoryError::InvalidState);
+            }
+            if (length == 0 || length > medium.Range().Length()) {
+                return lib::Err(MemoryError::InvalidRange);
+            }
+
+            const std::uint64_t size = AlignUp(length, Page::SIZE);
+            lib::Option<VirtualRange> found;
+            {
+                const LockGuard guard(m_lock);
+                found = m_areas.FindFreeRange(m_window, size, Page::SIZE);
+            }
+            if (found.IsNone()) {
+                return lib::Err(MemoryError::NoSpace);
+            }
+
+            const auto status =
+                MapMediumAt(medium, found.Unwrap(), privilege, label);
+            if (status.IsError()) {
+                return lib::Err(status.Error());
+            }
+            return lib::Ok(found.Unwrap());
+        }
+
+        // ====================================================================
         // INTERROGATION
         // ====================================================================
 
@@ -679,9 +828,11 @@ namespace kernel::memory {
             }
 
             case BackingKind::Anonymous:
-            case BackingKind::Shared:
             case BackingKind::CopyOnWrite:
                 return AllocateAndMap(area, page);
+
+            case BackingKind::Shared:
+                return MapSharedPage(area, page);
 
             case BackingKind::File:
                 return MapFromProvider(area, page);
@@ -701,7 +852,8 @@ namespace kernel::memory {
          * **et** à cet espace d'adressage, et le compteur du jalon 2 est ce qui
          * leur permet de la lâcher dans n'importe quel ordre.
          */
-        MemoryStatus MapFromProvider(const VirtualMemoryArea& area, VirtualAddress page) {
+        MemoryStatus MapFromProvider(const VirtualMemoryArea& area, VirtualAddress page,
+                                     bool invalidate = true) {
             if (area.backing.provider == nullptr) {
                 return lib::Err(MemoryError::InvalidState);
             }
@@ -726,7 +878,45 @@ namespace kernel::memory {
                 return status;
             }
 
-            Tlb::Shootdown(VirtualRange::FromLength(page, Page::SIZE));
+            if (invalidate) {
+                Tlb::Shootdown(VirtualRange::FromLength(page, Page::SIZE));
+            }
+            return {};
+        }
+
+        /**
+         * @brief Projette la trame que l'objet partagé porte à ce décalage.
+         *
+         * Aucune allocation : la trame existe déjà et appartient à l'objet. La
+         * référence prise est ce qui permet à l'objet et à la zone de disparaître
+         * dans n'importe quel ordre, tant que le dernier détenteur rend la trame.
+         */
+        MemoryStatus MapSharedPage(const VirtualMemoryArea& area, VirtualAddress page,
+                                   bool invalidate = true) {
+            if (area.backing.shared == nullptr) {
+                return lib::Err(MemoryError::InvalidState);
+            }
+
+            const std::uint64_t offset =
+                area.backing.offset + (page - area.range.Start());
+            const auto frame = area.backing.shared->PageAt(offset);
+            if (frame.IsNone()) {
+                return lib::Err(MemoryError::NotMapped);
+            }
+
+            m_frames->Acquire(frame.Unwrap());
+
+            const auto status = Paging::Map(m_root, page, frame.Unwrap().Address(),
+                                            Page::SIZE, area.MappingAttributes(),
+                                            *m_frames);
+            if (status.IsError()) {
+                m_frames->ReleaseReference(frame.Unwrap());
+                return status;
+            }
+
+            if (invalidate) {
+                Tlb::Shootdown(VirtualRange::FromLength(page, Page::SIZE));
+            }
             return {};
         }
 
@@ -888,11 +1078,14 @@ namespace kernel::memory {
                                    area.range.Length(), area.attributes, *m_frames);
 
             case BackingKind::Anonymous:
-            case BackingKind::Shared:
             case BackingKind::CopyOnWrite:
                 // Sans VmaFlag::Populated, la zone reste vide : ses pages
                 // naîtront une à une sous le gestionnaire de fautes.
                 return area.IsEager() ? PopulateAnonymous(area) : MemoryStatus{};
+            case BackingKind::Shared:
+                // Les trames appartiennent à l'objet partagé : les mapper
+                // d'avance ne les fabrique pas, il les référence.
+                return area.IsEager() ? PopulateShared(area) : MemoryStatus{};
             case BackingKind::File:
                 // Une zone projetée est peuplée page par page sous le
                 // gestionnaire de fautes : peupler d'avance obligerait à
@@ -938,18 +1131,39 @@ namespace kernel::memory {
             return {};
         }
 
+        /// Projette toutes les pages d'une zone partagée, pour VmaFlag::Populated.
+        MemoryStatus PopulateShared(const VirtualMemoryArea& area) {
+            const std::uint64_t pages = area.range.PageCount();
+
+            for (std::uint64_t index = 0; index < pages; ++index) {
+                const VirtualAddress page = area.range.Start() + index * Page::SIZE;
+                // Une seule invalidation pour toute la zone : sur SMP, chaque
+                // Shootdown par page est une interruption inter-processeur.
+                const auto status = MapSharedPage(area, page, false);
+                if (status.IsError()) {
+                    // Les pages déjà projetées ont pris une référence ; les
+                    // rendre est indispensable avant d'abandonner la zone.
+                    UnmapPages(area.range.Start(), index, true);
+                    return status;
+                }
+            }
+            Tlb::Shootdown(area.range);
+            return {};
+        }
+
         // Projette toutes les pages d'une zone de fichier, pour VmaFlag::Populated.
         MemoryStatus PopulateFile(const VirtualMemoryArea& area) {
             const std::uint64_t pages = area.range.PageCount();
 
             for (std::uint64_t index = 0; index < pages; ++index) {
                 const VirtualAddress page = area.range.Start() + index * Page::SIZE;
-                const auto status = MapFromProvider(area, page);
+                const auto status = MapFromProvider(area, page, false);
                 if (status.IsError()) {
                     UnmapPages(area.range.Start(), index, area.backing.OwnsFrames());
                     return status;
                 }
             }
+            Tlb::Shootdown(area.range);
             return {};
         }
 

@@ -138,6 +138,7 @@ namespace kernel::sys {
         char name[NAME_CAPACITY]{};
         char compatible[96]{};
         std::uint32_t bus = 0;
+        std::uint32_t device_class = 0;
         std::uint32_t state = 0;
         std::uint32_t resources = 0;
         std::uint16_t vendor = 0;
@@ -162,6 +163,7 @@ namespace kernel::sys {
     struct ProcessRecord {
         std::uint32_t pid = 0;
         std::uint32_t state = 0;
+        std::uint32_t task_class = 0;
         std::int32_t exit_code = 0;
         std::uint32_t mailbox = 0;
         char name[NAME_CAPACITY]{};

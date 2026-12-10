@@ -1,17 +1,17 @@
 #pragma once
 
 /**
- * @brief Registres système AArch64 (ARMv8-A) manipulés par la HAL[cite: 63].
+ * @brief Registres système AArch64 (ARMv8-A) manipulés par la HAL.
  *
  * Contrairement au x86 où les registres de contrôle ont des instructions
  * dédiées, ARM expose tout son état système via les instructions génériques
- * `mrs` (lecture) et `msr` (écriture) sur des registres nommés[cite: 63].
+ * `mrs` (lecture) et `msr` (écriture) sur des registres nommés.
  */
 #include <cstdint>
 
 namespace aarch64 {
 
-    /// Lit un registre système par son nom (ex : ReadSysReg("sctlr_el1"))[cite: 63].
+    /// Lit un registre système par son nom (ex : ReadSysReg("sctlr_el1")).
     #define AARCH64_READ_SYSREG(name)                  \
         ([]() -> std::uint64_t {                       \
             std::uint64_t value;                       \
@@ -19,7 +19,7 @@ namespace aarch64 {
             return value;                              \
         }())
 
-    /// Écrit un registre système, suivie d'une barrière d'instruction[cite: 63].
+    /// Écrit un registre système, suivie d'une barrière d'instruction.
     #define AARCH64_WRITE_SYSREG(name, value)                           \
         do {                                                            \
             asm volatile("msr " name ", %0" : : "r"(std::uint64_t(value))); \
@@ -37,7 +37,7 @@ namespace aarch64 {
     constexpr std::uint64_t SCTLR_WXN = 1ull << 19;  // Write implies execute Never
     constexpr std::uint64_t SCTLR_EE  = 1ull << 25;  // Exception Endianness
 
-    /// Bits RES1 de SCTLR_EL1 : les laisser à zéro rend le comportement imprévisible[cite: 63].
+    /// Bits RES1 de SCTLR_EL1 : les laisser à zéro rend le comportement imprévisible.
     constexpr std::uint64_t SCTLR_EL1_RES1 = (1ull << 11) | (1ull << 20) | (1ull << 22) |
                                              (1ull << 23) | (1ull << 28) | (1ull << 29);
 
@@ -49,13 +49,13 @@ namespace aarch64 {
     constexpr std::uint64_t PSTATE_A = 1ull << 8;  // SError masquée
     constexpr std::uint64_t PSTATE_D = 1ull << 9;  // Debug masqué
 
-    /// PSTATE d'un fil neuf : EL1h, interruptions autorisées[cite: 63].
+    /// PSTATE d'un fil neuf : EL1h, interruptions autorisées.
     constexpr std::uint64_t SPSR_EL1H_ENABLED = 0x5;
 
     // ====================================================
     // TCR_EL1 — Translation Control Register
     // ====================================================
-    /// Nombre de bits d'adresse virtuelle utilisés (48 bits => T*SZ = 16)[cite: 63].
+    /// Nombre de bits d'adresse virtuelle utilisés (48 bits => T*SZ = 16).
     constexpr std::uint64_t TCR_T0SZ_SHIFT = 0;
     constexpr std::uint64_t TCR_T1SZ_SHIFT = 16;
 
@@ -75,7 +75,7 @@ namespace aarch64 {
     // MAIR_EL1 — Memory Attribute Indirection Register
     // ====================================================
     // Chaque octet de MAIR décrit un type de mémoire ; les descripteurs de page
-    // ne portent qu'un index de 3 bits vers l'un de ces huit octets[cite: 63].
+    // ne portent qu'un index de 3 bits vers l'un de ces huit octets.
     constexpr std::uint8_t MAIR_DEVICE_nGnRnE = 0x00;  // MMIO strict, sans réordonnancement
     constexpr std::uint8_t MAIR_NORMAL_NC     = 0x44;  // Normale, non cachable
     constexpr std::uint8_t MAIR_NORMAL_WB     = 0xFF;  // Normale, write-back, allocate
@@ -107,21 +107,21 @@ namespace aarch64 {
     constexpr std::uint64_t DESC_PXN         = 1ull << 53;  // Exécution interdite au noyau
     constexpr std::uint64_t DESC_UXN         = 1ull << 54;  // Exécution interdite à l'utilisateur
 
-    /// Masque des bits 12..47 : adresse physique portée par le descripteur[cite: 63].
+    /// Masque des bits 12..47 : adresse physique portée par le descripteur.
     constexpr std::uint64_t DESC_ADDRESS_MASK = 0x0000'FFFF'FFFF'F000ull;
 
     /**
-     * @brief Base des numéros de vecteur attribués aux exceptions synchrones[cite: 63].
+     * @brief Base des numéros de vecteur attribués aux exceptions synchrones.
      *
      * La table de gestionnaires de HAL::Interrupt est indexée par INTID du GIC ;
-     * les classes d'exception ESR_EL1 (0..0x3F) partageraient donc les mêmes * index que les SGI et PPI[cite: 63]. On les décale au-delà des INTID réellement * utilisés par la plateforme (SPI 32..63 sur la machine `virt`) : un * gestionnaire d'appel système s'enregistre ainsi sur * EXCEPTION_VECTOR_BASE + EC_SVC_A64[cite: 63].
+     * les classes d'exception ESR_EL1 (0..0x3F) partageraient donc les mêmes * index que les SGI et PPI. On les décale au-delà des INTID réellement * utilisés par la plateforme (SPI 32..63 sur la machine `virt`) : un * gestionnaire d'appel système s'enregistre ainsi sur * EXCEPTION_VECTOR_BASE + EC_SVC_A64.
      */
     constexpr std::uint32_t EXCEPTION_VECTOR_BASE = 192;
 
     // ====================================================
     // ESR_EL1 — Exception Syndrome Register
     // ====================================================
-    /// Classe d'exception : bits 26..31 d'ESR_EL1[cite: 63].
+    /// Classe d'exception : bits 26..31 d'ESR_EL1.
     constexpr std::uint64_t EsrExceptionClass(std::uint64_t esr) {
         return (esr >> 26) & 0x3F;
     }

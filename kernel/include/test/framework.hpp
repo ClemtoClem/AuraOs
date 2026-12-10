@@ -54,6 +54,7 @@ namespace kernel::test {
         Process,    ///< Processus, IPC, boites aux lettres.
         Late,       ///< COW, allocation paresseuse, mmap.
         Userland,   ///< Langage, services, compositeur.
+        Stress,     ///< Benchmarks et tests de charge, après tous les autres.
         Count       ///< Sentinelle : nombre de phases.
     };
 

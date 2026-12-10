@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "dev/class.hpp"
 #include "dev/error.hpp"
 #include "lib/option.hpp"
 #include "lib/span.hpp"
@@ -124,6 +125,9 @@ namespace kernel::dev {
         BusKind         bus    = BusKind::Virtual;
         class Device*   parent = nullptr;
 
+        /// Fonction du périphérique, quand le bus la connaît déjà.
+        DeviceClass device_class = DeviceClass::Generic;
+
         /**
          * @brief Liste `compatible`, au format du Device Tree.
          *
@@ -164,6 +168,14 @@ namespace kernel::dev {
         [[nodiscard]] const char*     NameCStr() const { return m_name; }
         [[nodiscard]] BusKind         Bus() const { return m_bus; }
         [[nodiscard]] Device*         Parent() const { return m_parent; }
+
+        /**
+         * @brief Fonction du périphérique.
+         *
+         * La valeur déclarée par le bus prime ; à défaut, celle du pilote lié.
+         * Un périphérique libre et non classé rend `Generic`.
+         */
+        [[nodiscard]] DeviceClass Class() const;
 
         /**
          * @brief Le périphérique se déclare-t-il compatible avec `entry` ?
@@ -233,6 +245,7 @@ namespace kernel::dev {
         PciIdentity        m_pci{};
 
         BusKind     m_bus         = BusKind::Virtual;
+        DeviceClass m_class       = DeviceClass::Generic;
         Device*     m_parent      = nullptr;
         const void* m_bus_data    = nullptr;
         DeviceState m_state       = DeviceState::Unbound;

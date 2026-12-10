@@ -285,7 +285,7 @@ USERLAND_SOURCES := $(wildcard $(OSDIR)/src/main.cpp)
 TEST_TIMEOUT  ?= $(or $(ARCH_TEST_TIMEOUT),30)
 TEST_LOG       = $(LOGDIR)/$(ARCH)-serial.log
 
-.PHONY: all world kernel image run test test-all clean re help archs disk-image install \
+.PHONY: all world kernel image run test test-all bench bench-all clean re help archs disk-image install \
 		$(addprefix run-,$(ARCHS)) $(addprefix test-,$(ARCHS)) \
 		$(addprefix build-,$(ARCHS))
 
@@ -471,6 +471,24 @@ test: $(BOOT_ARTIFACT)
 $(addprefix test-,$(ARCHS)):
 	@$(MAKE) --no-print-directory ARCH=$(patsubst test-%,%,$@) test
 
+# Banc d'essai : le test complet, puis les lignes [BENCH] du journal.
+bench: test
+	@printf '\n== Benchmarks %s ==\n' '$(ARCH)'
+	@grep -a '\[BENCH\]' $(TEST_LOG) | sed 's/.*\[BENCH\]/[BENCH]/' || true
+
+bench-all:
+	@failed=""; \
+	for arch in $(ARCHS); do \
+		echo ""; \
+		$(MAKE) --no-print-directory ARCH=$$arch bench || failed="$$failed $$arch"; \
+	done; \
+	echo ""; \
+	if [ -n "$$failed" ]; then \
+		echo "== Banc d'essai en échec sur :$$failed =="; \
+		exit 1; \
+	fi; \
+	echo "== Banc d'essai réussi sur les $(words $(ARCHS)) architectures =="
+
 # Chaque architecture est testee, meme si l'une d'elles échoué : le bilan final
 # est plus utile qu'un arret au premier probleme.
 test-all:
@@ -607,6 +625,8 @@ help:
 	@echo "  make test ARCH=<arch> Démarre sans interface et vérifie l'amorçage"
 	@echo "  make test-<arch>      Idem, en raccourci"
 	@echo "  make test-all         Teste toutes les architectures"
+	@echo "  make bench            Teste et affiche les mesures [BENCH]"
+	@echo "  make bench-all        Banc d'essai sur toutes les architectures"
 	@echo ""
 	@echo "Divers :"
 	@echo "  make archs           Inventaire des architectures et des images"

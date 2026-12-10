@@ -68,9 +68,26 @@ DeviceDescription Describe(const char* name, StringView compatible, Device* pare
 /// ou reporte sur demande.
 class FakeDriver final : public kernel::dev::Driver {
 public:
-    explicit FakeDriver(const char* compatible) : m_compatible(compatible) {}
+    explicit FakeDriver(const char* compatible,
+                        kernel::dev::DeviceClass device_class =
+                            kernel::dev::DeviceClass::Generic)
+        : m_compatible(compatible), m_class(device_class) {}
 
     const char* Name() const override { return "factice"; }
+
+    kernel::dev::DeviceClass Class() const override { return m_class; }
+
+    DeviceStatus Suspend(Device& /*device*/) override {
+        ++suspends;
+        return kernel::lib::Err(kernel::dev::DeviceError::NotSupported);
+    }
+
+    DeviceStatus Resume(Device& /*device*/) override {
+        ++resumes;
+        return {};
+    }
+
+    void Shutdown(Device& /*device*/) override { ++shutdowns; }
 
     bool Match(const Device& device) const override {
         return device.IsCompatible(StringView{m_compatible});
@@ -96,12 +113,34 @@ public:
 
     int   binds                    = 0;
     int   unbinds                  = 0;
+    int   suspends                 = 0;
+    int   resumes                  = 0;
+    int   shutdowns                = 0;
     bool  fail_with_hardware_error = false;
     bool* wait_for                 = nullptr;  ///< Reporte tant que la cible est fausse.
     bool* signal                   = nullptr;  ///< Passée à vrai à chaque liaison.
 
 private:
-    const char* m_compatible;
+    const char*              m_compatible;
+    kernel::dev::DeviceClass m_class;
+};
+
+/// Pilote générique : il reconnaît une fonction, pas un modèle précis.
+class GenericClassDriver final : public kernel::dev::ClassDriver {
+public:
+    explicit GenericClassDriver(kernel::dev::DeviceClass device_class)
+        : ClassDriver(device_class, "generique") {}
+
+    DeviceStatus Bind(Device& device) override {
+        ++binds;
+        device.SetDriverData(this);
+        return {};
+    }
+
+    void Unbind(Device& /*device*/) override { ++unbinds; }
+
+    int binds   = 0;
+    int unbinds = 0;
 };
 
 /// Flux factice pour le retrait sous un fichier ouvert.
@@ -401,6 +440,80 @@ REGISTER_TEST(device_manager, desenregistrer_detache, kernel::test::Phase::Devic
     // Réenregistré, il les retrouve.
     KTEST_ASSERT_TRUE(manager.RegisterDriver(pilote).IsOk());
     KTEST_EXPECT_EQ(manager.BoundCount(), std::size_t{2});
+}
+
+REGISTER_TEST(device_manager, classes_et_cycle_de_vie, kernel::test::Phase::Device, 9) {
+    DriverManager& manager = FreshManager();
+    FakeDriver     pilote{"test,classe", kernel::dev::DeviceClass::Block};
+    KTEST_ASSERT_TRUE(manager.RegisterDriver(pilote).IsOk());
+
+    auto declared = Describe("classe-declaree", "test,classe");
+    declared.device_class = kernel::dev::DeviceClass::Stream;
+    const auto first = manager.AddDevice(declared);
+    KTEST_ASSERT_TRUE(first.IsOk());
+
+    // La classe déclarée par le bus prime : le pilote sait peut-être mieux
+    // parler au matériel, mais il ne change pas sa fonction.
+    KTEST_EXPECT_EQ(first.Value()->Class(), kernel::dev::DeviceClass::Stream);
+    KTEST_EXPECT_EQ(manager.DeviceCount(kernel::dev::DeviceClass::Stream),
+                    std::size_t{1});
+    KTEST_EXPECT_EQ(manager.DeviceCount(kernel::dev::DeviceClass::Block),
+                    std::size_t{0});
+
+    const auto second = manager.AddDevice(Describe("classe-pilote", "test,classe"));
+    KTEST_ASSERT_TRUE(second.IsOk());
+    KTEST_EXPECT_EQ(second.Value()->Class(), kernel::dev::DeviceClass::Block);
+    KTEST_EXPECT_EQ(manager.BoundCount(kernel::dev::DeviceClass::Block),
+                    std::size_t{1});
+
+    const auto found = manager.FindByClass(kernel::dev::DeviceClass::Block);
+    KTEST_ASSERT_TRUE(found.IsSome());
+    KTEST_EXPECT_EQ(found.Unwrap(), second.Value());
+
+    // Les crochets de cycle de vie sont facultatifs et appelés hors verrou.
+    KTEST_EXPECT_EQ(manager.SuspendAll().Error(), DeviceError::NotSupported);
+    KTEST_EXPECT_EQ(pilote.suspends, 2);
+    KTEST_ASSERT_TRUE(manager.ResumeAll().IsOk());
+    KTEST_EXPECT_EQ(pilote.resumes, 2);
+    manager.ShutdownAll();
+    KTEST_EXPECT_EQ(pilote.shutdowns, 2);
+
+    KTEST_ASSERT_TRUE(manager.UnregisterDriver(pilote).IsOk());
+
+    // Sans pilote, la classe de repli disparaît ; la classe déclarée reste.
+    KTEST_EXPECT_EQ(first.Value()->Class(), kernel::dev::DeviceClass::Stream);
+    KTEST_EXPECT_EQ(second.Value()->Class(), kernel::dev::DeviceClass::Generic);
+    KTEST_EXPECT_EQ(manager.DeviceCount(kernel::dev::DeviceClass::Block),
+                    std::size_t{0});
+}
+
+REGISTER_TEST(device_manager, le_specifique_prime_sur_le_generique, kernel::test::Phase::Device, 10) {
+    DriverManager& manager = FreshManager();
+    GenericClassDriver generic{kernel::dev::DeviceClass::Block};
+    FakeDriver         specific{"test,disk"};
+
+    // Le générique est enregistré en premier : sans rang, il capturerait le
+    // disque avant que le pilote spécifique ne soit seulement consulté.
+    KTEST_ASSERT_TRUE(manager.RegisterDriver(generic).IsOk());
+    KTEST_ASSERT_TRUE(manager.RegisterDriver(specific).IsOk());
+
+    auto description = Describe("disque-specifique", "test,disk");
+    description.device_class = kernel::dev::DeviceClass::Block;
+    const auto special = manager.AddDevice(description);
+    KTEST_ASSERT_TRUE(special.IsOk());
+    KTEST_EXPECT_EQ(special.Value()->BoundDriver(), static_cast<kernel::dev::Driver*>(&specific));
+    KTEST_EXPECT_EQ(specific.binds, 1);
+    KTEST_EXPECT_EQ(generic.binds, 0);
+
+    // Un périphérique de la même classe mais sans identité connue revient au
+    // pilote générique : c'est exactement son rôle.
+    auto fallback = Describe("disque-inconnu", "");
+    fallback.device_class = kernel::dev::DeviceClass::Block;
+    const auto unknown = manager.AddDevice(fallback);
+    KTEST_ASSERT_TRUE(unknown.IsOk());
+    KTEST_EXPECT_EQ(unknown.Value()->BoundDriver(),
+                    static_cast<kernel::dev::Driver*>(&generic));
+    KTEST_EXPECT_EQ(generic.binds, 1);
 }
 
 REGISTER_TEST(device_manager, les_declarations_mal_formees_sont_refusees, kernel::test::Phase::Device, 6) {

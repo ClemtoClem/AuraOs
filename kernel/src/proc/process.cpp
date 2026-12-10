@@ -113,6 +113,71 @@ const char* Describe(ProcessState state) {
     return "?";
 }
 
+memory::MemoryStatus Process::AttachShared(lib::StringView name,
+                                           memory::SharedMemory& memory) {
+    if (name.IsEmpty() || name.GetLength() > PROCESS_SHARED_NAME) {
+        return lib::Err(memory::MemoryError::InvalidArgument);
+    }
+
+    const memory::LockGuard guard(m_shared_lock);
+    for (std::size_t index = 0; index < m_shared_count; ++index) {
+        if (lib::StringView{m_shared[index].name} == name) {
+            return lib::Err(memory::MemoryError::AlreadyMapped);
+        }
+    }
+    if (m_shared_count >= PROCESS_MAX_SHARED) {
+        return lib::Err(memory::MemoryError::NoSpace);
+    }
+
+    SharedBinding& binding = m_shared[m_shared_count];
+    for (std::size_t index = 0; index < name.GetLength(); ++index) {
+        binding.name[index] = name[index];
+    }
+    binding.name[name.GetLength()] = '\0';
+    binding.memory                 = &memory;
+    ++m_shared_count;
+    return {};
+}
+
+memory::SharedMemory* Process::FindShared(lib::StringView name) const {
+    const memory::LockGuard guard(m_shared_lock);
+    for (std::size_t index = 0; index < m_shared_count; ++index) {
+        if (lib::StringView{m_shared[index].name} == name) {
+            return m_shared[index].memory;
+        }
+    }
+    return nullptr;
+}
+
+bool Process::DetachShared(lib::StringView name) {
+    const memory::LockGuard guard(m_shared_lock);
+    for (std::size_t index = 0; index < m_shared_count; ++index) {
+        if (lib::StringView{m_shared[index].name} != name) {
+            continue;
+        }
+        for (std::size_t next = index + 1; next < m_shared_count; ++next) {
+            m_shared[next - 1] = m_shared[next];
+        }
+        --m_shared_count;
+        m_shared[m_shared_count] = SharedBinding{};
+        return true;
+    }
+    return false;
+}
+
+std::size_t Process::SharedCount() const {
+    const memory::LockGuard guard(m_shared_lock);
+    return m_shared_count;
+}
+
+lib::Option<SharedBinding> Process::SharedAt(std::size_t index) const {
+    const memory::LockGuard guard(m_shared_lock);
+    if (index >= m_shared_count) {
+        return lib::NONE;
+    }
+    return lib::Some{m_shared[index]};
+}
+
 void Process::TakeSnapshot(Snapshot& snapshot) const {
     snapshot.id = m_id;
     CopyName(snapshot.name, m_name);
@@ -155,7 +220,8 @@ Process* ProcessManager::Start(const char* name, Entry entry, void* argument,
         slot->m_mailbox.Clear();
     }
 
-    const auto thread = sched::Spawn(&RunProcessTrampoline, slot, slot->m_name, priority);
+    const auto thread = sched::Spawn(&RunProcessTrampoline, slot, slot->m_name,
+                                     priority, sched::TaskClass::Service);
     if (thread.IsNone()) {
         const memory::LockGuard guard(m_lock);
         slot->m_state = ProcessState::Free;

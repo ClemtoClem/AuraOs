@@ -129,6 +129,32 @@ namespace kernel::dev {
         [[nodiscard]] std::size_t DriverCount() const;
         [[nodiscard]] std::size_t BusCount() const;
 
+        /// Périphériques présents d'une fonction donnée, liés ou non.
+        [[nodiscard]] std::size_t DeviceCount(DeviceClass device_class) const;
+        [[nodiscard]] std::size_t BoundCount(DeviceClass device_class) const;
+
+        /// Périphérique numéro `occurrence` de cette fonction.
+        [[nodiscard]] lib::Option<Device*> FindByClass(DeviceClass device_class,
+                                                       std::size_t occurrence = 0);
+
+        /**
+         * @brief Met en veille tous les périphériques liés.
+         *
+         * Appelé à un point calme de la séquence d'alimentation : les pilotes
+         * peuvent dormir ou attendre le matériel, ce que le gestionnaire de bus
+         * ne fait jamais sous son verrou.
+         *
+         * @returns La première erreur rencontrée ; les autres périphériques sont
+         *          tout de même visités.
+         */
+        [[nodiscard]] DeviceStatus SuspendAll();
+
+        /// Réveille tous les périphériques liés. Même discipline que `SuspendAll`.
+        [[nodiscard]] DeviceStatus ResumeAll();
+
+        /// Prépare tous les périphériques liés à une extinction.
+        void ShutdownAll();
+
         /// Déclarations refusées faute de place.
         [[nodiscard]] std::size_t RejectedCount() const;
 

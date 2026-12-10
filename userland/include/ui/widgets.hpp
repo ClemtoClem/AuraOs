@@ -269,6 +269,7 @@ namespace aura::ui {
         }
         void Draw(gfx::Canvas& canvas, const Theme& theme) override;
         [[nodiscard]] gfx::Size<std::int32_t> Measure(gfx::Size<std::int32_t> available) const override;
+        
         class Builder : public ::aura::ui::Builder {
         public:
             Builder(Label& widget, const Theme& theme)

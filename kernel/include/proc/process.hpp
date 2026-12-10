@@ -20,8 +20,16 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "lib/option.hpp"
+#include "lib/string.hpp"
+#include "memory/core/memory_error.hpp"
+#include "memory/sync/spinlock.hpp"
 #include "proc/message.hpp"
 #include "sched/thread.hpp"
+
+namespace kernel::memory {
+    class SharedMemory;
+}
 
 namespace kernel::proc {
 
@@ -45,6 +53,18 @@ namespace kernel::proc {
 
     inline constexpr std::size_t PROCESS_NAME = 31;
 
+    /// Nombre d'objets de mémoire partagée qu'un processus peut référencer.
+    inline constexpr std::size_t PROCESS_MAX_SHARED = 8;
+
+    /// Longueur maximale d'un nom de mémoire partagée.
+    inline constexpr std::size_t PROCESS_SHARED_NAME = 31;
+
+    /// Vue stable sur une attache de mémoire partagée.
+    struct SharedBinding {
+        char                   name[PROCESS_SHARED_NAME + 1]{};
+        memory::SharedMemory*  memory = nullptr;
+    };
+
     class Process {
     public:
         constexpr Process() = default;
@@ -64,6 +84,33 @@ namespace kernel::proc {
         void ClearStop() { m_stop = false; }
 
         [[nodiscard]] sched::Thread* Thread() const { return m_thread; }
+
+        // --- Mémoire partagée référencée ---
+        //
+        // Le processus ne possède pas l'objet : il en tient une référence
+        // nommée, comme un descripteur. Le propriétaire reste le créateur du
+        // `SharedMemory` ; le processus doit la détacher avant de disparaître
+        // ou de laisser l'objet être détruit.
+
+        /**
+         * @brief Référence un objet partagé sous un nom.
+         * @returns `InvalidArgument` si le nom est vide ou trop long,
+         *          `AlreadyMapped` si le nom est déjà attaché,
+         *          `NoSpace` si la table du processus est pleine.
+         */
+        [[nodiscard]] memory::MemoryStatus AttachShared(
+            lib::StringView name, memory::SharedMemory& memory);
+
+        /// Objet attaché sous ce nom, ou `nullptr`.
+        [[nodiscard]] memory::SharedMemory* FindShared(lib::StringView name) const;
+
+        /// Retire une attache. Ne détruit jamais l'objet.
+        bool DetachShared(lib::StringView name);
+
+        [[nodiscard]] std::size_t SharedCount() const;
+
+        /// Attache numéro `index`, dans l'ordre d'insertion.
+        [[nodiscard]] lib::Option<SharedBinding> SharedAt(std::size_t index) const;
 
         /// Etat lisible par le shell, sans exposer les champs internes.
         struct Snapshot {
@@ -89,6 +136,10 @@ namespace kernel::proc {
         void* m_argument = nullptr;
         sched::Thread* m_thread = nullptr;
         Mailbox m_mailbox{};
+
+        mutable memory::IrqSpinlock m_shared_lock;
+        SharedBinding m_shared[PROCESS_MAX_SHARED]{};
+        std::size_t   m_shared_count = 0;
     };
 
     /**

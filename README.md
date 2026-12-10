@@ -2,7 +2,12 @@
 
 ## Description
 
-**AuraOS** est un système d'exploitation cross-architecture. Il vise à fournir une abstraction matérielle propre (HAL) pour supporter plusieurs architectures processeur tout en exposant une API unifiée aux couches supérieures de l'OS.---
+**AuraOS** est un système d'exploitation cross-architecture. Il vise à fournir une abstraction matérielle propre (HAL) pour supporter plusieurs architectures processeur tout en exposant une API unifiée aux couches supérieures de l'OS.
+
+L'analyse comparée avec BoltOS et hhuOS, les patterns retenus et le guide
+d'extension sont dans [`docs/ARCHITECTURE_PATTERNS.md`](docs/ARCHITECTURE_PATTERNS.md).
+Le banc d'essai et les campagnes de charge sont décrits dans
+[`docs/STRESS_BENCH.md`](docs/STRESS_BENCH.md).---
 
 ## Sommaire
 

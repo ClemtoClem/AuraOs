@@ -82,16 +82,19 @@ namespace {
         binding.application = this;
         binding.code = code;
         row.Add(ui::factory::Button(label)
-                    .OnClick(&CalculatorApplication::OnButton, &binding)
-                    .Grow(1));
+            .OnClick(&CalculatorApplication::OnButton, &binding)
+            .Grow(1));
     }
 
     void CalculatorApplication::Build() {
         ui::NodeBuilder root = ui::Box()
-                                   .Padding(10)
-                                   .Gap(6)
-                                   .Background(m_theme.palette.background);
-        root.Add(ui::Text(m_text.View()).FontSize(32).Center().Ref(m_display));
+            .Padding(10)
+            .Gap(6)
+            .Background(m_theme.palette.background)
+            .Add(ui::factory::Text(m_text.View())
+                .FontSize(32)
+                .Center()
+                .Ref(m_display));
 
         ui::NodeBuilder row1 = ui::Row().Gap(6).Grow(1);
         AddButton(row1, 'C', "C");

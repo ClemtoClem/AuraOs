@@ -6,7 +6,10 @@
 #include "proc/process.hpp"
 
 #include "hal/timer.hpp"
+#include "memory/pma/arena.hpp"
+#include "memory/pma/zone.hpp"
 #include "memory/sync/atomic.hpp"
+#include "memory/vmm/shared_memory.hpp"
 #include "sched/runtime.hpp"
 #include "test/framework.hpp"
 
@@ -53,6 +56,36 @@ REGISTER_TEST(process, boite_aux_lettres, kernel::test::Phase::Process, 10) {
     KTEST_EXPECT_EQ(mailbox.Count(), kernel::proc::MAILBOX_CAPACITY - 1);
     mailbox.Clear();
     KTEST_EXPECT_EQ(mailbox.Count(), 0u);
+}
+
+REGISTER_TEST(process, les_memoires_partagees_sont_descripteurs, kernel::test::Phase::Process, 30) {
+    auto& frames = kernel::memory::PhysicalMemory();
+    kernel::memory::PhysicalMemoryArena arena{frames};
+    auto memory = kernel::memory::SharedMemory::Create(arena, 1);
+    KTEST_ASSERT_TRUE(memory.IsOk());
+
+    kernel::proc::Process process;
+    KTEST_EXPECT_TRUE(process.AttachShared("surface", *memory.Value()).IsOk());
+    KTEST_EXPECT_EQ(process.SharedCount(), std::size_t{1});
+    KTEST_EXPECT_EQ(process.FindShared("surface"), memory.Value().Get());
+
+    const auto binding = process.SharedAt(0);
+    KTEST_ASSERT_TRUE(binding.IsSome());
+    KTEST_EXPECT_EQ(kernel::lib::StringView{binding.Unwrap().name},
+                    kernel::lib::StringView{"surface"});
+
+    // Un nom déjà attaché ne doit pas être écrasé en silence.
+    KTEST_EXPECT_EQ(process.AttachShared("surface", *memory.Value()).Error(),
+                    kernel::memory::MemoryError::AlreadyMapped);
+    KTEST_EXPECT_EQ(process.AttachShared("", *memory.Value()).Error(),
+                    kernel::memory::MemoryError::InvalidArgument);
+
+    KTEST_EXPECT_TRUE(process.DetachShared("surface"));
+    KTEST_EXPECT_EQ(process.SharedCount(), std::size_t{0});
+    KTEST_EXPECT_TRUE(process.FindShared("surface") == nullptr);
+    KTEST_EXPECT_FALSE(process.DetachShared("surface"));
+
+    memory.Value().Reset();
 }
 
 REGISTER_TEST(process, cycle_de_vie_et_ipc, kernel::test::Phase::Process, 20) {

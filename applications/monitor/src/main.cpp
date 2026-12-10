@@ -176,20 +176,20 @@ void MonitorApplication::Build() {
                                .Background(m_theme.palette.background)
                                .Ref(m_root_widget);
     root.Add(ui::Row()
-                 .Padding(8)
-                 .Gap(8)
-                 .Background(m_theme.palette.surface)
-                 .Ref(m_header_widget)
-                 .Children({
-                     ui::Text("Moniteur systeme").Grow(1),
-                     ui::factory::Button("Ressources")
-                         .OnClick(&MonitorApplication::SelectResources, this)
-                         .Primary(true)
-                         .Ref(m_resources_widget),
-                     ui::factory::Button("Processus")
-                         .OnClick(&MonitorApplication::SelectProcesses, this)
-                         .Ref(m_processes_widget),
-                 }));
+        .Padding(8)
+        .Gap(8)
+        .Background(m_theme.palette.surface)
+        .Ref(m_header_widget)
+        .Children({
+            ui::factory::Text("Moniteur systeme").Grow(1),
+            ui::factory::Button("Ressources")
+                .OnClick(&MonitorApplication::SelectResources, this)
+                .Primary(true)
+                .Ref(m_resources_widget),
+            ui::factory::Button("Processus")
+                .OnClick(&MonitorApplication::SelectProcesses, this)
+                .Ref(m_processes_widget),
+        }));
     root.Add(ui::factory::Canvas(&MonitorApplication::DrawBody, nullptr, this)
                  .Grow(1));
     m_ui.Root(root);

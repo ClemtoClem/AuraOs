@@ -16,13 +16,13 @@
  * ```
  *
  * Employer ces valeurs comme indices de tableau reviendrait à écrire hors bornes
- * à la première machine dont les identifiants ne commencent pas à zéro[cite: 56]. Le noyau
+ * à la première machine dont les identifiants ne commencent pas à zéro. Le noyau
  * les traduit donc une fois pour toutes, à l'amorçage, en identifiants logiques
  * denses `0..Count()-1` : c'est CpuId, et c'est le seul identifiant que les
- * couches génériques manipulent[cite: 56].
+ * couches génériques manipulent.
  *
  * Le sens de traduction inverse — du CpuId vers l'identifiant matériel, dont les
- * backends ont besoin pour s'adresser à un cœur — passe par CpuTopology[cite: 56].
+ * backends ont besoin pour s'adresser à un cœur — passe par CpuTopology.
  */
 
 #include <cstddef>
@@ -34,9 +34,9 @@ namespace kernel {
      * @brief Identifiant logique dense d'un processeur.
      *
      * Invariants : une valeur valide est strictement inférieure au nombre de
-     * processeurs déclarés[cite: 56]. Le cœur d'amorçage porte toujours CpuId(0), quel
+     * processeurs déclarés. Le cœur d'amorçage porte toujours CpuId(0), quel
      * que soit son identifiant matériel — le noyau démarre donc sur le cœur
-     * zéro par construction, et non par chance[cite: 56].
+     * zéro par construction, et non par chance.
      */
     class CpuId {
     public:
@@ -45,7 +45,7 @@ namespace kernel {
         /// Valeur réservée signalant « aucun processeur ».
         static constexpr ValueType INVALID = 0xFFFF'FFFFu;
 
-        /// Construit un identifiant invalide : il faut une valeur explicite[cite: 56].
+        /// Construit un identifiant invalide : il faut une valeur explicite.
         constexpr CpuId() = default;
         constexpr explicit CpuId(ValueType value) : m_value(value) {}
 
@@ -71,7 +71,7 @@ namespace kernel {
         ValueType m_value = INVALID;
     };
 
-    /// Le cœur d'amorçage, par construction de la table de topologie[cite: 56].
+    /// Le cœur d'amorçage, par construction de la table de topologie.
     inline constexpr CpuId BOOT_CPU{0};
 
     /**
@@ -79,7 +79,7 @@ namespace kernel {
      *
      * Type distinct de CpuId précisément pour que le compilateur refuse de
      * confondre les deux : passer un hart ID là où un CpuId est attendu est
-     * l'erreur que toute cette section vise à rendre impossible[cite: 56].
+     * l'erreur que toute cette section vise à rendre impossible.
      */
     class HardwareCpuId {
     public:

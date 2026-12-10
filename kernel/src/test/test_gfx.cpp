@@ -6,6 +6,7 @@
 #include "gfx/framebuffer.hpp"
 #include "gfx/splash.hpp"
 
+#include "memory/core/memory_medium.hpp"
 #include "test/framework.hpp"
 
 REGISTER_TEST(gfx, surface_lineaire, kernel::test::Phase::Gfx, 10) {
@@ -50,6 +51,25 @@ REGISTER_TEST(gfx, surface_lineaire, kernel::test::Phase::Gfx, 10) {
                                  kernel::gfx::Pixel{}).IsError());
     KTEST_EXPECT(screen.DrawText(0, 0, "AuraOS", kernel::gfx::Pixel{}, 2).IsOk());
     KTEST_EXPECT(screen.DrawText(0, 0, nullptr, kernel::gfx::Pixel{}, 2).IsError());
+}
+
+REGISTER_TEST(gfx, le_framebuffer_est_un_support_memoire, kernel::test::Phase::Gfx, 30) {
+    if (!kernel::gfx::Screen().IsReady()) {
+        return;
+    }
+
+    const auto medium = kernel::memory::MemoryMedia().Find("fb0");
+    KTEST_ASSERT_TRUE(medium.IsSome());
+    KTEST_EXPECT_EQ(medium.Unwrap()->Kind(),
+                    kernel::memory::MemoryMediumKind::Framebuffer);
+    KTEST_EXPECT_EQ(medium.Unwrap()->Traits().access,
+                    kernel::memory::MediumAccess::ReadWrite);
+
+    const auto attributes =
+        kernel::memory::AttributesForMedium(*medium.Unwrap());
+    KTEST_EXPECT_EQ(attributes.type, kernel::memory::MemoryType::WriteCombining);
+    KTEST_EXPECT_EQ(attributes.permissions,
+                    kernel::memory::MemoryPermissions::ReadWrite);
 }
 
 REGISTER_TEST(gfx, splash_4k, kernel::test::Phase::Gfx, 20) {

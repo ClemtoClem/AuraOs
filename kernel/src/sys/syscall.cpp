@@ -177,6 +177,9 @@ namespace {
         process->TakeSnapshot(snapshot);
         record->pid = snapshot.id.Value();
         record->state = static_cast<std::uint32_t>(snapshot.state);
+        record->task_class = process->Thread() != nullptr
+                                 ? static_cast<std::uint32_t>(process->Thread()->Class())
+                                 : static_cast<std::uint32_t>(sched::TaskClass::Other);
         record->exit_code = snapshot.exit_code;
         record->mailbox = static_cast<std::uint32_t>(snapshot.mailbox);
         CopyName(record->name, lib::StringView{snapshot.name}, sizeof(record->name));
@@ -362,8 +365,9 @@ namespace {
             CopyName(record->compatible, compatible.Unwrap(),
                      sizeof(record->compatible));
         }
-        record->bus = static_cast<std::uint32_t>(value->Bus());
-        record->state = static_cast<std::uint32_t>(value->State());
+        record->bus          = static_cast<std::uint32_t>(value->Bus());
+        record->device_class = static_cast<std::uint32_t>(value->Class());
+        record->state        = static_cast<std::uint32_t>(value->State());
         record->resources = static_cast<std::uint32_t>(value->Resources().Size());
         if (value->Bus() == dev::BusKind::Pci) {
             record->vendor = value->Pci().vendor;
@@ -415,6 +419,11 @@ namespace {
     }
 
     Result ShutdownCall(const Args&) {
+        // Les pilotes rangent leurs caches et leurs files avant que
+        // l'alimentation ne disparaisse. Ce n'est pas `Unbind` : le
+        // peripherique reste lie, mais le materiel doit etre dans un etat sur.
+        dev::Devices().ShutdownAll();
+
         // Une reussite ne revient jamais ; un retour signifie que le firmware
         // n'expose ni ACPI PM1, ni PSCI, ni SBI SRST.
         if (HAL::Power::Shutdown()) {
@@ -424,6 +433,10 @@ namespace {
     }
 
     Result RestartCall(const Args&) {
+        // Meme discipline qu'a l'extinction : un redemarrage brutal peut
+        // laisser un disque avec des ecritures en cache non acquittees.
+        dev::Devices().ShutdownAll();
+
         if (HAL::Power::Restart()) {
             return Result::Success();
         }

@@ -39,6 +39,8 @@ const char* PhaseName(Phase phase) {
       return "Late";
     case Phase::Userland:
       return "Userland";
+    case Phase::Stress:
+      return "Stress";
     case Phase::Count:
      break;
     }

@@ -4,6 +4,7 @@
 
 #include "hal/io.hpp"
 #include "kernel/console.hpp"
+#include "memory/core/memory_medium.hpp"
 #include "memory/core/page.hpp"
 #include "memory/mmio/mmio_mapping.hpp"
 
@@ -17,6 +18,13 @@ namespace {
     /// n'y a de toute façon rien à rendre à la sortie.
     alignas(memory::MmioRegion) std::uint8_t g_projection[sizeof(memory::MmioRegion)];
     memory::MmioRegion* g_mapped = nullptr;
+
+    /// Le support mémoire qui décrit la surface graphique. Construit en place
+    /// au premier affichage : `Framebuffer` reste trivialement constructible,
+    /// donc le global n'exige aucun constructeur statique.
+    alignas(memory::DirectMappedMedium)
+        std::uint8_t g_fb_medium_storage[sizeof(memory::DirectMappedMedium)];
+    bool g_fb_medium_registered = false;
 
     Framebuffer g_screen;
 
@@ -864,6 +872,39 @@ GfxResult<void> InitialiseFramebuffer(const HAL::BootInfo& info) {
                             static_cast<unsigned long>(display.height),
                             static_cast<unsigned>(display.bpp),
                             static_cast<unsigned long>(display.pitch));
+
+    // La surface est aussi un support mémoire fixe : le registre la décrit,
+    // et `AttributesForMedium` sait qu'elle se projette en write-combining.
+    if (!g_fb_medium_registered) {
+        const HAL::Framebuffer& firmware = info.framebuffer;
+        const std::uint64_t bytes =
+            static_cast<std::uint64_t>(firmware.pitch) *
+            static_cast<std::uint64_t>(firmware.height);
+
+        memory::MemoryMediumTraits traits{};
+        traits.access            = memory::MediumAccess::ReadWrite;
+        traits.byte_addressable  = true;
+        traits.executable        = false;
+        traits.dma_capable       = false;
+        traits.cache_coherent    = false;
+        traits.persistent        = false;
+        traits.allocatable       = false;
+        traits.shareable         = true;
+        traits.write_granularity = 1;
+
+        auto* medium = new (static_cast<void*>(g_fb_medium_storage))
+            memory::DirectMappedMedium();
+
+        const auto configured = medium->Configure(
+            "fb0",
+            memory::PhysicalRange::FromLength(
+                memory::PhysicalAddress{firmware.address}, bytes),
+            memory::MemoryMediumKind::Framebuffer, traits);
+        if (configured.IsOk() && memory::MemoryMedia().Register(*medium).IsOk()) {
+            g_fb_medium_registered = true;
+        }
+    }
+
     return lib::Ok<void>{};
 }
 

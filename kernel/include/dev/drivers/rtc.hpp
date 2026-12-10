@@ -32,6 +32,7 @@ namespace kernel::dev {
     public:
         static constexpr const char*       NAME         = "rtc";
         static constexpr const char* const COMPATIBLE[] = {"aura,rtc"};
+        static constexpr DeviceClass       CLASS        = DeviceClass::Clock;
 
         /// @returns `NotPresent` si la HAL n'a reconnu aucun circuit.
         [[nodiscard]] static DeviceResult<lib::Box<RtcClock>> Create(Device& device);

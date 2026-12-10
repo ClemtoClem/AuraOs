@@ -39,6 +39,7 @@ namespace kernel::dev {
     public:
         static constexpr const char*       NAME         = "pci-host";
         static constexpr const char* const COMPATIBLE[] = {"aura,pci-host"};
+        static constexpr DeviceClass       CLASS        = DeviceClass::Bus;
 
         /**
          * @brief Met les fenêtres en service, énumère, déclare les fonctions.

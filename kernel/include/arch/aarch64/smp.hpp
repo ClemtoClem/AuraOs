@@ -2,17 +2,17 @@
 
 /**
  * @file smp.hpp
- * @brief Réveil des cœurs par PSCI[cite: 68].
+ * @brief Réveil des cœurs par PSCI.
  *
  * PSCI (« Power State Coordination Interface ») est le service que le firmware
- * ARM rend au noyau pour allumer, éteindre et suspendre les cœurs[cite: 68]. Il s'invoque
+ * ARM rend au noyau pour allumer, éteindre et suspendre les cœurs. Il s'invoque
  * par une instruction d'appel sécurisé — `hvc` ou `smc` selon que le firmware
- * réside en EL2 ou en EL3[cite: 68].
+ * réside en EL2 ou en EL3.
  *
  * **Le conduit ne se devine pas.** Émettre `smc` là où le firmware attend `hvc`
  * ne produit pas une erreur : l'instruction part vers un niveau d'exception qui
- * n'existe pas, et la machine s'arrête[cite: 68]. Le Device Tree le déclare dans la
- * propriété `method` du nœud `/psci`, et c'est de là qu'il est lu[cite: 68].
+ * n'existe pas, et la machine s'arrête. Le Device Tree le déclare dans la
+ * propriété `method` du nœud `/psci`, et c'est de là qu'il est lu.
  */
 
 #include <cstdint>
@@ -39,10 +39,10 @@ namespace aarch64 {
         [[nodiscard]] static bool InitialiseIpi();
         static void               SendIpi(kernel::HardwareCpuId target);
 
-        /// Conduit d'appel déclaré par le firmware[cite: 68].
+        /// Conduit d'appel déclaré par le firmware.
         enum class Conduit : std::uint8_t { Unknown, Hvc, Smc };
 
-        /// Renseigné depuis le Device Tree, pendant EarlyInit[cite: 68].
+        /// Renseigné depuis le Device Tree, pendant EarlyInit.
         static void SetConduit(Conduit conduit);
         [[nodiscard]] static Conduit CurrentConduit();
     };

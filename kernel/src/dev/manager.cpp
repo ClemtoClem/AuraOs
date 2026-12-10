@@ -277,8 +277,16 @@ DeviceStatus DriverManager::UnregisterDriver(Driver& driver) {
 bool DriverManager::Probe(Device& device, Driver* only) {
     bool deferred = false;
 
-    for (std::size_t index = 0; index < MAX_DRIVERS; ++index) {
-        Driver* driver = nullptr;
+    // Un pilote n'est essayé qu'une fois par sondage. Le tableau est local :
+    // aucun état ne survit à l'appel, et deux cœurs qui sondent des
+    // périphériques différents ne se partagent rien.
+    bool tried[MAX_DRIVERS]{};
+
+    for (std::size_t attempt = 0; attempt < MAX_DRIVERS; ++attempt) {
+        Driver*   driver    = nullptr;
+        std::size_t chosen  = MAX_DRIVERS;
+        MatchRank best      = MatchRank::None;
+
         {
             const memory::LockGuard guard(m_lock);
             if (!device.IsPresent()) {
@@ -290,16 +298,33 @@ bool DriverManager::Probe(Device& device, Driver* only) {
                 return device.m_state == DeviceState::Bound;
             }
 
-            driver = m_drivers[index];
-            if (driver == nullptr || (only != nullptr && driver != only)) {
-                continue;
-            }
-            // `Match` est sans effet ni accès au matériel : l'appeler sous le
-            // verrou ne coûte qu'une comparaison de chaînes.
-            if (!driver->Match(device)) {
-                continue;
+            // Choisir le meilleur candidat, et non le premier enregistré :
+            // un pilote de classe ne doit pas masquer un pilote qui connaît
+            // le modèle exact, quel que soit l'ordre d'arrivée.
+            for (std::size_t index = 0; index < MAX_DRIVERS; ++index) {
+                Driver* candidate = m_drivers[index];
+                if (candidate == nullptr || tried[index] ||
+                    (only != nullptr && candidate != only)) {
+                    continue;
+                }
+                // `Match` est sans effet ni accès au matériel : l'appeler sous
+                // le verrou ne coûte qu'une comparaison de chaînes.
+                if (!candidate->Match(device)) {
+                    continue;
+                }
+                const MatchRank rank = candidate->Rank(device);
+                if (rank > best) {
+                    best   = rank;
+                    driver = candidate;
+                    chosen = index;
+                }
             }
 
+            if (driver == nullptr) {
+                return false;
+            }
+
+            tried[chosen]       = true;
             device.m_state       = DeviceState::Probing;
             device.m_driver      = driver;
             device.m_driver_data = nullptr;
@@ -428,6 +453,116 @@ std::size_t DriverManager::BusCount() const {
 std::size_t DriverManager::RejectedCount() const {
     const memory::LockGuard guard(m_lock);
     return m_rejected;
+}
+
+std::size_t DriverManager::DeviceCount(DeviceClass device_class) const {
+    const memory::LockGuard guard(m_lock);
+    std::size_t count = 0;
+    for (const Device& device : m_devices) {
+        if (device.IsPresent() && device.Class() == device_class) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+std::size_t DriverManager::BoundCount(DeviceClass device_class) const {
+    const memory::LockGuard guard(m_lock);
+    std::size_t count = 0;
+    for (const Device& device : m_devices) {
+        if (device.IsPresent() && device.IsBound() && device.Class() == device_class) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+lib::Option<Device*> DriverManager::FindByClass(DeviceClass device_class,
+                                                std::size_t occurrence) {
+    const memory::LockGuard guard(m_lock);
+    for (Device& device : m_devices) {
+        if (!device.IsPresent() || device.Class() != device_class) {
+            continue;
+        }
+        if (occurrence == 0) {
+            return lib::Some{&device};
+        }
+        --occurrence;
+    }
+    return lib::NONE;
+}
+
+DeviceStatus DriverManager::SuspendAll() {
+    Device* devices[MAX_DEVICES]{};
+    Driver* drivers[MAX_DEVICES]{};
+    std::size_t count = 0;
+
+    {
+        const memory::LockGuard guard(m_lock);
+        for (Device& device : m_devices) {
+            if (device.IsPresent() && device.IsBound()) {
+                devices[count] = &device;
+                drivers[count] = device.BoundDriver();
+                ++count;
+            }
+        }
+    }
+
+    DeviceStatus first{};
+    for (std::size_t index = 0; index < count; ++index) {
+        const auto status = drivers[index]->Suspend(*devices[index]);
+        if (status.IsError() && first.IsOk()) {
+            first = status;
+        }
+    }
+    return first;
+}
+
+DeviceStatus DriverManager::ResumeAll() {
+    Device* devices[MAX_DEVICES]{};
+    Driver* drivers[MAX_DEVICES]{};
+    std::size_t count = 0;
+
+    {
+        const memory::LockGuard guard(m_lock);
+        for (Device& device : m_devices) {
+            if (device.IsPresent() && device.IsBound()) {
+                devices[count] = &device;
+                drivers[count] = device.BoundDriver();
+                ++count;
+            }
+        }
+    }
+
+    DeviceStatus first{};
+    for (std::size_t index = 0; index < count; ++index) {
+        const auto status = drivers[index]->Resume(*devices[index]);
+        if (status.IsError() && first.IsOk()) {
+            first = status;
+        }
+    }
+    return first;
+}
+
+void DriverManager::ShutdownAll() {
+    Device* devices[MAX_DEVICES]{};
+    Driver* drivers[MAX_DEVICES]{};
+    std::size_t count = 0;
+
+    {
+        const memory::LockGuard guard(m_lock);
+        for (Device& device : m_devices) {
+            if (device.IsPresent() && device.IsBound()) {
+                devices[count] = &device;
+                drivers[count] = device.BoundDriver();
+                ++count;
+            }
+        }
+    }
+
+    for (std::size_t index = 0; index < count; ++index) {
+        drivers[index]->Shutdown(*devices[index]);
+    }
 }
 
 lib::Option<Device*> DriverManager::DeviceAt(std::size_t index) {

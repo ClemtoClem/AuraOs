@@ -123,7 +123,8 @@ bool InitialiseLocalScheduler(memory::PhysicalMemoryManager& frames) {
 
     Thread& idle = g_idle[index];
     if (!idle.Initialise(ThreadId{g_next_id.FetchAdd(1)}, &IdleBody, nullptr,
-                         "repos", PRIORITY_IDLE, frames)) {
+                         "repos", PRIORITY_IDLE, frames,
+                         HAL::Thread::DEFAULT_STACK_SIZE, TaskClass::Idle)) {
         return false;
     }
 
@@ -186,14 +187,26 @@ Scheduler& SchedulerOf(CpuId cpu) {
     return g_schedulers.For(cpu);
 }
 
+namespace {
+
+    /// Corps commun d'une `Task` : elle s'exécute, puis le fil se termine.
+    void RunTaskBody(void* argument) {
+        static_cast<Task*>(argument)->Run();
+        Exit();
+    }
+
+} /* namespace */
+
 lib::Option<lib::RefMut<Thread>> Spawn(Thread::Entry entry, void* argument,
-                                       const char* name, Priority priority) {
-    return SpawnOn(Topology().Current().Id(), entry, argument, name, priority);
+                                       const char* name, Priority priority,
+                                       TaskClass task_class) {
+    return SpawnOn(Topology().Current().Id(), entry, argument, name, priority,
+                   task_class);
 }
 
 lib::Option<lib::RefMut<Thread>> SpawnOn(CpuId cpu, Thread::Entry entry,
                                          void* argument, const char* name,
-                                         Priority priority) {
+                                         Priority priority, TaskClass task_class) {
     auto destination = Topology().GetCpu(cpu);
     if (destination.IsNone() || !destination.Unwrap()->IsOnline()) {
         // Un fil confié à un cœur éteint resterait en file sans que personne ne
@@ -207,7 +220,8 @@ lib::Option<lib::RefMut<Thread>> SpawnOn(CpuId cpu, Thread::Entry entry,
     }
 
     if (!thread->Initialise(ThreadId{g_next_id.FetchAdd(1)}, entry, argument, name,
-                            priority, memory::PhysicalMemory())) {
+                            priority, memory::PhysicalMemory(),
+                            HAL::Thread::DEFAULT_STACK_SIZE, task_class)) {
         Free(*thread);
         return lib::NONE;
     }
@@ -221,6 +235,14 @@ lib::Option<lib::RefMut<Thread>> SpawnOn(CpuId cpu, Thread::Entry entry,
     RequestReschedule(cpu);
 
     return lib::Some{lib::RefMut<Thread>{*thread}};
+}
+
+lib::Option<lib::RefMut<Thread>> Spawn(Task& task, Priority priority) {
+    return SpawnOn(Topology().Current().Id(), task, priority);
+}
+
+lib::Option<lib::RefMut<Thread>> SpawnOn(CpuId cpu, Task& task, Priority priority) {
+    return SpawnOn(cpu, &RunTaskBody, &task, task.Name(), priority, task.Class());
 }
 
 bool Yield() {

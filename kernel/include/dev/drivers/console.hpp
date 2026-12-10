@@ -25,6 +25,7 @@ namespace kernel::dev {
     public:
         static constexpr const char*       NAME         = "console";
         static constexpr const char* const COMPATIBLE[] = {"aura,console"};
+        static constexpr DeviceClass       CLASS        = DeviceClass::Stream;
 
         [[nodiscard]] static DeviceResult<lib::Box<ConsoleStream>> Create(Device& device);
 

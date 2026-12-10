@@ -62,7 +62,8 @@ namespace kernel::sched {
         Thread::Entry entry,
         void* argument,
         const char* name,
-        Priority priority = PRIORITY_NORMAL);
+        Priority priority = PRIORITY_NORMAL,
+        TaskClass task_class = TaskClass::Kernel);
 
     /**
      * @brief Crée un fil et le confie à un cœur désigné.
@@ -82,7 +83,22 @@ namespace kernel::sched {
         Thread::Entry entry,
         void* argument,
         const char* name,
-        Priority priority = PRIORITY_NORMAL);
+        Priority priority = PRIORITY_NORMAL,
+        TaskClass task_class = TaskClass::Kernel);
+
+    /**
+     * @brief Confie une tâche à un nouveau fil du cœur courant.
+     *
+     * La tâche doit rester vivante jusqu'à la fin du fil ; le noyau ne la
+     * possède pas et ne la détruit pas. C'est la même règle que pour un
+     * `Process::Entry`, rendue explicite par le type.
+     */
+    [[nodiscard]] lib::Option<lib::RefMut<Thread>> Spawn(
+        Task& task, Priority priority = PRIORITY_NORMAL);
+
+    /// Variante sur un cœur désigné.
+    [[nodiscard]] lib::Option<lib::RefMut<Thread>> SpawnOn(
+        CpuId cpu, Task& task, Priority priority = PRIORITY_NORMAL);
 
     /**
      * @brief Demande à un cœur de réexaminer sa file.

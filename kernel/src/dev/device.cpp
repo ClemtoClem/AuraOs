@@ -1,9 +1,48 @@
 #include "dev/device.hpp"
 
+#include "dev/class.hpp"
 #include "dev/driver.hpp"
 #include "kernel/memory.hpp"
 
 namespace kernel::dev {
+
+// ============================================================================
+// CLASSES DE PÉRIPHÉRIQUES
+// ============================================================================
+
+const char* Describe(DeviceClass device_class) {
+    switch (device_class) {
+    case DeviceClass::Generic:             return "générique";
+    case DeviceClass::Block:               return "bloc";
+    case DeviceClass::Stream:              return "flux";
+    case DeviceClass::Network:             return "réseau";
+    case DeviceClass::Display:             return "affichage";
+    case DeviceClass::Input:               return "entrée";
+    case DeviceClass::Audio:               return "audio";
+    case DeviceClass::Clock:               return "horloge";
+    case DeviceClass::Bus:                 return "bus";
+    case DeviceClass::Memory:              return "mémoire";
+    case DeviceClass::InterruptController: return "interruptions";
+    case DeviceClass::Other:               return "autre";
+    }
+    return "?";
+}
+
+DeviceClass ClassifyPci(std::uint8_t class_code) {
+    switch (class_code) {
+    case 0x01: return DeviceClass::Block;   // mass storage
+    case 0x02: return DeviceClass::Network;
+    case 0x03: return DeviceClass::Display;
+    case 0x04: return DeviceClass::Audio;   // multimedia
+    case 0x05: return DeviceClass::Memory;
+    case 0x06: return DeviceClass::Bus;     // bridges
+    case 0x07: return DeviceClass::Stream;  // communication
+    case 0x09: return DeviceClass::Input;
+    case 0x0C: return DeviceClass::Bus;     // serial bus controllers
+    case 0x0D: return DeviceClass::Network; // wireless
+    default:   return DeviceClass::Generic;
+    }
+}
 
 // ============================================================================
 // NOMS LISIBLES
@@ -117,11 +156,22 @@ DeviceStatus Device::Assign(const DeviceDescription& description) {
     m_pci            = description.pci;
 
     m_bus      = description.bus;
+    m_class    = description.device_class;
     m_parent   = description.parent;
     m_bus_data = description.bus_data;
     m_state    = DeviceState::Unbound;
     m_present  = true;
     return {};
+}
+
+DeviceClass Device::Class() const {
+    if (m_class != DeviceClass::Generic) {
+        return m_class;
+    }
+    if (m_driver != nullptr) {
+        return m_driver->Class();
+    }
+    return DeviceClass::Generic;
 }
 
 void Device::Clear() {
@@ -133,6 +183,7 @@ void Device::Clear() {
     m_interrupts        = InterruptSpecifier{};
     m_pci               = PciIdentity{};
     m_bus               = BusKind::Virtual;
+    m_class             = DeviceClass::Generic;
     m_parent            = nullptr;
     m_bus_data          = nullptr;
     m_state             = DeviceState::Unbound;

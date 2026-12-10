@@ -1,10 +1,12 @@
 #include "runtime/host.hpp"
 
 #include "app/application.hpp"
+#include "dev/class.hpp"
 #include "gfx/display_layout.hpp"
 #include "hal/rtc.hpp"
 #include "hal/timer.hpp"
 #include "runtime/input_state.hpp"
+#include "sched/task.hpp"
 #include "shell/session.hpp"
 #include "systemd/client.hpp"
 #include "sys/abi.hpp"
@@ -59,6 +61,37 @@ namespace {
         case 4: return "echec";
         default: return "?";
         }
+    }
+
+    const char* DeviceClassName(std::uint32_t value) {
+        switch (static_cast<kernel::dev::DeviceClass>(value)) {
+        case kernel::dev::DeviceClass::Generic:             return "generique";
+        case kernel::dev::DeviceClass::Block:               return "bloc";
+        case kernel::dev::DeviceClass::Stream:              return "flux";
+        case kernel::dev::DeviceClass::Network:             return "reseau";
+        case kernel::dev::DeviceClass::Display:             return "affichage";
+        case kernel::dev::DeviceClass::Input:               return "entree";
+        case kernel::dev::DeviceClass::Audio:               return "audio";
+        case kernel::dev::DeviceClass::Clock:               return "horloge";
+        case kernel::dev::DeviceClass::Bus:                 return "bus";
+        case kernel::dev::DeviceClass::Memory:              return "memoire";
+        case kernel::dev::DeviceClass::InterruptController: return "interruptions";
+        case kernel::dev::DeviceClass::Other:               return "autre";
+        }
+        return "?";
+    }
+
+    const char* TaskClassName(std::uint32_t value) {
+        switch (static_cast<kernel::sched::TaskClass>(value)) {
+        case kernel::sched::TaskClass::Kernel:  return "noyau";
+        case kernel::sched::TaskClass::User:    return "utilisateur";
+        case kernel::sched::TaskClass::Service: return "service";
+        case kernel::sched::TaskClass::Driver:  return "pilote";
+        case kernel::sched::TaskClass::Worker:  return "travailleur";
+        case kernel::sched::TaskClass::Idle:    return "repos";
+        case kernel::sched::TaskClass::Other:   return "autre";
+        }
+        return "?";
     }
 
     bool QueryDevice(std::size_t index, kernel::sys::DeviceRecord& record) {
@@ -584,6 +617,8 @@ bool RuntimeHost::Device(const core::StringView& method, const Value* arguments,
             line.Append(" [");
             line.Append(BusName(record.bus));
             line.Append(", ");
+            line.Append(DeviceClassName(record.device_class));
+            line.Append(", ");
             line.Append(StateName(record.state));
             line.Append(']');
             if (!MakeText(arena, line.View(), items[item_count])) {
@@ -651,6 +686,8 @@ bool RuntimeHost::Device(const core::StringView& method, const Value* arguments,
         text.Append(record.compatible[0] != '\0' ? record.compatible : "(aucun)");
         text.Append("\nbus        : ");
         text.Append(BusName(record.bus));
+        text.Append("\nclasse     : ");
+        text.Append(DeviceClassName(record.device_class));
         text.Append("\netat       : ");
         text.Append(StateName(record.state));
         text.Append("\nressources : ");
@@ -707,21 +744,20 @@ bool RuntimeHost::Disk(const core::StringView& method, const Value* arguments,
         for (std::size_t index = 0; item_count < 24; ++index) {
             kernel::sys::DeviceRecord record;
             if (!QueryDevice(index, record)) break;
-            const core::StringView name{record.name};
-            if (name.StartsWith(core::StringView{"virtio"}) ||
-                name.StartsWith(core::StringView{"disk"}) ||
-                core::StringView{record.compatible}.StartsWith(core::StringView{"virtio"})) {
-                core::BasicText<128> line;
-                line.Append(record.name);
-                line.Append(" [");
-                line.Append(StateName(record.state));
-                line.Append(']');
-                if (!MakeText(arena, line.View(), items[item_count])) {
-                    SetError(error, "arena pleine");
-                    return false;
-                }
-                ++item_count;
+            if (record.device_class !=
+                static_cast<std::uint32_t>(kernel::dev::DeviceClass::Block)) {
+                continue;
             }
+            core::BasicText<128> line;
+            line.Append(record.name);
+            line.Append(" [");
+            line.Append(StateName(record.state));
+            line.Append(']');
+            if (!MakeText(arena, line.View(), items[item_count])) {
+                SetError(error, "arena pleine");
+                return false;
+            }
+            ++item_count;
         }
         return MakeList(arena, items, item_count, result);
     }
@@ -736,7 +772,10 @@ bool RuntimeHost::Disk(const core::StringView& method, const Value* arguments,
                 SetError(error, "disque introuvable");
                 return false;
             }
-            if (core::StringView{record.name}.StartsWith(requested)) {
+            if (record.device_class ==
+                    static_cast<std::uint32_t>(kernel::dev::DeviceClass::Block) &&
+                (core::StringView{record.name}.StartsWith(requested) ||
+                 core::StringView{record.compatible}.StartsWith(requested))) {
                 core::Text text;
                 text.Append(record.name);
                 text.Append("\nbus : ");
@@ -766,6 +805,8 @@ bool RuntimeHost::Task(const core::StringView& method, const Value* arguments,
             line.Append(record.name);
             line.Append("  [");
             line.Append(ProcessStateName(record.state));
+            line.Append(", ");
+            line.Append(TaskClassName(record.task_class));
             line.Append(']');
             if (!MakeText(arena, line.View(), items[item_count])) {
                 SetError(error, "arena pleine");
@@ -808,6 +849,8 @@ bool RuntimeHost::Task(const core::StringView& method, const Value* arguments,
                 text.Append(record.name);
                 text.Append("\netat    : ");
                 text.Append(ProcessStateName(record.state));
+                text.Append("\nclasse  : ");
+                text.Append(TaskClassName(record.task_class));
                 text.Append("\nboite   : ");
                 text.AppendUnsigned(record.mailbox);
                 return MakeText(arena, text.View(), result);

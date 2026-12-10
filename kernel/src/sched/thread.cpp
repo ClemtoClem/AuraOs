@@ -18,6 +18,19 @@ const char* Describe(ThreadState state) {
     return "?";
 }
 
+const char* Describe(TaskClass task_class) {
+    switch (task_class) {
+    case TaskClass::Kernel:  return "noyau";
+    case TaskClass::User:    return "utilisateur";
+    case TaskClass::Service: return "service";
+    case TaskClass::Driver:  return "pilote";
+    case TaskClass::Worker:  return "travailleur";
+    case TaskClass::Idle:    return "repos";
+    case TaskClass::Other:   return "autre";
+    }
+    return "?";
+}
+
 bool Thread::IsTransitionAllowed(ThreadState from, ThreadState to) {
     if (from == to) {
         return true;   // réaffirmer un état est sans effet, donc sans danger
@@ -55,7 +68,7 @@ void Thread::SetState(ThreadState state) {
 
 bool Thread::Initialise(ThreadId id, Entry entry, void* argument, const char* name,
                         Priority priority, memory::PhysicalMemoryManager& frames,
-                        std::size_t stack_size) {
+                        std::size_t stack_size, TaskClass task_class) {
     const std::uint64_t pages =
         (stack_size + memory::Page::SIZE - 1) / memory::Page::SIZE;
 
@@ -79,6 +92,7 @@ bool Thread::Initialise(ThreadId id, Entry entry, void* argument, const char* na
 
     m_id          = id;
     m_name        = (name != nullptr) ? name : "";
+    m_class       = task_class;
     m_priority    = priority;
     m_state       = ThreadState::Created;
     m_runs        = 0;

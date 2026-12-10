@@ -126,26 +126,26 @@ MediaApplication::MediaApplication(app::Context& context)
 
 void MediaApplication::Build() {
     ui::NodeBuilder root = ui::Box()
-                               .Background(m_theme.palette.background)
-                               .Ref(m_root_widget);
+        .Background(m_theme.palette.background)
+        .Ref(m_root_widget);
     root.Add(ui::Row()
-                 .Padding(8)
-                 .Gap(8)
-                 .Background(m_theme.palette.surface)
-                 .Ref(m_header_widget)
-                 .Children({
-                     ui::Text("Multimedia").Grow(1).Ref(m_title_widget),
-                     ui::factory::Button("Precedent")
-                         .OnClick(&MediaApplication::Previous, this),
-                     ui::factory::Button("Diaporama")
-                         .OnClick(&MediaApplication::ToggleSlideshow, this)
-                         .Ref(m_slideshow_widget),
-                     ui::factory::Button("Suivant")
-                         .OnClick(&MediaApplication::Next, this),
-                 }));
+        .Padding(8)
+        .Gap(8)
+        .Background(m_theme.palette.surface)
+        .Ref(m_header_widget)
+        .Children({
+            ui::factory::Text("Multimedia").Grow(1).Ref(m_title_widget),
+            ui::factory::Button("Precedent")
+                .OnClick(&MediaApplication::Previous, this),
+            ui::factory::Button("Diaporama")
+                .OnClick(&MediaApplication::ToggleSlideshow, this)
+                .Ref(m_slideshow_widget),
+            ui::factory::Button("Suivant")
+                .OnClick(&MediaApplication::Next, this),
+        }));
     root.Add(ui::factory::Canvas(&MediaApplication::DrawBody, nullptr, this)
                  .Grow(1));
-    root.Add(ui::Text("").Margin(4).Ref(m_status_widget));
+    root.Add(ui::factory::Text("").Margin(4).Ref(m_status_widget));
     m_ui.Root(root);
 }
 
