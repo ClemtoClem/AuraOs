@@ -111,6 +111,55 @@ REGISTER_TEST(language, listes_et_tubes, kernel::test::Phase::Userland, 50) {
     delete vm;
 }
 
+REGISTER_TEST(language, const_immuable, kernel::test::Phase::Userland, 100) {
+    FakeHost host;
+    auto* vm = new Interpreter();
+    KTEST_ASSERT(vm != nullptr);
+    KTEST_ASSERT(Run(*vm, "const limite = 7; limite", host));
+    KTEST_ASSERT_EQ(vm->LastResult().number, 7);
+    KTEST_ASSERT_FALSE(Run(*vm, "limite = 8", host));
+    delete vm;
+}
+
+REGISTER_TEST(language, boucle_for_et_controle, kernel::test::Phase::Userland, 110) {
+    FakeHost host;
+    auto* vm = new Interpreter();
+    KTEST_ASSERT(vm != nullptr);
+    const char* source =
+        "var total = 0\n"
+        "for n in [1,2,3,4,5] {\n"
+        "  if n == 3 { continue }\n"
+        "  if n == 5 { break }\n"
+        "  total = total + n\n"
+        "}\n"
+        "total\n";
+    KTEST_ASSERT(Run(*vm, source, host));
+    KTEST_ASSERT_EQ(vm->LastResult().number, 7);
+    delete vm;
+}
+
+REGISTER_TEST(language, boucle_do_while, kernel::test::Phase::Userland, 120) {
+    FakeHost host;
+    auto* vm = new Interpreter();
+    KTEST_ASSERT(vm != nullptr);
+    const char* source =
+        "let i = 0\n"
+        "do { i = i + 1 } while i < 3\n"
+        "i\n";
+    KTEST_ASSERT(Run(*vm, source, host));
+    KTEST_ASSERT_EQ(vm->LastResult().number, 3);
+    delete vm;
+}
+
+REGISTER_TEST(language, ou_exclusif, kernel::test::Phase::Userland, 130) {
+    FakeHost host;
+    auto* vm = new Interpreter();
+    KTEST_ASSERT(vm != nullptr);
+    KTEST_ASSERT(Run(*vm, "5 ^ 3", host));
+    KTEST_ASSERT_EQ(vm->LastResult().number, 6);
+    delete vm;
+}
+
 REGISTER_TEST(language, methodes_texte, kernel::test::Phase::Userland, 60) {
     FakeHost host;
     auto* vm = new Interpreter();

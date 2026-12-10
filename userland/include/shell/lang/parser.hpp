@@ -7,15 +7,20 @@
  * ```text
  * programme   := instruction*
  * instruction := let nom = expression
+ *              | var nom = expression
+ *              | const nom = expression
  *              | fn nom(parametres) bloc
  *              | class nom [extends nom] { membre* }
  *              | if expression bloc [else (if | bloc)]
  *              | while expression bloc
+ *              | for nom in expression bloc
+ *              | do bloc while expression
+ *              | break | continue
  *              | return [expression]
  *              | expression
  * expression  := affectation ('|' affectation)*
  * affectation := logique [ '=' affectation ]
- * ...
+ * logique     := et ['||' et] ; et := xor ['&&' xor] ; xor := ...
  * ```
  *
  * L'affectation est a droite, la priorite classique s'applique. Le tube (`|`)
@@ -54,10 +59,14 @@ namespace aura::shell::lang {
         [[nodiscard]] NodeId ParseStatement();
         [[nodiscard]] NodeId ParseStatementList(TokenType terminator, bool& closed);
         [[nodiscard]] NodeId ParseLet();
+        [[nodiscard]] NodeId ParseBinding(bool constant);
         [[nodiscard]] NodeId ParseFunction();
         [[nodiscard]] NodeId ParseClass();
         [[nodiscard]] NodeId ParseIf();
         [[nodiscard]] NodeId ParseWhile();
+        [[nodiscard]] NodeId ParseFor();
+        [[nodiscard]] NodeId ParseDoWhile();
+        [[nodiscard]] NodeId ParseBreak(bool is_continue);
         [[nodiscard]] NodeId ParseReturn();
         [[nodiscard]] NodeId ParseBlock();
 
@@ -66,6 +75,7 @@ namespace aura::shell::lang {
         [[nodiscard]] NodeId ParseAssignment();
         [[nodiscard]] NodeId ParsePipeline();
         [[nodiscard]] NodeId ParseOr();
+        [[nodiscard]] NodeId ParseXor();
         [[nodiscard]] NodeId ParseAnd();
         [[nodiscard]] NodeId ParseEquality();
         [[nodiscard]] NodeId ParseComparison();
@@ -85,6 +95,7 @@ namespace aura::shell::lang {
         NamePool& m_names;
         ValueArena& m_values;
         std::size_t m_index = 0;
+        std::uint16_t m_loop_depth = 0;
         core::BasicText<192> m_error{};
         std::uint16_t m_error_line = 0;
         bool m_failed = false;

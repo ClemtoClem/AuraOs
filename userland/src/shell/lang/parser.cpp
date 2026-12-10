@@ -145,11 +145,17 @@ NodeId Parser::ParseBlock() {
 NodeId Parser::ParseStatement() {
     SkipSeparators();
     switch (Current().type) {
-    case TokenType::Let: return ParseLet();
+    case TokenType::Let:
+    case TokenType::Var: return ParseBinding(false);
+    case TokenType::Const: return ParseBinding(true);
     case TokenType::Fn: return ParseFunction();
     case TokenType::Class: return ParseClass();
     case TokenType::If: return ParseIf();
     case TokenType::While: return ParseWhile();
+    case TokenType::For: return ParseFor();
+    case TokenType::Do: return ParseDoWhile();
+    case TokenType::Break: return ParseBreak(false);
+    case TokenType::Continue: return ParseBreak(true);
     case TokenType::Return: return ParseReturn();
     case TokenType::RightBrace:
         (void)Fail("instruction attendue");
@@ -236,7 +242,11 @@ NodeId Parser::ParseStatement() {
 }
 
 NodeId Parser::ParseLet() {
-    Advance(); // let
+    return ParseBinding(false);
+}
+
+NodeId Parser::ParseBinding(bool constant) {
+    Advance(); // let / var / const
     if (!Check(TokenType::Identifier) && !Check(TokenType::Variable)) {
         (void)Fail("nom de variable attendu");
         return INVALID_NODE;
@@ -250,7 +260,7 @@ NodeId Parser::ParseLet() {
         return INVALID_NODE;
     }
     Advance();
-    if (!Expect(TokenType::Equal, "'=' attendu apres le nom")) {
+    if (!Expect(TokenType::Assign, "'=' attendu apres le nom")) {
         return INVALID_NODE;
     }
     const NodeId value = ParseExpression();
@@ -263,6 +273,7 @@ NodeId Parser::ParseLet() {
     }
     m_nodes.At(node).name = name;
     m_nodes.At(node).a = value;
+    m_nodes.At(node).c = constant ? 1 : 0;
     return node;
 }
 
@@ -317,7 +328,10 @@ NodeId Parser::ParseFunction() {
         (void)Fail("corps de fonction attendu");
         return INVALID_NODE;
     }
+    const std::uint16_t outer_loop_depth = m_loop_depth;
+    m_loop_depth = 0;
     const NodeId body = ParseBlock();
+    m_loop_depth = outer_loop_depth;
     if (body == INVALID_NODE && m_failed) {
         return INVALID_NODE;
     }
@@ -366,8 +380,9 @@ NodeId Parser::ParseClass() {
     std::uint16_t count = 0;
     while (!Check(TokenType::RightBrace)) {
         NodeId member = INVALID_NODE;
-        if (Check(TokenType::Let)) {
-            member = ParseLet();
+        if (Check(TokenType::Let) || Check(TokenType::Var) ||
+            Check(TokenType::Const)) {
+            member = ParseBinding(Check(TokenType::Const));
         } else if (Check(TokenType::Fn)) {
             member = ParseFunction();
         } else if (Check(TokenType::End)) {
@@ -443,7 +458,9 @@ NodeId Parser::ParseWhile() {
     if (condition == INVALID_NODE) {
         return INVALID_NODE;
     }
+    ++m_loop_depth;
     const NodeId body = ParseBlock();
+    --m_loop_depth;
     if (body == INVALID_NODE && m_failed) {
         return INVALID_NODE;
     }
@@ -454,6 +471,78 @@ NodeId Parser::ParseWhile() {
     m_nodes.At(node).a = condition;
     m_nodes.At(node).b = body;
     return node;
+}
+
+NodeId Parser::ParseFor() {
+    Advance(); // for
+    if (!Check(TokenType::Identifier) && !Check(TokenType::Variable)) {
+        (void)Fail("nom de variable attendu apres for");
+        return INVALID_NODE;
+    }
+    const Token name_token = Current();
+    const NameId name = m_names.Intern(
+        m_lexer.Source().Sub(name_token.offset, name_token.length));
+    if (name == INVALID_NAME) {
+        (void)Fail("trop de noms dans le programme");
+        return INVALID_NODE;
+    }
+    Advance();
+    if (!Expect(TokenType::In, "'in' attendu apres le nom de boucle")) {
+        return INVALID_NODE;
+    }
+    const NodeId iterable = ParseExpression();
+    if (iterable == INVALID_NODE) {
+        return INVALID_NODE;
+    }
+    ++m_loop_depth;
+    const NodeId body = ParseBlock();
+    --m_loop_depth;
+    if (body == INVALID_NODE && m_failed) {
+        return INVALID_NODE;
+    }
+    const NodeId node = Make(NodeKind::ForIn);
+    if (node == INVALID_NODE) {
+        return INVALID_NODE;
+    }
+    m_nodes.At(node).name = name;
+    m_nodes.At(node).a = iterable;
+    m_nodes.At(node).b = body;
+    return node;
+}
+
+NodeId Parser::ParseDoWhile() {
+    Advance(); // do
+    ++m_loop_depth;
+    const NodeId body = ParseBlock();
+    --m_loop_depth;
+    if (body == INVALID_NODE && m_failed) {
+        return INVALID_NODE;
+    }
+    SkipSeparators();
+    if (!Expect(TokenType::While, "'while' attendu apres do")) {
+        return INVALID_NODE;
+    }
+    const NodeId condition = ParseExpression();
+    if (condition == INVALID_NODE) {
+        return INVALID_NODE;
+    }
+    const NodeId node = Make(NodeKind::DoWhile);
+    if (node == INVALID_NODE) {
+        return INVALID_NODE;
+    }
+    m_nodes.At(node).a = body;
+    m_nodes.At(node).b = condition;
+    return node;
+}
+
+NodeId Parser::ParseBreak(bool is_continue) {
+    Advance(); // break / continue
+    if (m_loop_depth == 0) {
+        (void)Fail(is_continue ? "continue hors d'une boucle"
+                               : "break hors d'une boucle");
+        return INVALID_NODE;
+    }
+    return Make(is_continue ? NodeKind::Continue : NodeKind::Break);
 }
 
 NodeId Parser::ParseReturn() {
@@ -487,7 +576,7 @@ NodeId Parser::ParseAssignment() {
     if (left == INVALID_NODE) {
         return INVALID_NODE;
     }
-    if (Match(TokenType::Equal)) {
+    if (Match(TokenType::Assign)) {
         if (!IsAssignmentTarget(left)) {
             (void)Fail("cible d'affectation invalide");
             return INVALID_NODE;
@@ -530,15 +619,30 @@ NodeId Parser::ParsePipeline() {
 }
 
 NodeId Parser::ParseOr() {
+    NodeId left = ParseXor();
+    while (!m_failed && Match(TokenType::OrBinary)) {
+        const NodeId right = ParseXor();
+        if (right == INVALID_NODE) return INVALID_NODE;
+        const NodeId node = Make(NodeKind::Binary);
+        if (node == INVALID_NODE) return INVALID_NODE;
+        m_nodes.At(node).a = left;
+        m_nodes.At(node).b = right;
+        m_nodes.At(node).c = static_cast<std::uint16_t>(TokenType::OrBinary);
+        left = node;
+    }
+    return left;
+}
+
+NodeId Parser::ParseXor() {
     NodeId left = ParseAnd();
-    while (!m_failed && Match(TokenType::OrOr)) {
+    while (!m_failed && Match(TokenType::XorBinary)) {
         const NodeId right = ParseAnd();
         if (right == INVALID_NODE) return INVALID_NODE;
         const NodeId node = Make(NodeKind::Binary);
         if (node == INVALID_NODE) return INVALID_NODE;
         m_nodes.At(node).a = left;
         m_nodes.At(node).b = right;
-        m_nodes.At(node).c = static_cast<std::uint16_t>(TokenType::OrOr);
+        m_nodes.At(node).c = static_cast<std::uint16_t>(TokenType::XorBinary);
         left = node;
     }
     return left;
@@ -546,14 +650,14 @@ NodeId Parser::ParseOr() {
 
 NodeId Parser::ParseAnd() {
     NodeId left = ParseEquality();
-    while (!m_failed && Match(TokenType::AndAnd)) {
+    while (!m_failed && Match(TokenType::AndBinary)) {
         const NodeId right = ParseEquality();
         if (right == INVALID_NODE) return INVALID_NODE;
         const NodeId node = Make(NodeKind::Binary);
         if (node == INVALID_NODE) return INVALID_NODE;
         m_nodes.At(node).a = left;
         m_nodes.At(node).b = right;
-        m_nodes.At(node).c = static_cast<std::uint16_t>(TokenType::AndAnd);
+        m_nodes.At(node).c = static_cast<std::uint16_t>(TokenType::AndBinary);
         left = node;
     }
     return left;
@@ -561,7 +665,7 @@ NodeId Parser::ParseAnd() {
 
 NodeId Parser::ParseEquality() {
     NodeId left = ParseComparison();
-    while (!m_failed && (Check(TokenType::EqualEqual) || Check(TokenType::BangEqual))) {
+    while (!m_failed && (Check(TokenType::Equal) || Check(TokenType::NotEqual))) {
         const TokenType op = Current().type;
         Advance();
         const NodeId right = ParseComparison();
@@ -630,7 +734,7 @@ NodeId Parser::ParseMultiplicative() {
 }
 
 NodeId Parser::ParseUnary() {
-    if (Check(TokenType::Bang) || Check(TokenType::Minus) || Check(TokenType::Plus)) {
+    if (Check(TokenType::Not) || Check(TokenType::Minus) || Check(TokenType::Plus)) {
         const TokenType op = Current().type;
         Advance();
         const NodeId operand = ParseUnary();

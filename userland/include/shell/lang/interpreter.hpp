@@ -115,6 +115,7 @@ namespace aura::shell::lang {
         struct Binding {
             NameId name = INVALID_NAME;
             Value value{};
+            bool constant = false;
         };
 
         struct Frame {
@@ -122,7 +123,7 @@ namespace aura::shell::lang {
             std::uint8_t count = 0;
         };
 
-        enum class Flow : std::uint8_t { Normal, Return };
+        enum class Flow : std::uint8_t { Normal, Return, Break, Continue };
 
         // --- Instructions ---
         bool ExecuteList(NodeId first, Flow& flow);
@@ -169,8 +170,9 @@ namespace aura::shell::lang {
         // --- Environnement ---
         void PushFrame();
         void PopFrame();
-        bool Bind(NameId name, Value value);
+        bool Bind(NameId name, Value value, bool constant = false);
         bool Assign(NameId name, Value value);
+        [[nodiscard]] bool IsConstant(NameId name) const;
         bool Lookup(NameId name, Value& value) const;
 
         // --- Aides ---

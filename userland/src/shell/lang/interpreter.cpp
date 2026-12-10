@@ -176,33 +176,60 @@ void Interpreter::PopFrame() {
     }
 }
 
-bool Interpreter::Bind(NameId name, Value value) {
+bool Interpreter::Bind(NameId name, Value value, bool constant) {
     if (m_frame_count != 0) {
         Frame& frame = m_frames[m_frame_count - 1];
         for (std::uint8_t index = 0; index < frame.count; ++index) {
             if (frame.bindings[index].name == name) {
+                if (frame.bindings[index].constant && !constant) {
+                    return false;
+                }
                 frame.bindings[index].value = value;
+                frame.bindings[index].constant =
+                    frame.bindings[index].constant || constant;
                 return true;
             }
         }
         if (frame.count >= MAX_BINDINGS) {
             return false;
         }
-        frame.bindings[frame.count++] = Binding{name, value};
+        frame.bindings[frame.count++] = Binding{name, value, constant};
         return true;
     }
 
     for (std::uint8_t index = 0; index < m_global_count; ++index) {
         if (m_globals[index].name == name) {
+            if (m_globals[index].constant && !constant) {
+                return false;
+            }
             m_globals[index].value = value;
+            m_globals[index].constant =
+                m_globals[index].constant || constant;
             return true;
         }
     }
     if (m_global_count >= MAX_GLOBALS) {
         return false;
     }
-    m_globals[m_global_count++] = Binding{name, value};
+    m_globals[m_global_count++] = Binding{name, value, constant};
     return true;
+}
+
+bool Interpreter::IsConstant(NameId name) const {
+    for (std::uint8_t frame_index = m_frame_count; frame_index != 0; --frame_index) {
+        const Frame& frame = m_frames[frame_index - 1];
+        for (std::uint8_t index = 0; index < frame.count; ++index) {
+            if (frame.bindings[index].name == name) {
+                return frame.bindings[index].constant;
+            }
+        }
+    }
+    for (std::uint8_t index = 0; index < m_global_count; ++index) {
+        if (m_globals[index].name == name) {
+            return m_globals[index].constant;
+        }
+    }
+    return false;
 }
 
 bool Interpreter::Assign(NameId name, Value value) {
@@ -210,6 +237,9 @@ bool Interpreter::Assign(NameId name, Value value) {
         Frame& frame = m_frames[frame_index - 1];
         for (std::uint8_t index = 0; index < frame.count; ++index) {
             if (frame.bindings[index].name == name) {
+                if (frame.bindings[index].constant) {
+                    return false;
+                }
                 frame.bindings[index].value = value;
                 return true;
             }
@@ -217,6 +247,9 @@ bool Interpreter::Assign(NameId name, Value value) {
     }
     for (std::uint8_t index = 0; index < m_global_count; ++index) {
         if (m_globals[index].name == name) {
+            if (m_globals[index].constant) {
+                return false;
+            }
             m_globals[index].value = value;
             return true;
         }
@@ -315,7 +348,8 @@ bool Interpreter::ExecuteList(NodeId first, Flow& flow) {
         if (!ExecuteNode(current, flow)) {
             return false;
         }
-        if (flow == Flow::Return) {
+        if (flow == Flow::Return || flow == Flow::Break ||
+            flow == Flow::Continue) {
             return true;
         }
         current = m_nodes.At(current).next;
@@ -346,8 +380,10 @@ bool Interpreter::ExecuteNode(NodeId node, Flow& flow) {
         if (!Evaluate(statement.a, value)) {
             return false;
         }
-        if (!Bind(statement.name, value)) {
-            return Fail(node, "trop de variables locales");
+        if (!Bind(statement.name, value, statement.c != 0)) {
+            return Fail(node, statement.c != 0
+                                  ? "constante deja definie ou trop de variables"
+                                  : "trop de variables locales");
         }
         return true;
     }
@@ -370,14 +406,88 @@ bool Interpreter::ExecuteNode(NodeId node, Flow& flow) {
             if (!Truthy(m_values, condition)) {
                 return true;
             }
-            if (!ExecuteList(statement.b, flow)) {
+            Flow inner = Flow::Normal;
+            if (!ExecuteList(statement.b, inner)) {
                 return false;
             }
-            if (flow == Flow::Return) {
+            if (inner == Flow::Return) {
+                flow = Flow::Return;
+                return true;
+            }
+            if (inner == Flow::Break) {
                 return true;
             }
         }
     }
+    case NodeKind::ForIn: {
+        Value iterable;
+        if (!Evaluate(statement.a, iterable)) {
+            return false;
+        }
+        if (iterable.kind == ValueKind::Nil) {
+            return true;
+        }
+        if (iterable.kind != ValueKind::List && iterable.kind != ValueKind::Text) {
+            return Fail(node, "for attend une liste ou un texte");
+        }
+        const std::size_t count = iterable.kind == ValueKind::List
+                                      ? m_values.Count(iterable)
+                                      : m_values.Text(iterable).Size();
+        const core::StringView text =
+            iterable.kind == ValueKind::Text ? m_values.Text(iterable)
+                                             : core::StringView{};
+        for (std::size_t index = 0; index < count; ++index) {
+            Value item;
+            if (iterable.kind == ValueKind::List) {
+                item = m_values.At(iterable, index);
+            } else if (!MakeText(text.Sub(index, 1), item)) {
+                return Fail(node, "arena de textes pleine");
+            }
+            if (!Bind(statement.name, item)) {
+                return Fail(node, "variable de boucle impossible");
+            }
+            Flow inner = Flow::Normal;
+            if (!ExecuteList(statement.b, inner)) {
+                return false;
+            }
+            if (inner == Flow::Return) {
+                flow = Flow::Return;
+                return true;
+            }
+            if (inner == Flow::Break) {
+                return true;
+            }
+        }
+        return true;
+    }
+    case NodeKind::DoWhile: {
+        for (;;) {
+            Flow inner = Flow::Normal;
+            if (!ExecuteList(statement.a, inner)) {
+                return false;
+            }
+            if (inner == Flow::Return) {
+                flow = Flow::Return;
+                return true;
+            }
+            if (inner == Flow::Break) {
+                return true;
+            }
+            Value condition;
+            if (!Evaluate(statement.b, condition)) {
+                return false;
+            }
+            if (!Truthy(m_values, condition)) {
+                return true;
+            }
+        }
+    }
+    case NodeKind::Break:
+        flow = Flow::Break;
+        return true;
+    case NodeKind::Continue:
+        flow = Flow::Continue;
+        return true;
     case NodeKind::Return: {
         Value value = Value::Nil();
         if (statement.a != INVALID_NODE && !Evaluate(statement.a, value)) {
@@ -617,7 +727,7 @@ bool Interpreter::EvaluateUnary(NodeId node, Value& value) {
         return false;
     }
     const auto op = static_cast<TokenType>(expression.c);
-    if (op == TokenType::Bang) {
+    if (op == TokenType::Not) {
         value = Value::Bool(!Truthy(m_values, operand));
         return true;
     }
@@ -657,7 +767,7 @@ bool Interpreter::EvaluateBinary(NodeId node, Value& value) {
         return false;
     }
 
-    if (op == TokenType::AndAnd) {
+    if (op == TokenType::AndBinary) {
         if (!Truthy(m_values, left)) {
             value = Value::Bool(false);
             return true;
@@ -669,7 +779,7 @@ bool Interpreter::EvaluateBinary(NodeId node, Value& value) {
         value = Value::Bool(Truthy(m_values, right));
         return true;
     }
-    if (op == TokenType::OrOr) {
+    if (op == TokenType::OrBinary) {
         if (Truthy(m_values, left)) {
             value = Value::Bool(true);
             return true;
@@ -682,14 +792,28 @@ bool Interpreter::EvaluateBinary(NodeId node, Value& value) {
         return true;
     }
 
+    if (op == TokenType::XorBinary) {
+        Value right;
+        if (!Evaluate(expression.b, right)) {
+            return false;
+        }
+        if (left.kind == ValueKind::Int && right.kind == ValueKind::Int) {
+            value = Value::Int(left.number ^ right.number);
+        } else {
+            value = Value::Bool(Truthy(m_values, left) !=
+                                Truthy(m_values, right));
+        }
+        return true;
+    }
+
     Value right;
     if (!Evaluate(expression.b, right)) {
         return false;
     }
 
-    if (op == TokenType::EqualEqual || op == TokenType::BangEqual) {
+    if (op == TokenType::Equal || op == TokenType::NotEqual) {
         const bool equal = ValuesEqual(m_values, left, right);
-        value = Value::Bool(op == TokenType::EqualEqual ? equal : !equal);
+        value = Value::Bool(op == TokenType::Equal ? equal : !equal);
         return true;
     }
 
@@ -780,6 +904,9 @@ bool Interpreter::EvaluateAssignment(NodeId node, Value& value) {
     const Node& target = m_nodes.At(assignment.a);
 
     if (target.kind == NodeKind::Variable) {
+        if (IsConstant(target.name)) {
+            return Fail(node, "affectation d'une constante");
+        }
         if (!Evaluate(assignment.b, value)) {
             return false;
         }
@@ -1395,6 +1522,8 @@ bool Interpreter::CallBuiltin(Builtin builtin, const Value* arguments,
             "  display.info()  display.width()  display.logical_width()\n"
             "  service.list()  service.status(unit)  service.start(unit)\n"
             "  service.stop(unit)  service.restart(unit)  service.journal()\n"
+            "  var x = 1  const y = 2  for n in liste { }  do { } while cond\n"
+            "  break  continue  xor : a ^ b\n"
             "Syntaxe : let x = 1 ; fn f(a) { return a+1 } ; class C { let x=0 fn m() { return this.x } }\n"
             "Tube : device.list() | count";
         return MakeText(core::StringView{HELP_TEXT}, result);

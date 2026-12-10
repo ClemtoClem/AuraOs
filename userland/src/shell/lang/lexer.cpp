@@ -11,12 +11,19 @@ namespace {
 
     constexpr KeywordEntry KEYWORDS[] = {
         {"let", TokenType::Let},
+        {"var", TokenType::Var},
+        {"const", TokenType::Const},
         {"fn", TokenType::Fn},
         {"class", TokenType::Class},
         {"extends", TokenType::Extends},
         {"if", TokenType::If},
         {"else", TokenType::Else},
         {"while", TokenType::While},
+        {"do", TokenType::Do},
+        {"for", TokenType::For},
+        {"in", TokenType::In},
+        {"break", TokenType::Break},
+        {"continue", TokenType::Continue},
         {"return", TokenType::Return},
         {"new", TokenType::New},
         {"true", TokenType::True},
@@ -173,12 +180,12 @@ bool Lexer::Scan() {
             return true;
         };
 
-        if (match("==", 2)) { Emit(TokenType::EqualEqual, m_index, 2); m_index += 2; continue; }
-        if (match("!=", 2)) { Emit(TokenType::BangEqual, m_index, 2); m_index += 2; continue; }
+        if (match("==", 2)) { Emit(TokenType::Equal, m_index, 2); m_index += 2; continue; }
+        if (match("!=", 2)) { Emit(TokenType::NotEqual, m_index, 2); m_index += 2; continue; }
         if (match("<=", 2)) { Emit(TokenType::LessEqual, m_index, 2); m_index += 2; continue; }
         if (match(">=", 2)) { Emit(TokenType::GreaterEqual, m_index, 2); m_index += 2; continue; }
-        if (match("&&", 2)) { Emit(TokenType::AndAnd, m_index, 2); m_index += 2; continue; }
-        if (match("||", 2)) { Emit(TokenType::OrOr, m_index, 2); m_index += 2; continue; }
+        if (match("&&", 2)) { Emit(TokenType::AndBinary, m_index, 2); m_index += 2; continue; }
+        if (match("||", 2)) { Emit(TokenType::OrBinary, m_index, 2); m_index += 2; continue; }
 
         TokenType single = TokenType::End;
         switch (character) {
@@ -198,10 +205,11 @@ bool Lexer::Scan() {
         case '*': single = TokenType::Star; break;
         case '/': single = TokenType::Slash; break;
         case '%': single = TokenType::Percent; break;
-        case '=': single = TokenType::Equal; break;
+        case '^': single = TokenType::XorBinary; break;
+        case '=': single = TokenType::Assign; break;
         case '<': single = TokenType::Less; break;
         case '>': single = TokenType::Greater; break;
-        case '!': single = TokenType::Bang; break;
+        case '!': single = TokenType::Not; break;
         default: break;
         }
         if (single == TokenType::End) {
