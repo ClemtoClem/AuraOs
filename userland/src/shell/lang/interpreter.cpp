@@ -501,6 +501,10 @@ bool Interpreter::ExecuteNode(NodeId node, Flow& flow) {
                 }
                 if (inner == Flow::Return) {
                     flow = Flow::Return;
+                } else if (inner == Flow::Break || inner == Flow::Continue) {
+                    // Un switch n'a pas de fallthrough : un break/continue
+                    // trouvé dans un case s'adresse donc à la boucle englobante.
+                    flow = inner;
                 }
                 return true;
             }
