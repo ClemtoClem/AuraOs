@@ -154,6 +154,7 @@ NodeId Parser::ParseStatement() {
     case TokenType::While: return ParseWhile();
     case TokenType::For: return ParseFor();
     case TokenType::Do: return ParseDoWhile();
+    case TokenType::Switch: return ParseSwitch();
     case TokenType::Break: return ParseBreak(false);
     case TokenType::Continue: return ParseBreak(true);
     case TokenType::Return: return ParseReturn();
@@ -532,6 +533,58 @@ NodeId Parser::ParseDoWhile() {
     }
     m_nodes.At(node).a = body;
     m_nodes.At(node).b = condition;
+    return node;
+}
+
+NodeId Parser::ParseSwitch() {
+    Advance(); // switch
+    const NodeId subject = ParseExpression();
+    if (subject == INVALID_NODE) {
+        return INVALID_NODE;
+    }
+    if (!Expect(TokenType::LeftBrace, "accolade ouvrante attendue apres switch")) {
+        return INVALID_NODE;
+    }
+    SkipSeparators();
+    NodeId first = INVALID_NODE;
+    NodeId last = INVALID_NODE;
+    std::uint16_t count = 0;
+    while (!Check(TokenType::RightBrace)) {
+        if (!Expect(TokenType::Case, "'case' attendu dans un switch")) {
+            return INVALID_NODE;
+        }
+        const NodeId value = ParseExpression();
+        if (value == INVALID_NODE) {
+            return INVALID_NODE;
+        }
+        const NodeId body = ParseBlock();
+        if (body == INVALID_NODE && m_failed) {
+            return INVALID_NODE;
+        }
+        const NodeId item = Make(NodeKind::Case);
+        if (item == INVALID_NODE) {
+            return INVALID_NODE;
+        }
+        m_nodes.At(item).a = value;
+        m_nodes.At(item).b = body;
+        if (first == INVALID_NODE) {
+            first = item;
+        } else {
+            m_nodes.At(last).next = item;
+        }
+        last = item;
+        ++count;
+        SkipSeparators();
+    }
+    Advance(); // }
+
+    const NodeId node = Make(NodeKind::Switch);
+    if (node == INVALID_NODE) {
+        return INVALID_NODE;
+    }
+    m_nodes.At(node).a = subject;
+    m_nodes.At(node).b = first;
+    m_nodes.At(node).count = count;
     return node;
 }
 

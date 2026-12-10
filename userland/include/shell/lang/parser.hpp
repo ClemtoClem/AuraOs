@@ -15,6 +15,7 @@
  *              | while expression bloc
  *              | for nom in expression bloc
  *              | do bloc while expression
+ *              | switch expression { (case expression bloc)* }
  *              | break | continue
  *              | return [expression]
  *              | expression
@@ -66,6 +67,7 @@ namespace aura::shell::lang {
         [[nodiscard]] NodeId ParseWhile();
         [[nodiscard]] NodeId ParseFor();
         [[nodiscard]] NodeId ParseDoWhile();
+        [[nodiscard]] NodeId ParseSwitch();
         [[nodiscard]] NodeId ParseBreak(bool is_continue);
         [[nodiscard]] NodeId ParseReturn();
         [[nodiscard]] NodeId ParseBlock();

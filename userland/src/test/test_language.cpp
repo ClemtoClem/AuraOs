@@ -160,6 +160,22 @@ REGISTER_TEST(language, ou_exclusif, kernel::test::Phase::Userland, 130) {
     delete vm;
 }
 
+REGISTER_TEST(language, switch_case, kernel::test::Phase::Userland, 140) {
+    FakeHost host;
+    auto* vm = new Interpreter();
+    KTEST_ASSERT(vm != nullptr);
+    const char* source =
+        "let valeur = 0\n"
+        "switch 2 {\n"
+        "  case 1 { valeur = 10 }\n"
+        "  case 2 { valeur = 20 }\n"
+        "}\n"
+        "valeur\n";
+    KTEST_ASSERT(Run(*vm, source, host));
+    KTEST_ASSERT_EQ(vm->LastResult().number, 20);
+    delete vm;
+}
+
 REGISTER_TEST(language, methodes_texte, kernel::test::Phase::Userland, 60) {
     FakeHost host;
     auto* vm = new Interpreter();

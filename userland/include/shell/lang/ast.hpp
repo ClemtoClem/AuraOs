@@ -48,6 +48,8 @@ namespace aura::shell::lang {
         DoWhile,
         Break,
         Continue,
+        Switch,
+        Case,
         Return,
         FunctionDecl,
         ClassDecl,

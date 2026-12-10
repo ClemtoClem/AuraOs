@@ -24,6 +24,8 @@ namespace {
         {"in", TokenType::In},
         {"break", TokenType::Break},
         {"continue", TokenType::Continue},
+        {"switch", TokenType::Switch},
+        {"case", TokenType::Case},
         {"return", TokenType::Return},
         {"new", TokenType::New},
         {"true", TokenType::True},

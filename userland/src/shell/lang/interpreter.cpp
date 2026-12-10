@@ -482,6 +482,34 @@ bool Interpreter::ExecuteNode(NodeId node, Flow& flow) {
             }
         }
     }
+    case NodeKind::Switch: {
+        Value subject;
+        if (!Evaluate(statement.a, subject)) {
+            return false;
+        }
+        NodeId current = statement.b;
+        while (current != INVALID_NODE) {
+            const Node& item = m_nodes.At(current);
+            Value candidate;
+            if (!Evaluate(item.a, candidate)) {
+                return false;
+            }
+            if (ValuesEqual(m_values, subject, candidate)) {
+                Flow inner = Flow::Normal;
+                if (!ExecuteList(item.b, inner)) {
+                    return false;
+                }
+                if (inner == Flow::Return) {
+                    flow = Flow::Return;
+                }
+                return true;
+            }
+            current = item.next;
+        }
+        return true;
+    }
+    case NodeKind::Case:
+        return Fail(node, "case hors d'un switch");
     case NodeKind::Break:
         flow = Flow::Break;
         return true;
@@ -1523,7 +1551,7 @@ bool Interpreter::CallBuiltin(Builtin builtin, const Value* arguments,
             "  service.list()  service.status(unit)  service.start(unit)\n"
             "  service.stop(unit)  service.restart(unit)  service.journal()\n"
             "  var x = 1  const y = 2  for n in liste { }  do { } while cond\n"
-            "  break  continue  xor : a ^ b\n"
+            "  switch x { case 1 { } case 2 { } }  break  continue  xor : a ^ b\n"
             "Syntaxe : let x = 1 ; fn f(a) { return a+1 } ; class C { let x=0 fn m() { return this.x } }\n"
             "Tube : device.list() | count";
         return MakeText(core::StringView{HELP_TEXT}, result);
