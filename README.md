@@ -6387,6 +6387,10 @@ L'application Terminal reprend le shell Aura et ajoute :
   presse-papiers commun du userland ;
 - redimensionnement de la surface avec la fenêtre et fermeture coopérative.
 
+Le shell expose en plus `app.list()/launch()`, `display.info()`,
+`system.cpu()`, `system.poweroff()` et `system.reboot()` ; ces commandes
+appellent les namespaces noyau sans accéder directement au matériel.
+
 Le Moniteur système (`applications/monitor`) ouvre deux vues : **Ressources**
 affiche l'uptime, les graphes d'interruptions et de commutations par cœur, la
 mémoire libre/utilisée, le GPU/affichage, les disques et les périphériques ;
@@ -6418,6 +6422,11 @@ compresses, les affiche avec conservation du rapport d'aspect et propose un
 diaporama des images du repertoire. Les formats audio et video sont reconnus
 mais restent en attente d'un backend noyau. Un degrade d'exemple est cree dans
 `/tmp/aura.bmp` au premier lancement.
+
+La Calculatrice (`applications/calculator`) est une calculatrice entiere
+construite avec `Ui`/`NodeBuilder` : quatre operations, modulo, precedence
+simple, boutons et clavier. Elle s'ouvre depuis le lanceur ou par
+`app.launch("calculator")` dans le shell.
 
 L'Explorateur (`applications/explorer`) navigue dans l'arborescence, ouvre un
 fichier par l'application associee (avec modal si plusieurs candidats), cree des
@@ -6694,8 +6703,9 @@ Ces limites sont assumées et documentées, pas cachées :
 - **Ordonnanceur bloquant** : `Sleep` est une attente coopérative, pas un état
   `Sleeping` avec réveil par minuterie. La priorité est volontairement uniforme
   pour les services afin d'éviter la famine.
-- **Fermeture matérielle** : `system.reboot()`/`poweroff()` renvoient
-  `NotSupported` ; le noyau ne prétend pas s'éteindre.
+- **Fermeture matérielle** : `system.reboot()`/`poweroff()` passent par ACPI
+  (x86_64, S5 et registre de reset de la FADT), PSCI (AArch64) ou SBI SRST
+  (RISC-V). Le shell les expose et le noyau journalise le type S5 retenu.
 - **Système de fichiers persistant** : le VFS reste un tmpfs (et un ramdisk pour
   les tests). Les blocs virtio sont exposés, mais aucun FS persistant n'est
   monté.
