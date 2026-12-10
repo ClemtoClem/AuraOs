@@ -1385,11 +1385,14 @@ bool Interpreter::CallBuiltin(Builtin builtin, const Value* arguments,
     case Builtin::Help: {
         static const char HELP_TEXT[] =
             "Commandes Aura Shell\n"
-            "  system.info()  system.uptime()  system.sleep(ms)\n"
+            "  system.info()  system.uptime()  system.sleep(ms)  system.cpu()\n"
+            "  system.poweroff()  system.reboot()\n"
             "  memory.info()  device.list()   driver.list()\n"
             "  file.read(path)  file.write(path, texte)  file.info(path)\n"
             "  directory.create(path)  directory.list(path)\n"
             "  task.list()  date.info()  help()\n"
+            "  app.list()  app.count()  app.info(id)  app.launch(id, arg)\n"
+            "  display.info()  display.width()  display.logical_width()\n"
             "  service.list()  service.status(unit)  service.start(unit)\n"
             "  service.stop(unit)  service.restart(unit)  service.journal()\n"
             "Syntaxe : let x = 1 ; fn f(a) { return a+1 } ; class C { let x=0 fn m() { return this.x } }\n"
