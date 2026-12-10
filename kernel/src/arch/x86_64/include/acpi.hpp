@@ -199,4 +199,12 @@ namespace x86_64::Acpi {
     [[nodiscard]] std::size_t AmdUnitCount(void);
     /// Description de la n-ième unité AMD-Vi.
     [[nodiscard]] const AmdRemappingUnit* AmdUnitAt(std::size_t index);
+
+    // ========================================================================
+    // FADT — arret et redemarrage
+    // ========================================================================
+    /// Eteint la machine via le bloc PM1. @returns `false` sans FADT exploitable.
+    [[nodiscard]] bool PowerOff(void);
+    /// Redemarre via le registre de reset de la FADT, ou 0xCF9 en secours.
+    [[nodiscard]] bool Reset(void);
 } /* namespace x86_64::Acpi */

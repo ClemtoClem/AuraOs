@@ -59,6 +59,7 @@ namespace kernel::sys {
         DriverList,
         CpuStats,
         Shutdown,
+        Restart,
         Count,
     };
 

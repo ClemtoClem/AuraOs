@@ -1,7 +1,10 @@
 #include "acpi.hpp"
 
 #include "hal/boot_info.hpp"
+#include "hal/cpu.hpp"
+#include "hal/io.hpp"
 #include "hal/pci.hpp"
+#include "kernel/console.hpp"
 
 namespace x86_64::Acpi {
 
@@ -291,6 +294,46 @@ namespace {
     std::size_t           g_override_count = 0;
 
     std::uint64_t         g_hpet_address = 0;
+
+    /// Ce que la FADT dit de l'arret et du redemarrage. Les adresses sont des
+    /// ports d'E/S ; une FADT qui les place en MMIO n'est pas exploitee ici.
+    struct PowerFadt {
+        std::uint16_t pm1a_cnt = 0;
+        std::uint16_t pm1b_cnt = 0;
+        std::uint8_t  pm1_cnt_len = 0;
+        std::uint32_t smi_cmd = 0;
+        std::uint8_t  acpi_enable = 0;
+        bool          reset_valid = false;
+        std::uint8_t  reset_space = 0;
+        std::uint64_t reset_address = 0;
+        std::uint8_t  reset_value = 0;
+        bool          has_s5 = false;
+        std::uint8_t  s5a = 5;
+        std::uint8_t  s5b = 5;
+    };
+    PowerFadt g_power;
+
+    [[nodiscard]] constexpr std::uint16_t ReadLe16(const std::uint8_t* source) {
+        return static_cast<std::uint16_t>(
+            static_cast<std::uint16_t>(source[0]) |
+            (static_cast<std::uint16_t>(source[1]) << 8));
+    }
+
+    [[nodiscard]] constexpr std::uint32_t ReadLe32(const std::uint8_t* source) {
+        std::uint32_t value = 0;
+        for (unsigned index = 0; index < 4; ++index) {
+            value |= static_cast<std::uint32_t>(source[index]) << (index * 8u);
+        }
+        return value;
+    }
+
+    [[nodiscard]] constexpr std::uint64_t ReadLe64(const std::uint8_t* source) {
+        std::uint64_t value = 0;
+        for (unsigned index = 0; index < 8; ++index) {
+            value |= static_cast<std::uint64_t>(source[index]) << (index * 8u);
+        }
+        return value;
+    }
 
     struct [[gnu::packed]] LocalApicEntry {
         MadtEntry     entry;
@@ -588,6 +631,115 @@ namespace {
     }
 
     /**
+     * @brief Retenir les ports PM1 et le registre de reset de la FADT.
+     *
+     * Le type de sommeil S5 n'est pas dans la FADT : il est declare par
+     * l'objet AML `_S5` du DSDT. Sans interpreteur AML, la valeur usuelle 5 est
+     * employee — c'est celle de QEMU et de la majorite des firmwares.
+     */
+    /**
+     * @brief Lire l'objet AML `_S5` du DSDT.
+     *
+     * La FADT ne dit pas quel type de sommeil correspond a S5 : il est declare
+     * dans le DSDT sous la forme `Name (_S5, Package (2) { a, b })`. Sans
+     * interpreteur AML complet, on repere cette sequence et on lit ses deux
+     * entiers. L'absence de `_S5` n'est pas fatale : la valeur usuelle 5 sert de
+     * repli.
+     */
+    void ParseSleepStates(std::uint64_t dsdt_address) {
+        if (dsdt_address == 0) {
+            return;
+        }
+        const auto* header = reinterpret_cast<const TableHeader*>(dsdt_address);
+        if (!SignatureIs(header->signature, "DSDT") ||
+            header->length < sizeof(TableHeader) || header->length > 4u * 1024u * 1024u) {
+            return;
+        }
+        const auto* aml = reinterpret_cast<const std::uint8_t*>(header) +
+                          sizeof(TableHeader);
+        const std::uint32_t length = header->length - sizeof(TableHeader);
+        for (std::uint32_t index = 0; index + 6 < length; ++index) {
+            if (aml[index] != '_' || aml[index + 1] != 'S' ||
+                aml[index + 2] != '5' || aml[index + 3] != '_') {
+                continue;
+            }
+            const std::uint8_t* cursor = aml + index + 4;
+            if (*cursor != 0x12) {  // PackageOp
+                continue;
+            }
+            ++cursor;
+            const std::uint8_t lead = *cursor;
+            cursor += 1u + (lead >> 6);  // Longueur du paquet.
+            ++cursor;                    // Nombre d'elements.
+            int first = -1;
+            int second = -1;
+            if (*cursor == 0x0A) {
+                first = cursor[1];
+                cursor += 2;
+            } else if (*cursor <= 0x09) {
+                first = *cursor;
+                ++cursor;
+            }
+            if (*cursor == 0x0A) {
+                second = cursor[1];
+            } else if (*cursor <= 0x09) {
+                second = *cursor;
+            }
+            if (first >= 0) {
+                g_power.has_s5 = true;
+                g_power.s5a = static_cast<std::uint8_t>(first);
+                g_power.s5b = static_cast<std::uint8_t>(second >= 0 ? second : 0);
+            }
+            return;
+        }
+    }
+
+    void ParseFadt(std::uint64_t root_address, bool extended) {
+        const TableHeader* header = FindTable(root_address, extended, "FACP");
+        if (header == nullptr || header->length < 0x5A) {
+            return;
+        }
+
+        const auto* table = reinterpret_cast<const std::uint8_t*>(header);
+        g_power.pm1a_cnt = ReadLe16(table + 0x40);
+        g_power.pm1b_cnt = ReadLe16(table + 0x44);
+        g_power.pm1_cnt_len = table[0x59];
+        g_power.smi_cmd = ReadLe32(table + 0x30);
+        g_power.acpi_enable = table[0x34];
+
+        if (header->length >= 0x81) {
+            const std::uint8_t reset_space = table[0x74];
+            const std::uint8_t reset_width = table[0x75];
+            const std::uint64_t reset_address = ReadLe64(table + 0x78);
+            const std::uint8_t reset_value = table[0x80];
+            if (reset_address != 0 && reset_width == 8) {
+                g_power.reset_valid = true;
+                g_power.reset_space = reset_space;
+                g_power.reset_address = reset_address;
+                g_power.reset_value = reset_value;
+            }
+        }
+
+        std::uint64_t dsdt = 0;
+        if (header->length >= 0x94) {
+            dsdt = ReadLe64(table + 0x8C);
+        }
+        if (dsdt == 0) {
+            dsdt = ReadLe32(table + 0x28);
+        }
+        ParseSleepStates(dsdt);
+        kernel::Console::Printf(
+            "[ACPI] FADT len=%u PM1a=0x%x PM1b=0x%x S5=%u/%u SMI=0x%x/%u\n",
+            static_cast<unsigned>(header->length),
+            static_cast<unsigned>(g_power.pm1a_cnt),
+            static_cast<unsigned>(g_power.pm1b_cnt),
+            static_cast<unsigned>(g_power.s5a),
+            static_cast<unsigned>(g_power.s5b),
+            static_cast<unsigned>(g_power.smi_cmd),
+            static_cast<unsigned>(g_power.acpi_enable));
+    }
+
+    /**
      * @brief Déclarer les fenêtres ECAM que le firmware annonce.
      *
      * Son absence n'est pas une erreur : une machine dont le pont hôte est un
@@ -835,6 +987,7 @@ bool Parse(std::uintptr_t rsdp_address) {
             // processeurs que seule la MADT a pu déclarer.
             ParseAffinity(rsdp->xsdt_address, true);
             ParseHpet(rsdp->xsdt_address, true);
+            ParseFadt(rsdp->xsdt_address, true);
             ParseMcfg(rsdp->xsdt_address, true);
             ParseDmar(rsdp->xsdt_address, true);
             ParseIvrs(rsdp->xsdt_address, true);
@@ -848,6 +1001,7 @@ bool Parse(std::uintptr_t rsdp_address) {
 
     ParseAffinity(rsdp->rsdt_address, false);
     ParseHpet(rsdp->rsdt_address, false);
+    ParseFadt(rsdp->rsdt_address, false);
     ParseMcfg(rsdp->rsdt_address, false);
     ParseDmar(rsdp->rsdt_address, false);
     ParseIvrs(rsdp->rsdt_address, false);
@@ -892,6 +1046,67 @@ IrqRouting TranslateIrq(std::uint32_t irq) {
 
 std::uint64_t HpetAddress(void) {
     return g_hpet_address;
+}
+
+bool PowerOff(void) {
+    kernel::Console::Printf("[ACPI] extinction S5=%u/%u PM1a=0x%x\n",
+                            static_cast<unsigned>(g_power.s5a),
+                            static_cast<unsigned>(g_power.s5b),
+                            static_cast<unsigned>(g_power.pm1a_cnt));
+    if (g_power.pm1a_cnt == 0) {
+        return false;
+    }
+
+    // Certains firmwares laissent ACPI desactive jusqu'a ce que l'OS ecrive la
+    // commande d'activation dans SMI_CMD.
+    if (g_power.smi_cmd != 0 && g_power.smi_cmd <= 0xFFFFu &&
+        g_power.acpi_enable != 0) {
+        HAL::IO::PortOut8(static_cast<std::uint16_t>(g_power.smi_cmd),
+                          g_power.acpi_enable);
+        for (std::uint32_t spin = 0; spin < 200'000u; ++spin) {
+            HAL::CPU::Relax();
+        }
+    }
+
+    // SLP_TYP = type S5 declare par le DSDT (5 par defaut), SLP_EN = bit 13.
+    const std::uint32_t value_a =
+        (static_cast<std::uint32_t>(g_power.s5a) << 10) | (1u << 13);
+    const std::uint32_t value_b =
+        (static_cast<std::uint32_t>(g_power.s5b) << 10) | (1u << 13);
+    if (g_power.pm1_cnt_len == 4) {
+        HAL::IO::PortOut32(g_power.pm1a_cnt, value_a);
+        if (g_power.pm1b_cnt != 0) {
+            HAL::IO::PortOut32(g_power.pm1b_cnt, value_b);
+        }
+    } else {
+        HAL::IO::PortOut16(g_power.pm1a_cnt,
+                           static_cast<std::uint16_t>(value_a));
+        if (g_power.pm1b_cnt != 0) {
+            HAL::IO::PortOut16(g_power.pm1b_cnt,
+                               static_cast<std::uint16_t>(value_b));
+        }
+    }
+
+    for (std::uint32_t spin = 0; spin < 2'000'000u; ++spin) {
+        HAL::CPU::Relax();
+    }
+    return false;
+}
+
+bool Reset(void) {
+    if (g_power.reset_valid && g_power.reset_space == 1 &&
+        g_power.reset_address <= 0xFFFFu) {
+        HAL::IO::PortOut8(static_cast<std::uint16_t>(g_power.reset_address),
+                          g_power.reset_value);
+    } else {
+        // Chemin de secours du PC : CF9 avec le bit de reset systeme.
+        HAL::IO::PortOut8(0xCF9, 0x06);
+    }
+
+    for (std::uint32_t spin = 0; spin < 2'000'000u; ++spin) {
+        HAL::CPU::Relax();
+    }
+    return false;
 }
 
 } /* namespace x86_64::Acpi */

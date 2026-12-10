@@ -3,6 +3,7 @@
 #include "dev/manager.hpp"
 #include "fs/vfs.hpp"
 #include "gfx/framebuffer.hpp"
+#include "hal/power.hpp"
 #include "hal/cpu.hpp"
 #include "hal/timer.hpp"
 #include "input/queue.hpp"
@@ -414,9 +415,18 @@ namespace {
     }
 
     Result ShutdownCall(const Args&) {
-        // L'extinction matérielle demande les tables FADT/ACPI et un chemin
-        // d'arrêt par architecture. Le noyau refuse proprement plutôt que de
-        // triple-fauter en prétendant s'éteindre.
+        // Une reussite ne revient jamais ; un retour signifie que le firmware
+        // n'expose ni ACPI PM1, ni PSCI, ni SBI SRST.
+        if (HAL::Power::Shutdown()) {
+            return Result::Success();
+        }
+        return Result::Failure(Error::NotSupported);
+    }
+
+    Result RestartCall(const Args&) {
+        if (HAL::Power::Restart()) {
+            return Result::Success();
+        }
         return Result::Failure(Error::NotSupported);
     }
 
@@ -445,6 +455,7 @@ namespace {
         &DriverListCall,
         &CpuStatsCall,
         &ShutdownCall,
+        &RestartCall,
     };
 
 } /* namespace */
