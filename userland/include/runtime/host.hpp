@@ -88,6 +88,14 @@ namespace aura::runtime {
                      const shell::lang::Value* arguments, std::size_t count,
                      shell::lang::ValueArena& arena, shell::lang::Value& result,
                      core::Text& error);
+        bool App(const core::StringView& method,
+                 const shell::lang::Value* arguments, std::size_t count,
+                 shell::lang::ValueArena& arena, shell::lang::Value& result,
+                 core::Text& error);
+        bool Display(const core::StringView& method,
+                     const shell::lang::Value* arguments, std::size_t count,
+                     shell::lang::ValueArena& arena, shell::lang::Value& result,
+                     core::Text& error);
 
         bool Resolve(core::StringView path, core::BasicText<256>& absolute) const;
         bool Argument(const shell::lang::ValueArena& arena,

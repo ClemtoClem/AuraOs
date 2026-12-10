@@ -23,6 +23,8 @@ namespace {
         {NativeNamespace::Mouse, "mouse"},
         {NativeNamespace::Date, "date"},
         {NativeNamespace::Service, "service"},
+        {NativeNamespace::App, "app"},
+        {NativeNamespace::Display, "display"},
     };
 
 } /* namespace */

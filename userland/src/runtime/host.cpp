@@ -1,5 +1,7 @@
 #include "runtime/host.hpp"
 
+#include "app/application.hpp"
+#include "gfx/display_layout.hpp"
 #include "hal/rtc.hpp"
 #include "hal/timer.hpp"
 #include "runtime/input_state.hpp"
@@ -225,6 +227,10 @@ bool RuntimeHost::Call(NativeNamespace ns, core::StringView method,
         return Date(method, arguments, count, arena, result, error);
     case NativeNamespace::Service:
         return Service(method, arguments, count, arena, result, error);
+    case NativeNamespace::App:
+        return App(method, arguments, count, arena, result, error);
+    case NativeNamespace::Display:
+        return Display(method, arguments, count, arena, result, error);
     case NativeNamespace::None:
         break;
     }
@@ -282,9 +288,53 @@ bool RuntimeHost::System(const core::StringView& method, const Value* arguments,
         result = Value::Nil();
         return true;
     }
-    if (method == core::StringView{"reboot"} || method == core::StringView{"poweroff"}) {
-        (void)kernel::sys::Invoke(kernel::sys::Number::Shutdown, kernel::sys::Args{});
-        SetError(error, "extinction materielle non prise en charge par cette image");
+    if (method == core::StringView{"cpu"}) {
+        kernel::sys::CpuStats stats;
+        const auto status = kernel::sys::CpuInformation(stats);
+        if (!status.IsOk()) {
+            SetError(error, kernel::sys::Describe(status.error));
+            return false;
+        }
+        core::Text text;
+        text.Append("coeurs   : ");
+        text.AppendUnsigned(stats.online);
+        text.Append('/');
+        text.AppendUnsigned(stats.count);
+        text.Append(" en ligne\n");
+        for (std::uint32_t index = 0;
+             index < stats.count && index < kernel::sys::MAX_CPU_RECORDS; ++index) {
+            text.Append("coeur ");
+            text.AppendUnsigned(index);
+            text.Append(" : ");
+            text.AppendUnsigned(stats.interrupts[index]);
+            text.Append(" interruptions, ");
+            text.AppendUnsigned(stats.switches[index]);
+            text.Append(" commutations, ");
+            text.AppendUnsigned(stats.idle_ticks[index]);
+            text.Append(" ticks de repos\n");
+        }
+        return MakeText(arena, text.View(), result);
+    }
+    if (method == core::StringView{"poweroff"}) {
+        const auto status = kernel::sys::Invoke(kernel::sys::Number::Shutdown,
+                                                kernel::sys::Args{});
+        if (status.IsOk()) {
+            // Une extinction reussie ne revient pas ; si le firmware a rendu la
+            // main, c'est qu'il n'a pas applique la demande.
+            result = Value::Nil();
+            return true;
+        }
+        SetError(error, kernel::sys::Describe(status.error));
+        return false;
+    }
+    if (method == core::StringView{"reboot"}) {
+        const auto status = kernel::sys::Invoke(kernel::sys::Number::Restart,
+                                                kernel::sys::Args{});
+        if (status.IsOk()) {
+            result = Value::Nil();
+            return true;
+        }
+        SetError(error, kernel::sys::Describe(status.error));
         return false;
     }
     SetError(error, "methode system inconnue");
@@ -1011,6 +1061,130 @@ bool RuntimeHost::Date(const core::StringView& method, const Value* arguments,
         return true;
     }
     SetError(error, "methode date inconnue");
+    return false;
+}
+
+bool RuntimeHost::App(const core::StringView& method, const Value* arguments,
+                      std::size_t count, ValueArena& arena, Value& result,
+                      core::Text& error) {
+    if (method == core::StringView{"count"}) {
+        result = Value::Int(static_cast<std::int64_t>(app::Count()));
+        return true;
+    }
+    if (method == core::StringView{"list"}) {
+        Value items[16]{};
+        std::size_t item_count = 0;
+        for (std::size_t index = 0; index < app::Count() && item_count < 16; ++index) {
+            const app::Descriptor* descriptor = app::At(index);
+            if (descriptor == nullptr) continue;
+            core::BasicText<96> line;
+            line.Append(descriptor->id);
+            line.Append("  ");
+            line.Append(descriptor->name);
+            if (!MakeText(arena, line.View(), items[item_count])) {
+                SetError(error, "arena pleine");
+                return false;
+            }
+            ++item_count;
+        }
+        return MakeList(arena, items, item_count, result);
+    }
+    core::StringView id;
+    if (!Argument(arena, arguments, count, 0, id)) {
+        SetError(error, "identifiant d'application attendu");
+        return false;
+    }
+    const app::Descriptor* descriptor = app::Find(id);
+    if (descriptor == nullptr) {
+        SetError(error, "application inconnue");
+        return false;
+    }
+    if (method == core::StringView{"info"}) {
+        core::Text text;
+        text.Append("id          : ");
+        text.Append(descriptor->id);
+        text.Append("\nnom         : ");
+        text.Append(descriptor->name);
+        text.Append("\ndescription : ");
+        text.Append(descriptor->description);
+        text.Append("\nextensions  : ");
+        text.Append(descriptor->extensions);
+        return MakeText(arena, text.View(), result);
+    }
+    if (method == core::StringView{"launch"}) {
+        core::StringView argument;
+        if (count > 1 && !Argument(arena, arguments, count, 1, argument)) {
+            SetError(error, "argument invalide");
+            return false;
+        }
+        kernel::proc::Pid pid{};
+        core::Text launch_error;
+        if (!app::Launch(id, argument, pid, launch_error)) {
+            SetError(error, launch_error.View());
+            return false;
+        }
+        result = Value::Int(static_cast<std::int64_t>(pid.Value()));
+        return true;
+    }
+    SetError(error, "methode app inconnue");
+    return false;
+}
+
+bool RuntimeHost::Display(const core::StringView& method, const Value* arguments,
+                          std::size_t count, ValueArena& arena, Value& result,
+                          core::Text& error) {
+    (void)arguments;
+    (void)count;
+    kernel::gfx::DisplayInfo info;
+    const auto status = kernel::sys::Display(info);
+    if (!status.IsOk()) {
+        SetError(error, kernel::sys::Describe(status.error));
+        return false;
+    }
+    const gfx::DisplayLayout layout = gfx::LayoutFor(gfx::Size<std::int32_t>{
+        static_cast<std::int32_t>(info.width),
+        static_cast<std::int32_t>(info.height)});
+    if (method == core::StringView{"width"}) {
+        result = Value::Int(static_cast<std::int64_t>(info.width));
+        return true;
+    }
+    if (method == core::StringView{"height"}) {
+        result = Value::Int(static_cast<std::int64_t>(info.height));
+        return true;
+    }
+    if (method == core::StringView{"logical_width"}) {
+        result = Value::Int(layout.logical.width);
+        return true;
+    }
+    if (method == core::StringView{"logical_height"}) {
+        result = Value::Int(layout.logical.height);
+        return true;
+    }
+    if (method == core::StringView{"info"}) {
+        core::Text text;
+        text.Append("physique    : ");
+        text.AppendUnsigned(info.width);
+        text.Append('x');
+        text.AppendUnsigned(info.height);
+        text.Append(", ");
+        text.AppendUnsigned(info.bpp);
+        text.Append(" bpp, pas ");
+        text.AppendUnsigned(info.pitch);
+        text.Append("\nlogique     : ");
+        text.AppendSigned(layout.logical.width);
+        text.Append('x');
+        text.AppendSigned(layout.logical.height);
+        text.Append("\ndestination : ");
+        text.AppendSigned(layout.destination.x);
+        text.Append(',');
+        text.AppendSigned(layout.destination.y);
+        text.Append(' ');
+        text.AppendSigned(layout.destination.width);
+        text.Append('x');
+        text.AppendSigned(layout.destination.height);
+        return MakeText(arena, text.View(), result);
+    }
+    SetError(error, "methode display inconnue");
     return false;
 }
 

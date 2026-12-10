@@ -27,7 +27,7 @@ namespace aura::app {
     /// Nombre maximal d'applications simultanees. Le compositeur et le bureau
     /// reservent le meme nombre de fenetres : les trois tables doivent rester
     /// alignees, d'ou une constante unique.
-    inline constexpr std::size_t MAX_SESSIONS = 6;
+    inline constexpr std::size_t MAX_SESSIONS = 8;
 
     struct Descriptor {
         char id[32]{};

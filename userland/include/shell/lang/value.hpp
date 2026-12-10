@@ -72,6 +72,8 @@ namespace aura::shell::lang {
         Mouse,
         Date,
         Service,
+        App,
+        Display,
     };
 
     const char* NamespaceName(NativeNamespace value);
