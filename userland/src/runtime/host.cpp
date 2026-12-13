@@ -1539,8 +1539,12 @@ bool RuntimeHost::ReadScript(aura::kernel::lib::StringView path, aura::kernel::l
         error.Append(resolved.View());
         return false;
     }
-    if (stat.size > shell::lang::Interpreter::MAX_SCRIPT_BYTES) {
-        SetError(error, "run : script trop long (64 Kio au plus)");
+    // Un fichier compile (.auc) porte aussi l'IR : limite plus large.
+    const bool compiled = shell::lang::IsCompiledPath(resolved.View());
+    if (stat.size > (compiled ? shell::lang::Interpreter::MAX_COMPILED_BYTES
+                              : shell::lang::Interpreter::MAX_SCRIPT_BYTES)) {
+        SetError(error, compiled ? "run : fichier compile trop long (256 Kio au plus)"
+                                 : "run : script trop long (64 Kio au plus)");
         return false;
     }
     source.Clear();
@@ -1555,6 +1559,31 @@ bool RuntimeHost::ReadScript(aura::kernel::lib::StringView path, aura::kernel::l
     }
     if (offset != stat.size) {
         SetError(error, "run : lecture impossible");
+        return false;
+    }
+    return true;
+}
+
+bool RuntimeHost::WriteFile(aura::kernel::lib::StringView path, aura::kernel::lib::StringView bytes,
+                            aura::kernel::lib::Text& error) {
+    aura::kernel::lib::BasicText<256> resolved;
+    if (!Resolve(path, resolved)) {
+        SetError(error, "compile : chemin trop profond");
+        return false;
+    }
+    if (IsAccountsPath(resolved.View())) {
+        SetError(error, "compile : fichier protege");
+        return false;
+    }
+    // Memes droits que file.write : /etc et /dev exigent SystemFiles.
+    if (IsSystemPath(resolved.View())) {
+        aura::kernel::lib::BasicText<300> action;
+        action.Append("compile ");
+        action.Append(resolved.View());
+        if (!Authorize(security::Permission::SystemFiles, action.View(), error)) return false;
+    }
+    if (!FileWrite(resolved.View(), 0, bytes.Data(), bytes.Size(), true)) {
+        SetError(error, "compile : ecriture impossible");
         return false;
     }
     return true;

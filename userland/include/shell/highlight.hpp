@@ -11,7 +11,8 @@
  * s'arrete a la premiere erreur, interne les noms et vit dans le service de
  * shell. Ce module refait un balayage tolerant, sans allocation, qui suit les
  * memes regles lexicales (identifiants avec `-`, chaines sur une ligne,
- * commentaires `#`, `//` et de bloc).
+ * commentaires `#`, `//` et de bloc). Les types sont reconnus apres `:` et
+ * `->` et entre les chevrons d'un template (`max<T: comparable>`).
  */
 
 #include <cstddef>
@@ -30,7 +31,7 @@ namespace aura::shell {
         Comment,
         Namespace,  ///< file, system... devant un point
         Function,   ///< nom suivi d'une parenthese : appel
-        Type,       ///< identifiant commencant par une majuscule
+        Type,       ///< nom en majuscule, type ou concept en position de type
         Variable,   ///< $nom
         Operator,
         Bracket,

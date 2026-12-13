@@ -3,18 +3,18 @@
 /**
  * @brief Sortie audio PCM du noyau.
  *
- * Le pilote expose un unique flux stéréo 16 bits à 48 kHz. C'est le format
- * natif d'AC'97 et le plus simple à alimenter depuis un décodeur : les formats
- * sources sont convertis et rééchantillonnés côté userland, où le décodeur
- * connaît déjà leurs paramètres.
+ * La façade expose un flux stéréo 16 bits à 48 kHz, le format commun à tous
+ * les contrôleurs pris en charge : AC'97, Intel HDA et virtio-sound. Les
+ * formats sources sont convertis et rééchantillonnés côté userland, où le
+ * décodeur connaît déjà leurs paramètres.
  *
- * `Play` est volontairement bloquant : il copie un bloc dans un tampon DMA,
- * lance le contrôleur, attend la fin du bloc, puis rend la main. Un lecteur
- * peut ainsi avancer par morceaux sans gérer une file DMA dans le noyau. La
- * latence d'un bloc de quelques milliers de trames reste faible.
+ * `Play` reste volontairement bloquant : il copie un bloc dans la mémoire du
+ * contrôleur, lance le transfert, attend la fin du bloc, puis rend la main.
+ * Un mélangeur peut ainsi avancer par périodes sans gérer une file DMA dans
+ * le noyau. La latence d'un bloc de quelques milliers de trames reste faible.
  *
- * Une machine sans AC'97 rend `IsReady() == false` ; le userland peut alors
- * afficher une erreur explicite au lieu de bloquer.
+ * Une machine sans contrôleur audio rend `IsReady() == false` ; le userland
+ * peut alors afficher une erreur explicite au lieu de bloquer.
  */
 
 #include <cstdint>
@@ -25,15 +25,20 @@ namespace aura::kernel::audio {
         std::uint32_t sample_rate = 0;
         std::uint32_t channels    = 0;
         std::uint32_t bits        = 0;
+        std::uint32_t capacity_frames = 0;
+        std::uint32_t volume      = 100;   ///< Pourcentage, 0 à 100.
+        std::uint32_t period_frames = 0;   ///< Période DMA quand elle est connue.
         bool          ready       = false;
         char          name[32]{};
     };
 
-    /// Met le contrôleur AC'97 en service, si la machine en expose un.
+    /// Met le premier contrôleur disponible en service.
+    /// Priorité : Intel HDA, virtio-sound, AC'97.
     [[nodiscard]] bool Initialise();
 
     [[nodiscard]] const Info& DeviceInfo();
     [[nodiscard]] bool        IsReady();
+    [[nodiscard]] const char* BackendName();
 
     /// Nombre maximal de trames stéréo acceptées par `Play`.
     [[nodiscard]] std::uint32_t CapacityFrames();
@@ -50,5 +55,12 @@ namespace aura::kernel::audio {
 
     /// Arrête le flux courant.
     void Stop();
+
+    /// Règle le volume matériel. `percent` est borné à 0..100.
+    /// @returns `false` si le contrôleur ne sait pas régler son volume.
+    [[nodiscard]] bool SetVolume(std::uint32_t percent);
+
+    /// Dernier volume appliqué, en pourcentage.
+    [[nodiscard]] std::uint32_t Volume();
 
 } // namespace aura::kernel::audio

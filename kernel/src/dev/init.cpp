@@ -13,6 +13,7 @@
 #include "dev/drivers/virtio_gpu.hpp"
 #include "dev/drivers/virtio_input.hpp"
 #include "dev/drivers/virtio_rng.hpp"
+#include "dev/drivers/virtio_sound.hpp"
 #include "dev/virtio/mmio_transport.hpp"
 #include "dev/virtio/pci_transport.hpp"
 #include "dev/manager.hpp"
@@ -42,6 +43,7 @@ namespace {
         VirtioRngDriver             virtio_rng;
         VirtioInputDriver           virtio_input;
         VirtioGpuDriver             virtio_gpu;
+        VirtioSoundDriver           virtio_sound;
         BochsVgaDriver              bochs_vga;
 
         VirtualBus  virtual_bus;
@@ -88,6 +90,7 @@ DeviceStatus InitialiseDevices() {
     Keep(first, manager.RegisterDriver(g_builtin->virtio_rng));
     Keep(first, manager.RegisterDriver(g_builtin->virtio_input));
     Keep(first, manager.RegisterDriver(g_builtin->virtio_gpu));
+    Keep(first, manager.RegisterDriver(g_builtin->virtio_sound));
     Keep(first, manager.RegisterDriver(g_builtin->bochs_vga));
 
     Keep(first, manager.RegisterBus(g_builtin->virtual_bus));

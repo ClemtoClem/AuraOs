@@ -3,190 +3,130 @@
 #include <new>
 #include <utility>
 
-#include "hal/cpu.hpp"
-#include "kernel/memory.hpp"
-#include "memory/dma/dma_allocator.hpp"
-
-#if defined(ARCH_X86_64)
-#include "dev/pci/pci.hpp"
-#include "hal/io.hpp"
-#endif
+#include "audio/backend.hpp"
+#include "memory/sync/lock_guard.hpp"
+#include "memory/sync/spinlock.hpp"
 
 namespace aura::kernel::audio {
 
 namespace {
 
-    constexpr std::uint32_t SAMPLE_RATE = 48'000;
-    constexpr std::uint32_t MAX_FRAMES_PER_BLOCK = 0x7FFFu;
-    constexpr std::size_t   BDL_ENTRIES = 32;
-    constexpr std::size_t   PCM_BYTES = 256u * 1024u;
+    constexpr std::size_t MAX_BACKENDS = 4;
 
     struct State {
-        Info          info{};
-        bool          ready = false;
-        memory::DmaBuffer pcm{};
-        memory::DmaBuffer bdl{};
-        std::uint32_t nam  = 0;
-        std::uint32_t nabm = 0;
+        detail::Backend backends[MAX_BACKENDS]{};
+        std::size_t     count = 0;
+        detail::Backend* active = nullptr;
+        Info            info{};
+        bool            initialised = false;
+        memory::Spinlock lock;
     };
 
     alignas(State) std::uint8_t g_storage[sizeof(State)]{};
     State* g_state = nullptr;
 
-    State& StateRef() {
+    void CopyName(char (&destination)[32], const char* source) {
+        std::size_t index = 0;
+        if (source != nullptr) {
+            while (index + 1 < sizeof(destination) && source[index] != '\0') {
+                destination[index] = source[index];
+                ++index;
+            }
+        }
+        destination[index] = '\0';
+    }
+
+    State& EnsureState() {
+        if (g_state == nullptr) {
+            g_state = new (static_cast<void*>(g_storage)) State();
+        }
         return *g_state;
     }
 
-#if defined(ARCH_X86_64)
-
-    constexpr std::uint16_t NAM_RESET       = 0x00;
-    constexpr std::uint16_t NAM_MASTER_VOL  = 0x02;
-    constexpr std::uint16_t NAM_PCM_VOL     = 0x18;
-    constexpr std::uint16_t NAM_EXT_AUDIO   = 0x28;
-    constexpr std::uint16_t NAM_PCM_RATE    = 0x2C;
-
-    constexpr std::uint16_t PO_BDBAR = 0x10;
-    constexpr std::uint16_t PO_LVI   = 0x15;
-    constexpr std::uint16_t PO_SR    = 0x16;
-    constexpr std::uint16_t PO_CR    = 0x1B;
-    constexpr std::uint16_t GLOB_CNT = 0x2C;
-    constexpr std::uint16_t GLOB_STA = 0x30;
-
-    struct BdlEntry {
-        std::uint32_t address;
-        std::uint16_t samples;
-        std::uint16_t flags;
-    };
-    static_assert(sizeof(BdlEntry) == 8, "Une entree BDL AC'97 fait huit octets");
-
-    void Out8(std::uint16_t port, std::uint8_t value) {
-        HAL::IO::PortOut8(port, value);
+    void Activate(State& state, detail::Backend& backend) {
+        state.active = &backend;
+        state.info = backend.info;
+        state.info.ready = true;
+        state.info.volume = backend.info.volume;
+        state.info.capacity_frames = backend.info.capacity_frames;
+        CopyName(state.info.name, backend.name);
     }
-    void Out16(std::uint16_t port, std::uint16_t value) {
-        HAL::IO::PortOut16(port, value);
-    }
-    void Out32(std::uint16_t port, std::uint32_t value) {
-        HAL::IO::PortOut32(port, value);
-    }
-    std::uint8_t In8(std::uint16_t port) {
-        return HAL::IO::PortIn8(port);
-    }
-    std::uint16_t In16(std::uint16_t port) {
-        return HAL::IO::PortIn16(port);
-    }
-    std::uint32_t In32(std::uint16_t port) {
-        return HAL::IO::PortIn32(port);
-    }
-
-    void NamWrite(std::uint16_t reg, std::uint16_t value) {
-        Out16(static_cast<std::uint16_t>(StateRef().nam + reg), value);
-    }
-
-    void ConfigureCodec() {
-        // Cold reset du codec, puis volume PCM au maximum.
-        NamWrite(NAM_RESET, 0xFFFF);
-        for (std::uint32_t spin = 0; spin < 100000; ++spin) {
-            HAL::CPU::Relax();
-        }
-        NamWrite(NAM_MASTER_VOL, 0x0000);
-        NamWrite(NAM_PCM_VOL, 0x0000);
-        // VRA : le codec accepte une frequence programmable.
-        NamWrite(NAM_EXT_AUDIO, 0x0001);
-        NamWrite(NAM_PCM_RATE, static_cast<std::uint16_t>(SAMPLE_RATE));
-
-        Out32(static_cast<std::uint16_t>(StateRef().nabm + GLOB_CNT), 0x00000002);
-        for (std::uint32_t spin = 0; spin < 100000; ++spin) {
-            if ((In32(static_cast<std::uint16_t>(StateRef().nabm + GLOB_STA)) &
-                 0x100u) != 0) {
-                break;
-            }
-            HAL::CPU::Relax();
-        }
-    }
-
-    bool Probe() {
-        const auto bus = pci::Pci();
-        if (bus.IsNone()) {
-            return false;
-        }
-
-        const pci::PciDevice* device = nullptr;
-        for (std::size_t index = 0; index < bus.Value()->DeviceCount(); ++index) {
-            const pci::PciDevice& candidate = bus.Value()->DeviceAt(index);
-            if ((candidate.class_code == 0x04 && candidate.subclass == 0x01) ||
-                (candidate.vendor == 0x8086 && candidate.device == 0x2415)) {
-                device = &candidate;
-                break;
-            }
-        }
-        if (device == nullptr) {
-            return false;
-        }
-
-        const pci::PciBar& nam  = device->bars[0];
-        const pci::PciBar& nabm = device->bars[1];
-        if (nam.kind != pci::BarKind::PortIo || nabm.kind != pci::BarKind::PortIo ||
-            nam.base == 0 || nabm.base == 0) {
-            return false;
-        }
-
-        if (bus.Value()->EnableBusMaster(*device).IsError()) {
-            return false;
-        }
-
-        State& state = StateRef();
-        state.nam    = static_cast<std::uint32_t>(nam.base);
-        state.nabm   = static_cast<std::uint32_t>(nabm.base);
-
-        auto pcm = memory::Dma().Allocate(PCM_BYTES,
-                                          memory::DmaConstraints::Bits32());
-        if (pcm.IsError()) {
-            return false;
-        }
-        state.pcm = std::move(pcm.Value());
-
-        auto bdl = memory::Dma().Allocate(BDL_ENTRIES * sizeof(BdlEntry),
-                                          memory::DmaConstraints::Bits32());
-        if (bdl.IsError()) {
-            return false;
-        }
-        state.bdl = std::move(bdl.Value());
-
-        state.ready = true;
-        state.info.sample_rate = SAMPLE_RATE;
-        state.info.channels    = 2;
-        state.info.bits        = 16;
-        state.info.ready       = true;
-        for (std::size_t index = 0; index < sizeof(state.info.name) - 1 &&
-                                    index < 6; ++index) {
-            state.info.name[index] = "AC'97"[index];
-        }
-        state.info.name[6] = '\0';
-
-        ConfigureCodec();
-        return true;
-    }
-
-#endif /* ARCH_X86_64 */
 
 } /* namespace */
 
+namespace detail {
+
+    bool Register(const Backend& backend) {
+        if (backend.ops == nullptr || backend.ops->play == nullptr) {
+            return false;
+        }
+        State& state = EnsureState();
+        const memory::LockGuard guard(state.lock);
+        if (state.count >= MAX_BACKENDS) {
+            return false;
+        }
+        detail::Backend& slot = state.backends[state.count++];
+        slot = backend;
+        slot.info.ready = true;
+        slot.info.volume = backend.info.volume;
+        if (state.active == nullptr || slot.priority > state.active->priority) {
+            Activate(state, slot);
+        }
+        return true;
+    }
+
+    bool Unregister(void* context) {
+        if (g_state == nullptr) {
+            return false;
+        }
+        State& state = *g_state;
+        const memory::LockGuard guard(state.lock);
+        std::size_t index = 0;
+        while (index < state.count && state.backends[index].context != context) {
+            ++index;
+        }
+        if (index >= state.count) {
+            return false;
+        }
+        for (std::size_t current = index; current + 1 < state.count; ++current) {
+            state.backends[current] = state.backends[current + 1];
+        }
+        --state.count;
+        state.backends[state.count] = detail::Backend{};
+        // Les emplacements ont glisse : on recalcule le meilleur backend
+        // plutot que de garder un pointeur sur une case deplacee.
+        state.active = nullptr;
+        for (std::size_t current = 0; current < state.count; ++current) {
+            detail::Backend& candidate = state.backends[current];
+            if (state.active == nullptr ||
+                candidate.priority > state.active->priority) {
+                state.active = &candidate;
+            }
+        }
+        if (state.active != nullptr) {
+            Activate(state, *state.active);
+        } else {
+            state.info = Info{};
+        }
+        return true;
+    }
+
+} /* namespace detail */
+
 bool Initialise() {
-    if (g_state != nullptr) {
-        return g_state->ready;
+    State& state = EnsureState();
+    if (state.initialised) {
+        return state.active != nullptr;
     }
+    state.initialised = true;
 
-    g_state = new (static_cast<void*>(g_storage)) State();
+    // HDA d'abord : c'est le contrôleur des PC modernes. virtio-sound est
+    // enregistré par le gestionnaire de périphériques avant cet appel.
+    // AC'97 reste le repli des machines émulées plus anciennes.
+    (void)detail::ProbeHda();
+    (void)detail::ProbeAc97();
 
-#if defined(ARCH_X86_64)
-    if (!Probe()) {
-        g_state->ready = false;
-        return false;
-    }
-    return true;
-#else
-    return false;
-#endif
+    return state.active != nullptr;
 }
 
 const Info& DeviceInfo() {
@@ -195,93 +135,70 @@ const Info& DeviceInfo() {
 }
 
 bool IsReady() {
-    return g_state != nullptr && g_state->ready;
+    return g_state != nullptr && g_state->active != nullptr &&
+           g_state->active->ops != nullptr;
+}
+
+const char* BackendName() {
+    if (!IsReady()) {
+        return "";
+    }
+    return g_state->active->name;
 }
 
 std::uint32_t CapacityFrames() {
     if (!IsReady()) {
         return 0;
     }
-    return static_cast<std::uint32_t>(g_state->pcm.Bytes() / 4u);
+    return g_state->info.capacity_frames;
 }
-
-#if defined(ARCH_X86_64)
 
 bool Play(const std::int16_t* pcm, std::uint32_t frames) {
     if (!IsReady() || pcm == nullptr || frames == 0 ||
         frames > CapacityFrames()) {
         return false;
     }
-
-    State& state = StateRef();
-    memcpy(state.pcm.Data(), pcm, static_cast<std::size_t>(frames) * 4u);
-    state.pcm.PrepareForDevice();
-
-    auto* bdl = static_cast<BdlEntry*>(state.bdl.Data());
-    std::uint32_t offset = 0;
-    std::size_t   count  = 0;
-    while (offset < frames && count < BDL_ENTRIES) {
-        const std::uint32_t chunk =
-            (frames - offset) < MAX_FRAMES_PER_BLOCK ? (frames - offset)
-                                                     : MAX_FRAMES_PER_BLOCK;
-        const std::uint64_t address = state.pcm.Physical().Value() + offset * 4u;
-        if (address > 0xFFFF'FFFFull) {
-            return false;
-        }
-        bdl[count].address = static_cast<std::uint32_t>(address);
-        bdl[count].samples = static_cast<std::uint16_t>(chunk * 2u);
-        bdl[count].flags   = 0;
-        offset += chunk;
-        ++count;
-    }
-    if (count == 0) {
-        return false;
-    }
-    bdl[count - 1].flags = 0x4000; // IOC sur le dernier bloc.
-    state.bdl.PrepareForDevice();
-
-    Out8(static_cast<std::uint16_t>(state.nabm + PO_CR), 0x02);
-    for (std::uint32_t spin = 0; spin < 100000; ++spin) {
-        if ((In8(static_cast<std::uint16_t>(state.nabm + PO_CR)) & 0x02u) == 0) {
-            break;
-        }
-        HAL::CPU::Relax();
-    }
-    Out32(static_cast<std::uint16_t>(state.nabm + PO_BDBAR),
-          static_cast<std::uint32_t>(state.bdl.Physical().Value()));
-    Out8(static_cast<std::uint16_t>(state.nabm + PO_LVI),
-         static_cast<std::uint8_t>(count - 1));
-    Out16(static_cast<std::uint16_t>(state.nabm + PO_SR), 0x001C);
-    Out8(static_cast<std::uint16_t>(state.nabm + PO_CR), 0x01);
-
-    // Attente de fin de bloc. Le contrôleur met DCH a un quand la liste est
-    // terminee ; le délai borne evite de bloquer un noyau sur un codec muet.
-    for (std::uint64_t spin = 0; spin < 200'000'000ull; ++spin) {
-        if ((In16(static_cast<std::uint16_t>(state.nabm + PO_SR)) & 0x0001u) != 0) {
-            Out8(static_cast<std::uint16_t>(state.nabm + PO_CR), 0);
-            return true;
-        }
-        HAL::CPU::Relax();
-    }
-    Out8(static_cast<std::uint16_t>(state.nabm + PO_CR), 0);
-    return false;
+    State& state = *g_state;
+    const memory::LockGuard guard(state.lock);
+    return state.active->ops->play(state.active->context, pcm, frames);
 }
 
 void Stop() {
     if (!IsReady()) {
         return;
     }
-    Out8(static_cast<std::uint16_t>(StateRef().nabm + PO_CR), 0);
+    State& state = *g_state;
+    const memory::LockGuard guard(state.lock);
+    if (state.active->ops->stop != nullptr) {
+        state.active->ops->stop(state.active->context);
+    }
 }
 
-#else
-
-bool Play(const std::int16_t*, std::uint32_t) {
-    return false;
+bool SetVolume(std::uint32_t percent) {
+    if (!IsReady()) {
+        return false;
+    }
+    if (percent > 100) {
+        percent = 100;
+    }
+    State& state = *g_state;
+    const memory::LockGuard guard(state.lock);
+    if (state.active->ops->set_volume == nullptr) {
+        return false;
+    }
+    if (!state.active->ops->set_volume(state.active->context, percent)) {
+        return false;
+    }
+    state.info.volume = percent;
+    state.active->info.volume = percent;
+    return true;
 }
 
-void Stop() {}
+std::uint32_t Volume() {
+    if (!IsReady()) {
+        return 0;
+    }
+    return g_state->info.volume;
+}
 
-#endif
-
-} /* namespace aura::kernel::audio */
+} // namespace aura::kernel::audio

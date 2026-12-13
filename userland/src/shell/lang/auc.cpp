@@ -114,14 +114,27 @@ namespace {
         bool m_ok = true;
     };
 
-    /// Empreinte de l'arbre [start, end) : nature, ligne, champs numeriques,
-    /// chainage relatif et noms (les identifiants de noms et de textes
-    /// changent d'une session a l'autre, pas leur contenu).
+    /// Champ `field` (0 = a ... 3 = d) d'un noeud de nature `kind` : reference
+    /// a un noeud (relative dans l'empreinte) ou drapeau (brut).
+    [[nodiscard]] bool IsNodeField(NodeKind kind, int field) {
+        switch (field) {
+        case 0: return true;
+        case 1: return kind != NodeKind::ClassDecl;
+        case 2:
+            return kind == NodeKind::If || kind == NodeKind::FunctionDecl || kind == NodeKind::Lambda ||
+                   kind == NodeKind::ClassDecl || kind == NodeKind::NewClass;
+        default: return kind == NodeKind::FunctionDecl;
+        }
+    }
+
+    /// Empreinte de l'arbre [start, end) : nature, ligne, tous les champs
+    /// (references relatives, drapeaux bruts) et noms. Les identifiants de
+    /// noms et de textes changent d'une session a l'autre, pas leur contenu.
     [[nodiscard]] std::uint32_t Fingerprint(const NodeArena& nodes, const NamePool& names, NodeId start, NodeId end) {
         std::uint32_t crc = 0;
         for (NodeId id = start; id < end; ++id) {
             const Node& node = nodes.At(id);
-            std::uint8_t fields[16]{};
+            std::uint8_t fields[24]{};
             fields[0] = static_cast<std::uint8_t>(node.kind);
             fields[1] = static_cast<std::uint8_t>(node.line);
             fields[2] = static_cast<std::uint8_t>(node.line >> 8);
@@ -132,7 +145,14 @@ namespace {
             fields[6] = static_cast<std::uint8_t>(next >> 8);
             const auto number = static_cast<std::uint64_t>(node.number);
             for (int byte = 0; byte < 8; ++byte) fields[7 + byte] = static_cast<std::uint8_t>(number >> (8 * byte));
-            crc = Crc32(fields, 15, crc);
+            const std::uint16_t raw[4] = {node.a, node.b, node.c, node.d};
+            for (int field = 0; field < 4; ++field) {
+                std::uint16_t value = raw[field];
+                if (IsNodeField(node.kind, field) && value != INVALID_NODE) value = static_cast<std::uint16_t>(value - start);
+                fields[15 + 2 * field] = static_cast<std::uint8_t>(value);
+                fields[16 + 2 * field] = static_cast<std::uint8_t>(value >> 8);
+            }
+            crc = Crc32(fields, 23, crc);
             if (node.name != INVALID_NAME) {
                 const StringView name = names.At(node.name);
                 crc = Crc32(reinterpret_cast<const std::uint8_t*>(name.Data()), name.Size(), crc);
@@ -448,10 +468,8 @@ bool Interpreter::RunCompiled(StringView bytes, Value& result) {
             delete loaded[index];
             continue;
         }
-        if (m_engine == ExecutionEngine::Native) (void)NativeCompile(*loaded[index]);
         m_units.PushBack(loaded[index]);
     }
-    if (program_unit != nullptr && m_engine == ExecutionEngine::Native) (void)NativeCompile(*program_unit);
 
     Flow flow = Flow::Normal;
     bool ran = false;

@@ -52,6 +52,9 @@ namespace aura::runtime {
         /// `run(chemin)` : chemin relatif au repertoire courant.
         bool ReadScript(aura::kernel::lib::StringView path, aura::kernel::lib::String& source,
                         aura::kernel::lib::Text& error) override;
+        /// `compile(source, "x.auc")` : ecrit le fichier compile.
+        bool WriteFile(aura::kernel::lib::StringView path, aura::kernel::lib::StringView bytes,
+                       aura::kernel::lib::Text& error) override;
 
     private:
         bool System(const aura::kernel::lib::StringView& method,

@@ -263,6 +263,46 @@ REGISTER_TEST(terminal, coloration_syntaxique, aura::kernel::test::Phase::Userla
 // CATALOGUE ET AIDE
 // ============================================================================
 
+REGISTER_TEST(terminal, coloration_types_et_nombres, aura::kernel::test::Phase::Userland, 627) {
+    shell::SyntaxStyle styles[64]{};
+    const StringView annotation{"let n: int32 = 0x1F"};
+    shell::Highlight(annotation, styles);
+    KTEST_EXPECT(styles[7] == shell::SyntaxStyle::Type);     // int32
+    KTEST_EXPECT(styles[15] == shell::SyntaxStyle::Number);  // 0x1F
+    KTEST_EXPECT(styles[18] == shell::SyntaxStyle::Number);
+
+    const StringView generic{"fn max<T: comparable>(a: T) -> int"};
+    shell::Highlight(generic, styles);
+    KTEST_EXPECT(styles[6] == shell::SyntaxStyle::Bracket);   // <
+    KTEST_EXPECT(styles[10] == shell::SyntaxStyle::Type);     // comparable
+    KTEST_EXPECT(styles[20] == shell::SyntaxStyle::Bracket);  // >
+    KTEST_EXPECT(styles[28] == shell::SyntaxStyle::Operator); // ->
+    KTEST_EXPECT(styles[31] == shell::SyntaxStyle::Type);     // int
+
+    const StringView pointer{"let w: weak text"};
+    shell::Highlight(pointer, styles);
+    KTEST_EXPECT(styles[7] == shell::SyntaxStyle::Keyword);  // weak
+    KTEST_EXPECT(styles[12] == shell::SyntaxStyle::Type);    // text
+
+    // Hors position de type, un nom de type reste un nom ordinaire.
+    shell::Highlight(StringView{"a < text"}, styles);
+    KTEST_EXPECT(styles[2] == shell::SyntaxStyle::Operator);
+    KTEST_EXPECT(styles[4] == shell::SyntaxStyle::Plain);
+    // Table : la valeur d'une cle n'est pas un type, sauf nom de type.
+    shell::Highlight(StringView{"{a: x}"}, styles);
+    KTEST_EXPECT(styles[4] == shell::SyntaxStyle::Plain);
+
+    shell::Highlight(StringView{"x = 6.02e+23"}, styles);
+    KTEST_EXPECT(styles[5] == shell::SyntaxStyle::Number);
+    KTEST_EXPECT(styles[11] == shell::SyntaxStyle::Number);
+    shell::Highlight(StringView{"12ab 3-x"}, styles);
+    KTEST_EXPECT(styles[0] == shell::SyntaxStyle::Number);
+    KTEST_EXPECT(styles[2] == shell::SyntaxStyle::Error);
+    KTEST_EXPECT(styles[6] == shell::SyntaxStyle::Operator);  // 3-x : une soustraction
+    shell::Highlight(StringView{"@text enum"}, styles);
+    KTEST_EXPECT(styles[0] == shell::SyntaxStyle::Keyword);
+}
+
 REGISTER_TEST(terminal, catalogue_des_commandes, aura::kernel::test::Phase::Userland, 630) {
     KTEST_EXPECT_GT(shell::CommandCount(), 100u);
     const char* required[] = {"run",          "help",          "echo",           "file.read",
@@ -287,6 +327,32 @@ REGISTER_TEST(terminal, catalogue_des_commandes, aura::kernel::test::Phase::User
     aura::kernel::lib::Text text;
     shell::DescribeCatalog(StringView{"history.export"}, text);
     KTEST_EXPECT(Contains(text.View(), StringView{"chemin"}));
+
+    // Guides, types et concepts de la nouvelle syntaxe.
+    const char* guides[] = {"syntaxe", "types", "nombres", "templates", "pointeurs", "attributs",
+                            "diagnostics", "compilation"};
+    for (const char* name : guides) {
+        const shell::CommandInfo* guide = shell::FindCommand(StringView{name});
+        KTEST_ASSERT(guide != nullptr);
+        KTEST_EXPECT(guide->kind == shell::CommandKind::Guide);
+        KTEST_EXPECT(guide->example != nullptr && guide->example[0] != '\0');
+    }
+    const shell::CommandInfo* concept_info = shell::FindCommand(StringView{"comparable"});
+    KTEST_ASSERT(concept_info != nullptr);
+    KTEST_EXPECT(concept_info->kind == shell::CommandKind::Type);
+    KTEST_EXPECT(shell::GroupTitle(*concept_info) == StringView{"Types et concepts"});
+    KTEST_EXPECT(shell::IsHelpTopic(StringView{"own"}));
+    KTEST_EXPECT(shell::IsHelpTopic(StringView{"@text"}));
+    KTEST_EXPECT(shell::IsHelpTopic(StringView{"uint128"}));
+    KTEST_EXPECT(shell::IsHelpTopic(StringView{"templates"}));
+    KTEST_EXPECT_FALSE(shell::IsHelpTopic(StringView{"compteur"}));
+    KTEST_EXPECT_FALSE(shell::IsHelpTopic(StringView{"@inconnu"}));
+
+    // Fiche texte : les lignes d'un exemple restent alignees.
+    text.Clear();
+    shell::DescribeCatalog(StringView{"templates"}, text);
+    KTEST_EXPECT(Contains(text.View(), StringView{"comparable"}));
+    KTEST_EXPECT(Contains(text.View(), StringView{"\n          class Boite<T>"}));
 }
 
 REGISTER_TEST(terminal, navigateur_aide, aura::kernel::test::Phase::Userland, 635) {
@@ -316,6 +382,16 @@ REGISTER_TEST(terminal, navigateur_aide, aura::kernel::test::Phase::Userland, 63
     aura::gfx::Canvas canvas{pixels, 480, 300, 480};
     browser->SetQuery(StringView{"file"});
     browser->Draw(canvas, ui::Theme::Dark(), aura::gfx::Rect<std::int32_t>{0, 0, 480, 300}, 8, 16);
+
+    // Un guide : Entree insere son exemple ; un type s'insere suivi d'un blanc.
+    browser->Open(StringView{"templates"});
+    KTEST_ASSERT(browser->Selected() != nullptr);
+    KTEST_EXPECT(browser->Selected()->kind == shell::CommandKind::Guide);
+    KTEST_EXPECT(browser->Insertion() == StringView{browser->Selected()->example});
+    browser->Draw(canvas, ui::Theme::Dark(), aura::gfx::Rect<std::int32_t>{0, 0, 480, 300}, 8, 16);
+    browser->Open(StringView{"comparable"});
+    KTEST_ASSERT(browser->Selected() != nullptr);
+    KTEST_EXPECT(browser->Insertion() == StringView{"comparable "});
     delete browser;
 }
 
@@ -350,7 +426,7 @@ REGISTER_TEST(terminal, completion_automatique, aura::kernel::test::Phase::Userl
     KTEST_EXPECT(ApplyCompletion(StringView{"fil"}, sources).View() == StringView{"file."});
     KTEST_EXPECT(ApplyCompletion(StringView{"history.cl"}, sources).View() == StringView{"history.clear()"});
     KTEST_EXPECT(ApplyCompletion(StringView{"history.ex"}, sources).View() == StringView{"history.export("});
-    KTEST_EXPECT(ApplyCompletion(StringView{"comp"}, sources).View() == StringView{"compteur"});
+    KTEST_EXPECT(ApplyCompletion(StringView{"compt"}, sources).View() == StringView{"compteur"});
     KTEST_EXPECT(ApplyCompletion(StringView{"calc"}, sources).View() == StringView{"calculer("});
     // Chemins, dans une chaine : relatifs au repertoire courant.
     KTEST_EXPECT(ApplyCompletion(StringView{"run(\"scr"}, sources).View() == StringView{"run(\"script.aura"});
@@ -359,6 +435,17 @@ REGISTER_TEST(terminal, completion_automatique, aura::kernel::test::Phase::Userl
     shell::Completion ambiguous;
     shell::Complete(StringView{"run(\"sc"}, 6, sources, ambiguous);
     KTEST_EXPECT_EQ(ambiguous.candidates.GetSize(), 2u);
+    // Nouvelle syntaxe : types en position d'annotation, attributs apres `@`.
+    KTEST_EXPECT(ApplyCompletion(StringView{"let n: uint12"}, sources).View() == StringView{"let n: uint128"});
+    KTEST_EXPECT(ApplyCompletion(StringView{"fn f(a: equa"}, sources).View() == StringView{"fn f(a: equatable"});
+    KTEST_EXPECT(ApplyCompletion(StringView{"fn f() -> boo"}, sources).View() == StringView{"fn f() -> bool"});
+    KTEST_EXPECT(ApplyCompletion(StringView{"fn m<T: numer"}, sources).View() == StringView{"fn m<T: numeric"});
+    KTEST_EXPECT(ApplyCompletion(StringView{"let p: own Boite<flo"}, sources).View() ==
+                 StringView{"let p: own Boite<float"});
+    KTEST_EXPECT(ApplyCompletion(StringView{"@te"}, sources).View() == StringView{"@text "});
+    KTEST_EXPECT(ApplyCompletion(StringView{"let p = mov"}, sources).View() == StringView{"let p = move"});
+    // Une cle de table n'annonce pas de type : completion ordinaire.
+    KTEST_EXPECT(ApplyCompletion(StringView{"{a: compt"}, sources).View() == StringView{"{a: compteur"});
     // Rien sous le curseur : Tab indente.
     shell::Completion empty;
     shell::Complete(StringView{"if x {\n"}, 7, sources, empty);
@@ -586,6 +673,22 @@ REGISTER_TEST(terminal, aide_interactive_ou_texte, aura::kernel::test::Phase::Us
     KTEST_EXPECT(vm->Execute(StringView{"help(file.read)"}, output, error));
     KTEST_EXPECT(host.last_topic.View() == StringView{"file.read"});
     KTEST_EXPECT(output.IsEmpty());
+    // Mots-cles, attributs et guides sans guillemets : forme appel et commande.
+    const char* topics[][2] = {{"help(own)", "own"},           {"help own", "own"},
+                               {"help(@text)", "@text"},       {"help @text", "@text"},
+                               {"help templates", "templates"}, {"help(comparable)", "comparable"},
+                               {"help(for)", "for"}};
+    for (const auto& topic : topics) {
+        KTEST_EXPECT(vm->Execute(StringView{topic[0]}, output, error));
+        KTEST_EXPECT(host.last_topic.View() == StringView{topic[1]});
+    }
+    // Une variable ordinaire reste evaluee.
+    KTEST_EXPECT(vm->Execute(StringView{"let sujet = \"run\"\nhelp(sujet)"}, output, error));
+    KTEST_EXPECT(host.last_topic.View() == StringView{"run"});
+    host.interactive = false;
+    output.Clear();
+    KTEST_EXPECT(vm->Execute(StringView{"help own"}, output, error));
+    KTEST_EXPECT(Contains(output.View(), StringView{"Pointeur unique"}));
     delete vm;
 }
 

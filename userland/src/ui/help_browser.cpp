@@ -51,8 +51,38 @@ namespace {
             if (m_columns == 0) m_columns = 1;
         }
 
-        /// Paragraphe de meme style, coupe aux espaces ; `indent` en colonnes.
+        /// Paragraphe de meme style, coupe aux espaces et aux `\n` ; `indent` en colonnes.
         void Paragraph(StringView text, std::uint8_t style, std::size_t indent = 0) {
+            if (text.Empty()) return;
+            std::size_t start = 0;
+            for (std::size_t index = 0; index <= text.Size(); ++index) {
+                if (index < text.Size() && text[index] != '\n') continue;
+                Wrapped(text.Sub(start, index - start), style, indent);
+                start = index + 1;
+            }
+        }
+
+        /// Code colore, une ligne d'ecran par ligne de `text` (coupee a la largeur).
+        void Code(StringView text, std::size_t indent = 0) {
+            std::size_t start = 0;
+            for (std::size_t index = 0; index <= text.Size(); ++index) {
+                if (index < text.Size() && text[index] != '\n') continue;
+                CodeLine(text.Sub(start, index - start), indent);
+                start = index + 1;
+            }
+        }
+
+        void Blank() { Emit(StringView{}, nullptr, 0, 0); }
+
+        [[nodiscard]] std::size_t Lines() const { return m_line; }
+        [[nodiscard]] std::size_t Rows() const { return m_rows; }
+
+    private:
+        void Wrapped(StringView text, std::uint8_t style, std::size_t indent) {
+            if (text.Empty()) {
+                Blank();
+                return;
+            }
             const std::size_t width = m_columns > indent + 4 ? m_columns - indent : 4;
             while (!text.Empty()) {
                 std::size_t take = ByteAtColumn(text, width);
@@ -67,8 +97,7 @@ namespace {
             }
         }
 
-        /// Ligne de code coloree, coupee a la largeur si besoin.
-        void Code(StringView text, std::size_t indent = 0) {
+        void CodeLine(StringView text, std::size_t indent) {
             if (text.Size() > MAX_LINE) text = text.Sub(0, MAX_LINE);
             shell::SyntaxStyle syntax[MAX_LINE];
             shell::Highlight(text, syntax);
@@ -82,14 +111,9 @@ namespace {
                 Emit(rest.Sub(0, take), styles + offset, 0, indent);
                 offset += take == 0 ? rest.Size() : take;
             }
+            if (text.Empty()) Blank();
         }
 
-        void Blank() { Emit(StringView{}, nullptr, 0, 0); }
-
-        [[nodiscard]] std::size_t Lines() const { return m_line; }
-        [[nodiscard]] std::size_t Rows() const { return m_rows; }
-
-    private:
         void Emit(StringView text, const std::uint8_t* styles, std::uint8_t style, std::size_t indent) {
             const std::size_t line = m_line++;
             if (line < m_scroll || line >= m_scroll + m_rows) return;
@@ -221,8 +245,13 @@ void HelpBrowser::PrepareInsertion() {
     if (info == nullptr) return;
     switch (info->kind) {
     case CommandKind::Keyword:
+    case CommandKind::Type:
         m_insertion = info->Member();
         m_insertion.PushBack(' ');
+        return;
+    case CommandKind::Guide:
+        // Un guide insere son exemple, pret a executer ou a modifier.
+        m_insertion = StringView{info->example};
         return;
     case CommandKind::TextMethod:
     case CommandKind::ListMethod:
@@ -345,7 +374,7 @@ void HelpBrowser::Draw(gfx::Canvas& canvas, const Theme& theme, gfx::Rect<std::i
     canvas.DrawTextClipped(search, area.x + cell_width, search.y, label, palette.text_dim);
     const std::int32_t query_x = area.x + (1 + static_cast<std::int32_t>(label.Size())) * cell_width;
     if (m_query.Empty()) {
-        canvas.DrawTextClipped(search, query_x + cell_width, search.y, "(tapez un nom : file, user, run...)",
+        canvas.DrawTextClipped(search, query_x + cell_width, search.y, "(tapez un nom : file, run, own, templates...)",
                                palette.text_dim.WithAlpha(150));
     } else {
         canvas.DrawTextClipped(search, query_x, search.y, m_query.Text(), palette.text);
@@ -393,11 +422,12 @@ void HelpBrowser::Draw(gfx::Canvas& canvas, const Theme& theme, gfx::Rect<std::i
         }
         const bool selected = index == m_selected_row;
         if (selected) canvas.FillRect(line, palette.selection);
-        const StringView name = info.kind == CommandKind::Keyword ? StringView{info.name} : StringView{info.name};
-        canvas.DrawTextClipped(line, line.x + 2 * cell_width, line.y, name,
-                               selected ? palette.text : StyleColor(theme, StyleByte(info.kind == CommandKind::Keyword
-                                                                                          ? shell::SyntaxStyle::Keyword
-                                                                                          : shell::SyntaxStyle::Function)));
+        std::uint8_t style = StyleByte(shell::SyntaxStyle::Function);
+        if (info.kind == CommandKind::Keyword) style = StyleByte(shell::SyntaxStyle::Keyword);
+        else if (info.kind == CommandKind::Type) style = StyleByte(shell::SyntaxStyle::Type);
+        else if (info.kind == CommandKind::Guide) style = StyleByte(TextStyle::Heading);
+        canvas.DrawTextClipped(line, line.x + 2 * cell_width, line.y, StringView{info.name},
+                               selected ? palette.text : StyleColor(theme, style));
         if (info.requires_auth) {
             canvas.DrawTextClipped(line, line.Right() - 2 * cell_width, line.y, "*", palette.warning);
         }
@@ -445,7 +475,8 @@ void HelpBrowser::Draw(gfx::Canvas& canvas, const Theme& theme, gfx::Rect<std::i
         }
         if (info->example != nullptr && info->example[0] != '\0') {
             writer.Blank();
-            writer.Paragraph("Exemple", StyleByte(TextStyle::Heading));
+            writer.Paragraph(info->kind == CommandKind::Guide ? "Exemple (Entree l'insere)" : "Exemple",
+                             StyleByte(TextStyle::Heading));
             writer.Code(StringView{info->example}, 2);
         }
         writer.Blank();

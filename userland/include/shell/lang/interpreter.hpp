@@ -108,6 +108,8 @@ namespace aura::shell::lang {
     };
 
     struct Unit;
+    struct NativeFrame;
+    struct NativeHelpers;
     class Sema;
 
     /// Moteur d'execution des fonctions et des commandes (voir compiler.hpp).
@@ -425,6 +427,13 @@ namespace aura::shell::lang {
         bool RunCompiledBody(std::uint16_t function, Flow& flow, bool& ran);
         bool RunProgramUnit(Unit& unit, Flow& flow, bool& ran);
         bool RunUnit(const Unit& unit, Binding* const* slots, Flow& flow);
+        static constexpr std::int64_t FAILED = -1;  ///< ExecuteOne : erreur
+        static constexpr std::int64_t STOP = -2;    ///< ExecuteOne : fin de l'unite
+        /// Execute l'instruction `pc` : indice suivant, FAILED ou STOP.
+        std::int64_t ExecuteOne(const Unit& unit, Binding* const* slots, Value* r, std::size_t pc, Flow& flow);
+        static std::int64_t NativeExecute(NativeFrame* frame, std::uint64_t pc);
+        static std::int64_t NativeTick(NativeFrame* frame);
+        [[nodiscard]] static NativeHelpers Helpers();
         /// Oublie les unites dont la fonction est a partir du noeud `from`.
         void ClearUnits(NodeId from);
         /// Textes constants deplaces par un tassement des valeurs.

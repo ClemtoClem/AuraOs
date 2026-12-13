@@ -140,6 +140,32 @@ namespace aura::shell::lang {
     struct NativeCode {
         std::uint8_t* code = nullptr;
         std::size_t size = 0;
+        bool tried = false;  ///< generation deja tentee (reussie ou non)
+    };
+
+    /**
+     * Contexte passe au code machine (premier argument). Disposition figee :
+     * le code genere lit `registers` a l'offset 0.
+     */
+    struct NativeFrame {
+        Value* registers = nullptr;   ///< +0
+        Interpreter* vm = nullptr;    ///< +8
+        const struct Unit* unit = nullptr;
+        const void* slots = nullptr;  ///< +24 liaisons des locales (Interpreter::Binding* const*)
+        Value* last = nullptr;        ///< +32 resultat de la commande (SetLast)
+        const Value* constants = nullptr;  ///< +40 constantes de l'unite
+        std::uint8_t flow = 0;        ///< Interpreter::Flow
+    };
+
+    /// Point d'entree : 1 si l'unite s'est terminee normalement, 0 en erreur.
+    using NativeEntry = std::int64_t (*)(NativeFrame*);
+
+    /// Fonctions appelees par le code machine.
+    struct NativeHelpers {
+        /// Execute l'instruction `pc` : suivante (>= 0), -1 erreur, -2 fin.
+        std::int64_t (*execute)(NativeFrame*, std::uint64_t) = nullptr;
+        /// Etape du budget (sauts arriere) : 0 si le budget est epuise.
+        std::int64_t (*tick)(NativeFrame*) = nullptr;
     };
 
     /// Unite compilee : une fonction (instance) ou le programme d'un texte.
@@ -158,7 +184,7 @@ namespace aura::shell::lang {
         aura::kernel::lib::Vector<Value> constants{};
         aura::kernel::lib::Vector<NameId> names{};   ///< LoadName, StoreName, IterNext
         aura::kernel::lib::Vector<NameId> locals{};  ///< liaisons reservees (LoadLocal, StoreLocal)
-        NativeCode native{};
+        mutable NativeCode native{};  ///< genere a la demande (moteur natif)
 
         Unit() = default;
         Unit(const Unit&) = delete;
@@ -225,10 +251,15 @@ namespace aura::shell::lang {
     void Disassemble(const Unit& unit, const NamePool& names, const ValueArena& values,
                      aura::kernel::lib::String& output);
 
-    // --- Moteur natif (native_<arch>.cpp) ---
+    // --- Moteur natif (native.cpp) ---
     /// Genere le code machine de l'unite. `false` : l'unite reste en bytecode.
-    bool NativeCompile(Unit& unit);
-    /// Nom de l'architecture du moteur natif (x86_64, aarch64, riscv64).
+    bool NativeCompile(const Unit& unit, const NativeHelpers& helpers);
+    /// Nom de l'architecture du moteur natif (x86_64, aarch64, riscv64), nul sinon.
     [[nodiscard]] const char* NativeArchitecture();
+    /// Avant d'entrer dans du code genere (riscv64 : fence.i du hart courant).
+    void PrepareNativeCall(const NativeCode& code);
+    /// Memoire executable du code genere (surchargee par les tests hote).
+    [[nodiscard]] std::uint8_t* AllocateExecutable(std::size_t size);
+    void ReleaseExecutable(std::uint8_t* code, std::size_t size);
 
 } /* namespace aura::shell::lang */

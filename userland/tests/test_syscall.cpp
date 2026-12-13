@@ -96,9 +96,17 @@ REGISTER_TEST(syscall, audio_pcm, aura::kernel::test::Phase::Userland, 225) {
     KTEST_EXPECT_EQ(info.sample_rate, 48000u);
     KTEST_EXPECT_EQ(info.channels, 2u);
     KTEST_EXPECT_EQ(info.bits, 16u);
+    KTEST_EXPECT_EQ(info.volume, 100u);
 
     static std::int16_t silence[1024 * 2]{};
     KTEST_EXPECT_TRUE(aura::kernel::sys::AudioPlay(silence, 1024).IsOk());
+    const auto volume = aura::kernel::sys::AudioSetVolume(50);
+    if (volume.IsOk()) {
+        KTEST_EXPECT_EQ(aura::kernel::sys::AudioGetVolume().value, 50);
+        KTEST_EXPECT_TRUE(aura::kernel::sys::AudioSetVolume(100).IsOk());
+    } else {
+        KTEST_EXPECT(volume.error == aura::kernel::sys::Error::NotSupported);
+    }
     KTEST_EXPECT_TRUE(aura::kernel::sys::AudioStop().IsOk());
 }
 

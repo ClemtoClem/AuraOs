@@ -44,7 +44,7 @@ namespace aura::ui {
             Insert,   ///< fermer et inserer `Insertion()` dans la saisie
         };
 
-        static constexpr std::size_t MAX_ROWS = 320;
+        static constexpr std::size_t MAX_ROWS = 400;
 
         HelpBrowser();
 
@@ -58,7 +58,8 @@ namespace aura::ui {
         /// Commande selectionnee, `nullptr` si le filtre ne garde rien.
         [[nodiscard]] const shell::CommandInfo* Selected() const;
         void SelectNext(std::int32_t delta);
-        /// Texte a inserer pour la commande choisie : `file.read(`, `for `.
+        /// Texte a inserer pour la commande choisie : `file.read(`, `for `,
+        /// l'exemple d'un guide.
         [[nodiscard]] aura::kernel::lib::StringView Insertion() const { return m_insertion.View(); }
 
         Action HandleEvent(const Event& event);

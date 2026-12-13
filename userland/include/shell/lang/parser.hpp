@@ -114,6 +114,13 @@ namespace aura::shell::lang {
         [[nodiscard]] NodeId ParseList();
 
         [[nodiscard]] bool IsAssignmentTarget(NodeId node) const;
+        /// `help` designe par son nom : ses sujets peuvent etre des mots-cles.
+        [[nodiscard]] bool IsHelpCallee(NodeId expression) const;
+        /// Lexemes du sujet d'aide en `Peek(offset)` (1, 2 pour `@nom`), 0 sinon.
+        [[nodiscard]] std::size_t HelpTopicTokens(std::size_t offset,
+                                                  aura::kernel::lib::BasicText<48>& topic) const;
+        /// Consomme `tokens` lexemes et rend un argument texte `topic`.
+        [[nodiscard]] NodeId MakeHelpTopic(aura::kernel::lib::StringView topic, std::size_t tokens);
         [[nodiscard]] bool IsTerminator(TokenType terminator) const;
 
         Lexer& m_lexer;

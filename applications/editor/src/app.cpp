@@ -6,6 +6,8 @@
 #include "kernel/memory.hpp"
 #include "runtime/clipboard.hpp"
 #include "runtime/shell_state.hpp"
+#include "shell/catalog.hpp"
+#include "shell/completion.hpp"
 #include "service/protocol.hpp"
 #include "sys/abi.hpp"
 
@@ -13,6 +15,37 @@ namespace aura::editor {
 
     using aura::kernel::lib::BasicText;
     using aura::kernel::lib::SmallText;
+
+    namespace {
+
+        struct Snippet {
+            const char* label;
+            const char* text;
+        };
+
+        // Modeles inseres au curseur ; chaque ligne apres la premiere reprend
+        // l'indentation de la ligne courante.
+        constexpr Snippet AURA_SNIPPETS[] = {
+            {"fonction typee", "fn nom(a: int, b: int) -> int {\n    return a + b\n}\n"},
+            {"fonction template",
+             "fn plus_grand<T: comparable>(a: T, b: T) -> T {\n    if a > b { return a }\n    return b\n}\n"},
+            {"classe template", "class Boite<T> {\n    let valeur: T = nil\n    fn init(v: T) { this.valeur = v }\n}\n"},
+            {"classe RAII (own, drop)",
+             "class Ressource {\n    fn init() { echo(\"ouverte\") }\n    fn drop() { echo(\"liberee\") }\n}\n"
+             "fn utiliser() {\n    let _r = own new Ressource()\n}\n"},
+            {"pointeurs share et weak",
+             "let a = share [1, 2, 3]\nlet w = weak a\nif alive(w) { echo(count(*lock(w))) }\n"},
+            {"enum @text", "@text enum Etat { Actif, Inactif }\necho(Etat.from(\"Actif\"))\n"},
+            {"nombres", "let octet: uint8 = 255\nlet x: float32 = 1.5\necho(int16(octet) + 1, x * 2)\n"},
+        };
+
+        constexpr std::size_t SNIPPET_COUNT = sizeof(AURA_SNIPPETS) / sizeof(AURA_SNIPPETS[0]);
+
+    } /* namespace */
+
+    std::size_t SnippetCount() { return SNIPPET_COUNT; }
+
+    const char* SnippetLabel(std::size_t index) { return index < SNIPPET_COUNT ? AURA_SNIPPETS[index].label : ""; }
 
     // ------------------------------------------------------------------
     // Onglets
@@ -42,7 +75,7 @@ namespace aura::editor {
         sources.list_directory = &EditorApplication::ListDirectory;
         sources.context = this;
         m_terminal.SetCompletionSources(sources);
-        m_terminal.WriteLine("Terminal Aura integre - F5 : executer le script, Maj+F5 : la selection",
+        m_terminal.WriteLine("Terminal Aura integre - F5 : executer, F6 : verifier, F1 : aide du mot sous le curseur",
                              ui::TextStyle::Dim);
 
         m_tree.SetOpenCallback(&EditorApplication::OnTreeOpen, this);
@@ -582,6 +615,164 @@ namespace aura::editor {
         SubmitShell(command.View());
     }
 
+    void EditorApplication::CompileActive(bool write) {
+        ui::CodeEdit* code = ActiveCode();
+        Tab* tab = Active();
+        if (code == nullptr || tab == nullptr || code->Language() != ui::CodeLanguage::AuraShell) {
+            Status("rien a compiler : ouvrez un script Aura (.aura)", true);
+            return;
+        }
+        if (tab->path.Empty()) {
+            Status("enregistrez d'abord le script : compile() lit un fichier", true);
+            return;
+        }
+        if (m_shell_busy) {
+            Status("le shell execute deja une commande", true);
+            return;
+        }
+        if (code->IsModified() && !SaveTab(*tab, tab->path.View())) return;
+        if (!m_show_terminal) {
+            m_show_terminal = true;
+            RequestRebuild();
+        }
+        // compile("s.aura") : rapport seul ; compile("s.aura", "s.auc") : fichier.
+        const StringView path = tab->path.View();
+        String command{StringView{"compile(\""}};
+        command.Append(path);
+        command.Append("\"");
+        if (write) {
+            std::size_t stem = path.Size();
+            std::size_t dot = path.Size();
+            while (stem > 0 && path[stem - 1] != '/') {
+                if (path[stem - 1] == '.' && dot == path.Size()) dot = stem - 1;
+                --stem;
+            }
+            if (dot == stem) dot = path.Size();  // `.profil` : pas d'extension
+            command.Append(", \"");
+            command.Append(path.Sub(0, dot));
+            command.Append(".auc\"");
+        }
+        command.Append(")");
+        m_terminal.Write(m_terminal.Prompt(), ui::TextStyle::Prompt);
+        m_terminal.WriteCode(command.View());
+        m_terminal.Write("\n");
+        SubmitShell(command.View());
+    }
+
+    void EditorApplication::ListFileSymbols(void* context, void (*add)(void*, StringView, int),
+                                            void* add_context) {
+        auto* self = static_cast<EditorApplication*>(context);
+        const ui::CodeEdit* code = self->ActiveCode();
+        if (code != nullptr) {
+            // Le nom qui suit fn, class, let... ; chaines et commentaires sautes.
+            const StringView text = code->Text();
+            const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
+            const auto word_char = [&](char c) { return letter(c) || (c >= '0' && c <= '9') || c == '-'; };
+            int pending = -1;  // genre du prochain nom : 0 variable, 1 fonction, 2 classe
+            std::size_t index = 0;
+            while (index < text.Size()) {
+                const char c = text[index];
+                if (c == '#' || (c == '/' && index + 1 < text.Size() && text[index + 1] == '/')) {
+                    while (index < text.Size() && text[index] != '\n') ++index;
+                    continue;
+                }
+                if (c == '"' || c == '\'') {
+                    ++index;
+                    while (index < text.Size() && text[index] != c && text[index] != '\n') {
+                        index += text[index] == '\\' ? 2u : 1u;
+                    }
+                    ++index;
+                    pending = -1;
+                    continue;
+                }
+                if (!letter(c)) {
+                    if (c != ' ' && c != '\t') pending = -1;
+                    ++index;
+                    continue;
+                }
+                const std::size_t start = index;
+                while (index < text.Size() && word_char(text[index])) ++index;
+                const StringView word = text.Sub(start, index - start);
+                if (pending >= 0) {
+                    add(add_context, word, pending);
+                    pending = -1;
+                } else if (word == StringView{"fn"} || word == StringView{"func"}) {
+                    pending = 1;
+                } else if (word == StringView{"class"} || word == StringView{"enum"} ||
+                           word == StringView{"namespace"}) {
+                    pending = 2;
+                } else if (word == StringView{"let"} || word == StringView{"var"} || word == StringView{"const"} ||
+                           word == StringView{"for"}) {
+                    pending = 0;
+                }
+            }
+        }
+        ListSymbols(context, add, add_context);
+    }
+
+    void EditorApplication::CompleteCode() {
+        ui::CodeEdit* code = ActiveCode();
+        if (code == nullptr) return;
+        ui::EditBuffer& buffer = code->Buffer();
+        shell::CompletionSources sources;
+        sources.symbols = &EditorApplication::ListFileSymbols;
+        sources.list_directory = &EditorApplication::ListDirectory;
+        sources.context = this;
+        const Tab* tab = Active();
+        PathText directory;
+        if (tab != nullptr && !tab->path.Empty()) {
+            directory.Assign(DirName(tab->path.View()));
+            sources.working_directory = directory.View();
+        }
+        shell::Completion result;
+        shell::Complete(buffer.Text(), buffer.Cursor(), sources, result);
+        const std::size_t count = result.candidates.GetSize();
+        if (count == 0) {
+            Status(result.indent ? StringView{"rien a completer sous le curseur"} : StringView{"aucune completion"});
+            return;
+        }
+        const StringView replacement = count == 1 ? result.candidates[0].replacement.View() : result.common.View();
+        const StringView typed = buffer.Text().Sub(result.start, result.end - result.start);
+        if (replacement.Size() > typed.Size() || (count == 1 && !(replacement == typed))) {
+            buffer.Select(result.start, result.end);
+            (void)code->InsertText(replacement);
+        }
+        if (count > 1) {
+            // Les candidats dans la barre d'etat : la ligne reste lisible.
+            BasicText<160> list;
+            list.AppendUnsigned(count);
+            list.Append(" choix : ");
+            for (std::size_t index = 0; index < count && list.Size() < 140; ++index) {
+                if (index != 0) list.Append("  ");
+                list.Append(result.candidates[index].label.View());
+            }
+            if (list.Size() >= 140) list.Append(" ...");
+            Status(list.View());
+        }
+    }
+
+    void EditorApplication::InsertSnippet(std::size_t index) {
+        ui::CodeEdit* code = ActiveCode();
+        if (code == nullptr || index >= SNIPPET_COUNT) return;
+        // Indentation de la ligne du curseur, reportee sur les lignes suivantes.
+        const ui::EditBuffer& buffer = code->Buffer();
+        const StringView text = buffer.Text();
+        const std::size_t line = buffer.LineStart(buffer.Cursor());
+        std::size_t indent = line;
+        while (indent < buffer.Cursor() && (text[indent] == ' ' || text[indent] == '\t')) ++indent;
+        const StringView margin = text.Sub(line, indent - line);
+        String snippet;
+        const StringView source{AURA_SNIPPETS[index].text};
+        for (std::size_t at = 0; at < source.Size(); ++at) {
+            snippet.PushBack(source[at]);
+            if (source[at] == '\n' && at + 1 < source.Size()) snippet.Append(margin);
+        }
+        if (code->InsertText(snippet.View())) {
+            FocusEditor();
+            Status(StringView{"modele insere : F5 pour l'executer, F1 sur un mot pour son aide"});
+        }
+    }
+
     // ------------------------------------------------------------------
     // Interface
     // ------------------------------------------------------------------
@@ -662,8 +853,19 @@ namespace aura::editor {
             Execute(event.shift ? Command::RunSelection : Command::RunFile);
             return true;
         }
+        if (named == ui::Key::F6) {
+            Execute(event.shift ? Command::CompileScript : Command::CheckScript);
+            return true;
+        }
         if (!event.control) return false;
         const bool shift = event.shift;
+        if (key == ' ' && !shift) {
+            const ui::CodeEdit* code = ActiveCode();
+            if (code != nullptr && code->Language() == ui::CodeLanguage::AuraShell) {
+                CompleteCode();
+                return true;
+            }
+        }
         switch (key) {
         case 'n': Execute(shift ? Command::NewDocument : Command::NewText); return true;
         case 'o': Execute(shift ? Command::OpenFolder : Command::Open); return true;
@@ -728,6 +930,9 @@ namespace aura::editor {
         case Command::RunFile:
         case Command::RunSelection:
             return code != nullptr && code->Language() != ui::CodeLanguage::C && code->Language() != ui::CodeLanguage::Cpp;
+        case Command::CheckScript:
+        case Command::CompileScript:
+        case Command::InsertSnippet: return code != nullptr && code->Language() == ui::CodeLanguage::AuraShell;
         case Command::ExportPdf:
         case Command::PageSetup:
         case Command::DocumentTitle:
@@ -961,6 +1166,9 @@ namespace aura::editor {
         // --- Run ---
         case Command::RunFile: RunActive(false); break;
         case Command::RunSelection: RunActive(true); break;
+        case Command::CheckScript: CompileActive(false); break;
+        case Command::CompileScript: CompileActive(true); break;
+        case Command::InsertSnippet: InsertSnippet(static_cast<std::size_t>(argument)); break;
         case Command::ClearTerminal: m_terminal.Clear(); break;
         case Command::FocusTerminal:
             if (!m_show_terminal) {
@@ -983,6 +1191,8 @@ namespace aura::editor {
                                 "Tab / Maj+Tab         indenter / desindenter la selection\n"
                                 "Ctrl+/                commenter ou decommenter les lignes\n"
                                 "F5 / Maj+F5           executer le script / la selection\n"
+                                "F6 / Maj+F6           verifier le script / le compiler en .auc\n"
+                                "Ctrl+Espace           completer (noms, types apres ':', @text)\n"
                                 "F1                    aide Aura Shell (mot sous le curseur)\n"
                                 "Ctrl+`  Ctrl+Maj+E    terminal / arborescence\n"
                                 "Ctrl+B / I / U        gras, italique, souligne (document)\n"
@@ -1003,7 +1213,17 @@ namespace aura::editor {
                 };
                 while (start > 0 && word(text[start - 1])) --start;
                 while (end < text.Size() && word(text[end])) ++end;
+                // Attribut : `@text` a sa propre fiche.
+                if (start > 0 && text[start - 1] == '@') --start;
                 topic = String{text.Sub(start, end - start)};
+                // `p.x` : sans fiche pour le chemin entier, le membre seul
+                // (`liste.push` garde sa fiche, `p.push` montre `push`).
+                if (shell::FindCommand(topic.View()) == nullptr) {
+                    const StringView whole = topic.View();
+                    std::size_t dot = whole.Size();
+                    while (dot > 0 && whole[dot - 1] != '.') --dot;
+                    if (dot > 0) topic = String{whole.Sub(dot, whole.Size() - dot)};
+                }
             }
             if (!m_show_terminal) {
                 m_show_terminal = true;
@@ -1013,6 +1233,14 @@ namespace aura::editor {
             FocusOnly(&m_terminal);
             break;
         }
+        case Command::LanguageGuide:
+            if (!m_show_terminal) {
+                m_show_terminal = true;
+                RequestRebuild();
+            }
+            m_terminal.OpenHelp(StringView{"syntaxe"});
+            FocusOnly(&m_terminal);
+            break;
         case Command::About:
             ShowInfo(StringView{"A propos de l'Editeur"},
                      StringView{"Editeur d'AuraOS\n\n"
@@ -1022,7 +1250,9 @@ namespace aura::editor {
                                 "Documents : texte stylise, tableaux, images, table des matieres,\n"
                                 "formats de page ; enregistres en .docdb (base de donnees en un\n"
                                 "fichier, compatible avec Scribe) et exportes en PDF.\n"
-                                "Terminal Aura integre : F5 execute le script ouvert."});
+                                "Terminal Aura integre : F5 execute le script ouvert,\n"
+                                "F6 le verifie (types, memoire, boucles), Maj+F6 le compile en .auc.\n"
+                                "Menu Edition : modeles de la syntaxe Aura (templates, RAII...)."});
             break;
 
         // --- Mise en forme ---

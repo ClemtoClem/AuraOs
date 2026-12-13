@@ -12,10 +12,100 @@ namespace {
     constexpr CommandKind T = CommandKind::TextMethod;
     constexpr CommandKind L = CommandKind::ListMethod;
     constexpr CommandKind M = CommandKind::TableMethod;
+    constexpr CommandKind Y = CommandKind::Type;
+    constexpr CommandKind G = CommandKind::Guide;
 
-    // Ordre d'affichage : fonctions integrees, namespaces systeme, methodes
-    // des valeurs, puis le langage. Dans un groupe, l'ordre est celui d'usage.
+    // Ordre d'affichage : guides du langage, fonctions integrees, namespaces
+    // systeme, methodes des valeurs, le langage, puis les types. Dans un
+    // groupe, l'ordre est celui d'usage. Dans `details` et `example`, `\n`
+    // separe les lignes.
     constexpr CommandInfo COMMANDS[] = {
+        // --- Guides du langage ---
+        {"syntaxe", "let nom: type = valeur", "Tour rapide du langage Aura Shell",
+         "Variables : let ou var (modifiables), const (fixe) ; le type apres ':' est facultatif.\n"
+         "Fonctions : fn nom(a: int) -> text { ... } ; fn(x) { ... } sans nom est anonyme.\n"
+         "Controle : if/else, while, do/while, for x in liste, switch/case, break, continue.\n"
+         "Classes : class, extends, init, static, abstract ; enum et namespace.\n"
+         "Appel sans parentheses : echo bonjour, file.read /etc/version.\n"
+         "Commentaires : #, // et /* ... */.\n"
+         "Guides : types, nombres, templates, pointeurs, attributs, diagnostics, compilation.",
+         "", "fn carre(n: int) -> int { return n * n }\nfor i in range(4) { echo(carre(i)) }", G, false},
+        {"types", "nom: type    fn f(a: type) -> type", "Annotations de type et typage graduel",
+         "Une annotation est facultative en mode interactif : une valeur sans type est verifiee a "
+         "l'execution. compile() analyse en mode strict et exige des types connus.\n"
+         "Types : bool, text, list, table, fn, nil, any ; entiers int8 a int128 et uint8 a uint128 "
+         "(int = int64, uint = uint64) ; flottants float8 a float128 (float = float64) ; alias "
+         "courts i8, u32, f64...\n"
+         "Une classe ou un enum sert de type ; Boite<int> designe une classe template.\n"
+         "Pointeurs : own T, share T, weak T, ref T.\n"
+         "Une affectation typee convertit sans perte ; une perte est une erreur.",
+         "", "let n: int32 = 40\nfn moyenne(a: float, b: float) -> float { return (a + b) / 2 }", G,
+         false},
+        {"nombres", "int8 ... int128, uint8 ... uint128, float8 ... float128",
+         "Entiers et flottants de 8 a 128 bits",
+         "Litteraux : 42, 0x2A, 0b101010, 1_000_000, 3.14, 6.02e23. Un litteral prend le type de "
+         "l'autre operande.\n"
+         "Un debordement est une erreur, jamais un repli silencieux.\n"
+         "Conversion explicite verifiee : int8(300) echoue (300 ne tient pas dans int8).\n"
+         "Flottants calcules en logiciel ; float8 au format E5M2 ; un litteral affecte a un "
+         "float128 garde son motif exact.",
+         "", "let octet: uint8 = 255\nfloat32(1) / 3", G, false},
+        {"templates", "fn nom<T: concept>(a: T) -> T { ... }", "Fonctions et classes generiques, concepts",
+         "Les parametres de template s'ecrivent entre < >, chacun avec une contrainte facultative "
+         "apres ':' : un concept (comparable, numeric, equatable, container, printable) ou le nom "
+         "d'une classe, qui exige d'en deriver.\n"
+         "T est deduit des arguments a chaque appel : l'analyse cree une instance par combinaison "
+         "de types (monomorphisation, comme en C++) et le compilateur une unite par signature "
+         "(voir disasm).\n"
+         "Classe template : class Boite<T> { ... }, instanciee par new Boite<int>().\n"
+         "Une contrainte non respectee est une erreur avant l'execution : "
+         "template : comparable attendu pour T, text obtenu.",
+         "", "fn max<T: comparable>(a: T, b: T) -> T { if a > b { return a } return b }\n"
+             "class Boite<T> { let v: T = nil }\nlet b = new Boite<int>()",
+         G, false},
+        {"pointeurs", "own v   share v   weak p   ref p   move p   drop p   *p",
+         "Pointeurs RAII securises",
+         "own : proprietaire unique, detruit a la sortie de la fonction qui le possede (le "
+         "destructeur drop() de l'objet est appele). Sa copie est un emprunt ; return p rend la "
+         "propriete a l'appelant.\n"
+         "share : proprietaires multiples, detruit avec le dernier ; refs(p) les compte.\n"
+         "weak : ne retient pas l'objet ; lock(w) rend un share ou nil, alive(w) le teste.\n"
+         "ref : emprunt verifie a chaque usage. move : transfere la propriete. drop : libere "
+         "tout de suite. *p : la valeur pointee.\n"
+         "Detecte avant l'execution : double liberation, usage apres drop ou move, retour d'un "
+         "emprunt local, pointeur possedant range dans une liste ou une table.",
+         "", "class Fichier { fn drop() { echo(\"ferme\") } }\n"
+             "fn lire() { let _f = own new Fichier() }\nlire()   # affiche ferme",
+         G, false},
+        {"attributs", "@nom declaration", "Attributs de declaration (@text)",
+         "Un attribut s'ecrit @nom ou @nom(arguments) devant une declaration.\n"
+         "@text sur un enum : les valeurs s'affichent par leur nom, se comparent a un texte, et "
+         "Nom.from(\"texte\") rend la valeur ou nil. Sans @text, comparer un enum a un texte est "
+         "une erreur.",
+         "", "@text enum Couleur { Rouge, Vert }\nCouleur.from(\"Vert\") == Couleur.Vert", G, false},
+        {"diagnostics", "ligne N: erreur: ...    ligne N: avertissement: ...",
+         "Erreurs et avertissements de l'analyse statique",
+         "Chaque commande et chaque script est analyse avant de s'executer, comme en Zig : une "
+         "erreur certaine bloque toute la commande, un avertissement s'affiche sans rien empecher.\n"
+         "Variables : lecture avant initialisation, constante reaffectee (erreurs) ; variable "
+         "inutilisee, changement de type (avertissements).\n"
+         "Memoire : double liberation, usage apres drop ou move, emprunt local retourne (erreurs) ; "
+         "pointeur ignore, weak lu sans lock (avertissements).\n"
+         "Boucles : while true sans sortie, condition dont aucune variable ne change.\n"
+         "Types et calcul : operandes incompatibles, conversion avec perte, division par zero, "
+         "constante qui deborde. Code inaccessible : avertissement.",
+         "", "let x\necho(x + 1)   # erreur : x est lue avant d'etre initialisee", G, false},
+        {"compilation", "compile(source [, sortie.auc])", "Compilateur, moteurs et fichiers .auc",
+         "Chaque fonction est traduite en IR optimise, puis en code machine (x86_64, aarch64, "
+         "riscv64) a son premier appel.\n"
+         "engine(\"natif\"), engine(\"bytecode\") ou engine(\"arbre\") choisit le moteur ; "
+         "disasm(f) montre l'IR d'une fonction.\n"
+         "compile(\"s.aura\") analyse en mode strict et affiche le rapport ; "
+         "compile(\"s.aura\", \"s.auc\") ecrit un fichier compile que run(\"s.auc\") execute "
+         "sans nouvelle analyse.\n"
+         "Un .auc corrompu, ou dont le source a change, est refuse : recompilez.",
+         "", "compile(\"calc.aura\", \"calc.auc\")\nrun(\"calc.auc\")", G, false},
+
         // --- Fonctions integrees ---
         {"help", "help([commande])", "Ouvre l'aide interactive des commandes",
          "Dans le terminal, ouvre le navigateur d'aide : liste des commandes a gauche, "
@@ -41,7 +131,8 @@ namespace {
          "valeur: liste, texte ou table", "device.list() | count", B, false},
         {"str", "str(valeur)", "Convertit une valeur en texte", "", "valeur: n'importe quelle valeur",
          "str(42) .. \" Mio\"", B, false},
-        {"int", "int(valeur)", "Convertit un texte ou un booleen en entier", "",
+        {"int", "int(valeur)", "Convertit un texte ou un booleen en entier",
+         "Comme type d'annotation, int vaut int64 (voir help(\"types\")).",
          "valeur: texte (\"42\", \"0x2A\") ou booleen", "int(\"42\") + 1", B, false},
         {"type", "type(valeur)", "Nom du type d'une valeur", "",
          "valeur: n'importe quelle valeur", "type([1, 2])", B, false},
@@ -61,6 +152,33 @@ namespace {
          "format(\"{} sur {}\", 3, 4)", B, false},
         {"assert", "assert(condition)", "Interrompt la commande si la condition est fausse", "",
          "condition: expression evaluee", "assert(file.exists(\"/etc\"))", B, false},
+
+        // --- Compilateur ---
+        {"compile", "compile(source [, sortie.auc])", "Compile un script et affiche le rapport",
+         "Analyse stricte (types connus, memoire, boucles, variables), IR optimise par fonction et "
+         "desassemblage. Avec un second chemin, ecrit un fichier .auc que run() execute sans "
+         "analyse ni compilation. Rend vrai si la compilation aboutit.",
+         "source: script .aura|sortie?: fichier compile, finit par .auc",
+         "compile(\"calc.aura\", \"calc.auc\")", B, false},
+        {"disasm", "disasm(fonction)", "Desassemble les unites compilees d'une fonction",
+         "Une unite par signature d'arguments (monomorphisation) ; indique la taille du code "
+         "machine si le moteur natif l'a genere.", "fonction: fonction deja appelee ou definie",
+         "fn carre(n: int) { return n * n }\ndisasm(carre)", B, false},
+        {"engine", "engine([nom])", "Moteur d'execution : natif, bytecode ou arbre",
+         "natif : code machine x86_64, aarch64 ou riscv64 (par defaut) ; bytecode : IR interprete ; "
+         "arbre : interpreteur de reference. Rend le nom du moteur courant.",
+         "nom?: natif, bytecode ou arbre", "engine(\"bytecode\")", B, false},
+        {"int8", "int8(x) ... uint128(x), float8(x) ... float128(x)", "Conversions numeriques verifiees",
+         "Types : int8, int16, int32, int (int64), int128, uint8 ... uint128, float8 (E5M2), "
+         "float16, float32, float64, float128. Une conversion qui perd de l'information est refusee "
+         "implicitement ; ecrite explicitement, elle est verifiee (valeur hors limites : erreur).",
+         "x: nombre ou texte", "let octet: uint8 = 200\nint8(100) + int8(27)", B, false},
+        {"refs", "refs(pointeur)", "Nombre de proprietaires d'un pointeur share", "",
+         "pointeur: pointeur share", "refs(share new Point(1))", B, false},
+        {"alive", "alive(pointeur)", "Vrai si la cible d'un pointeur weak existe encore", "",
+         "pointeur: pointeur weak", "alive(w)", B, false},
+        {"lock", "lock(pointeur)", "Pointeur share tire d'un weak, nil si la cible est detruite", "",
+         "pointeur: pointeur weak", "let p = lock(w)", B, false},
 
         // --- Systeme ---
         {"system.info", "system.info()", "Nom, version et architecture du systeme", "", "",
@@ -277,14 +395,17 @@ namespace {
         {"table.values", "table.values()", "Liste des valeurs", "", "", "t.values()", M, false},
 
         // --- Langage ---
-        {"let", "let nom = valeur", "Declare une variable", "Synonyme : var.", "",
-         "let total = 0", K, false},
+        {"let", "let nom[: type] = valeur", "Declare une variable",
+         "Synonyme : var. Le type est facultatif (voir help(\"types\")). `let x` sans valeur "
+         "impose une affectation avant toute lecture.", "",
+         "let total: int = 0", K, false},
         {"var", "var nom = valeur", "Declare une variable", "", "", "var n = 1", K, false},
         {"const", "const nom = valeur", "Declare une constante", "Une constante ne peut pas etre reassignee.",
          "", "const max = 10", K, false},
-        {"fn", "fn nom(parametres) { ... }", "Definit une fonction",
-         "Synonyme : func. `fn(x) { ... }` sans nom cree une fonction anonyme.", "",
-         "fn double(n) { return n * 2 }", K, false},
+        {"fn", "fn nom<T>(a: type, ...) -> type { ... }", "Definit une fonction",
+         "Synonyme : func. Types et parametres de template sont facultatifs (help(\"types\"), "
+         "help(\"templates\")). `fn(x) { ... }` sans nom cree une fonction anonyme.", "",
+         "fn double(n: int) -> int { return n * 2 }", K, false},
         {"return", "return valeur", "Rend une valeur depuis une fonction", "", "", "return n + 1", K, false},
         {"if", "if condition { ... } else { ... }", "Execution conditionnelle", "", "",
          "if x > 3 { echo(\"grand\") } else { echo(\"petit\") }", K, false},
@@ -299,21 +420,79 @@ namespace {
          K, false},
         {"break", "break", "Sort de la boucle courante", "", "", "break", K, false},
         {"continue", "continue", "Passe a l'iteration suivante", "", "", "continue", K, false},
-        {"class", "class Nom extends Parent { ... }", "Definit une classe",
-         "Champs (`let x = 0`), methodes (`fn m() { ... }`), constructeur `init`, `static`, "
-         "`abstract`, heritage avec `extends` et `super`.", "",
+        {"class", "class Nom<T> extends Parent { ... }", "Definit une classe",
+         "Champs (`let x: int = 0`), methodes (`fn m() { ... }`), constructeur `init`, "
+         "destructeur `drop` (pointeurs RAII), `static`, `abstract`, heritage avec `extends` et "
+         "`super`. Parametres de template facultatifs (help(\"templates\")).", "",
          "class Point { let x = 0 fn init(v) { this.x = v } }", K, false},
-        {"new", "new Classe(arguments)", "Cree une instance", "", "", "let p = new Point(3)", K, false},
-        {"enum", "enum Nom { A, B = 5, C }", "Definit une enumeration", "", "", "enum Couleur { Rouge, Vert }", K, false},
+        {"new", "new Classe<types>(arguments)", "Cree une instance",
+         "Les arguments de template se donnent apres le nom : new Boite<int>().", "",
+         "let p = new Point(3)", K, false},
+        {"this", "this.champ", "L'objet courant, dans une methode", "", "", "fn init(v) { this.x = v }", K,
+         false},
+        {"super", "super.methode(arguments)", "Methode de la classe parente", "", "",
+         "fn init() { super.init() }", K, false},
+        {"static", "static fn nom() { ... }", "Membre de la classe et non de l'instance",
+         "Synonyme : factory. Appel par la classe : Nom.methode().", "",
+         "class Compteur { static fn zero() { return 0 } }", K, false},
+        {"enum", "enum Nom { A, B = 5, C }", "Definit une enumeration",
+         "Avec @text, les valeurs se comparent a leur nom (help(\"@text\")).", "",
+         "enum Couleur { Rouge, Vert }", K, false},
         {"namespace", "namespace Nom { ... }", "Regroupe des definitions", "", "",
          "namespace Outils { fn f() { return 1 } }", K, false},
         {"is", "valeur is Classe", "Vrai si la valeur est une instance de la classe", "", "", "p is Point", K, false},
+        {"own", "own valeur", "Pointeur unique, detruit avec sa variable (RAII)",
+         "Sa copie est un emprunt ; `move` transfere la propriete ; `return p` la rend a l'appelant.",
+         "", "let p = own new Point(1)", K, false},
+        {"share", "share valeur", "Pointeur partage, detruit avec son dernier proprietaire", "", "",
+         "let a = share new Point(1)\nlet b = a", K, false},
+        {"weak", "weak p", "Pointeur faible : ne retient pas l'objet (voir lock, alive)", "", "",
+         "let a = share new Point(1)\nlet w = weak a\nif alive(w) { echo(lock(w).x) }", K, false},
+        {"ref", "ref p", "Emprunt : acces sans propriete, verifie a chaque usage", "", "", "let r = ref p", K, false},
+        {"move", "move p", "Transfere la propriete ; p devient inutilisable", "", "", "let q = move p", K, false},
+        {"drop", "drop p", "Libere tout de suite ; tout usage ulterieur est une erreur",
+         "Une methode `fn drop()` d'une classe est son destructeur : elle s'execute quand le "
+         "dernier proprietaire disparait.", "", "drop p", K, false},
+        {"*", "*p", "Valeur pointee par un pointeur", "Voir help(\"pointeurs\").", "",
+         "let p = own 5\n*p + 1", K, false},
+        {"@text", "@text enum Nom { A, B }", "Associe chaque valeur d'un enum a son nom",
+         "Attribut de declaration (`@nom` devant la declaration). Les valeurs s'affichent par leur "
+         "nom, se comparent a un texte (`c == \"Rouge\"`) et `Nom.from(\"Rouge\")` rend la valeur "
+         "ou nil.", "", "@text enum Couleur { Rouge, Vert }\nCouleur.Rouge == \"Rouge\"", K, false},
         {"and", "a and b", "Et logique (aussi &&)", "Autres operateurs : or (||), not (!), xor (^), "
          "concatenation (..), tube (|).", "", "x > 0 and x < 10", K, false},
         {"answer", "answer", "Resultat de la derniere commande",
          "Vaut la derniere valeur non nulle produite par une commande reussie, comme la touche "
          "Ans d'une calculatrice. Une affectation ou un appel sans resultat ne l'efface pas ; "
          "une commande en erreur non plus.", "", "6 * 7\nanswer + 1", K, false},
+
+        // --- Types et concepts ---
+        {"bool", "nom: bool", "Booleen : true ou false", "", "", "let ok: bool = true", Y, false},
+        {"text", "nom: text", "Texte (UTF-8)", "Methodes : texte.upper, texte.split...", "",
+         "let nom: text = \"Aura\"", Y, false},
+        {"list", "nom: list", "Liste de valeurs", "Methodes : liste.push, liste.get...", "",
+         "let l: list = [1, 2, 3]", Y, false},
+        {"table", "nom: table", "Table associative", "Methodes : table.keys, table.has...", "",
+         "let t: table = {a: 1}", Y, false},
+        {"any", "nom: any", "N'importe quelle valeur",
+         "Equivaut a ne pas annoter : la valeur est verifiee a l'execution.", "", "fn montrer(x: any) { echo(x) }",
+         Y, false},
+        {"uint", "nom: uint", "Entier non signe 64 bits (uint64)", "Voir help(\"nombres\").", "",
+         "let n: uint = 7", Y, false},
+        {"float", "nom: float", "Flottant 64 bits (float64)",
+         "float(x) convertit ; voir help(\"nombres\") pour float8 a float128.", "", "let x: float = 1.5", Y,
+         false},
+        {"comparable", "<T: comparable>", "Concept : valeur ordonnable (nombre ou texte)",
+         "Autorise <, <=, >, >= sur T.", "", "fn max<T: comparable>(a: T, b: T) -> T { if a > b { return a } return b }",
+         Y, false},
+        {"numeric", "<T: numeric>", "Concept : nombre (entier ou flottant)", "", "",
+         "fn somme<T: numeric>(a: T, b: T) -> T { return a + b }", Y, false},
+        {"equatable", "<T: equatable>", "Concept : valeur comparable par == et !=", "", "",
+         "fn egal<T: equatable>(a: T, b: T) { return a == b }", Y, false},
+        {"container", "<T: container>", "Concept : liste, table ou texte", "", "",
+         "fn taille<T: container>(c: T) -> int { return count(c) }", Y, false},
+        {"printable", "<T: printable>", "Concept : valeur affichable", "", "",
+         "fn montrer<T: printable>(v: T) { echo(v) }", Y, false},
     };
 
     constexpr std::size_t COUNT = sizeof(COMMANDS) / sizeof(COMMANDS[0]);
@@ -323,11 +502,30 @@ namespace {
         "do", "for", "in", "break", "continue", "switch", "case", "return", "new", "this",
         "super", "static", "factory", "export", "abstract", "enum", "namespace", "and",
         "or", "not", "xor", "is", "as", "implements", "true", "false", "nil", "answer",
+        "own", "share", "weak", "ref", "move", "drop",
     };
+
+    // Types d'annotation (BuiltinTypeKind et NumberKindFromName), puis concepts.
+    constexpr const char* TYPE_NAMES[] = {
+        "int", "uint", "float", "bool", "text", "list", "table", "fn", "nil", "any",
+        "int8", "int16", "int32", "int64", "int128", "uint8", "uint16", "uint32", "uint64",
+        "uint128", "float8", "float16", "float32", "float64", "float128",
+        "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128",
+        "f8", "f16", "f32", "f64", "f128",
+    };
+
+    constexpr const char* CONCEPT_NAMES[] = {
+        "comparable", "numeric", "equatable", "container", "printable",
+    };
+
+    constexpr const char* ATTRIBUTE_NAMES[] = {"text"};
 
     constexpr const char* BUILTIN_NAMES[] = {
         "echo", "print", "count", "len", "length", "str", "int", "type", "range", "help",
-        "assert", "keys", "values", "has", "join", "format", "run",
+        "assert", "keys", "values", "has", "join", "format", "run", "refs", "alive", "lock",
+        "compile", "disasm", "engine", "int8", "int16", "int32", "int64", "int128", "uint8",
+        "uint16", "uint32", "uint64", "uint128", "float8", "float16", "float32", "float64",
+        "float128",
     };
 
     constexpr const char* NAMESPACE_NAMES[] = {
@@ -369,6 +567,18 @@ namespace {
             if (match) return static_cast<long>(start);
         }
         return -1;
+    }
+
+    /// Ecrit `text` en indentant chaque ligne apres la premiere de `indent`.
+    void AppendIndented(aura::kernel::lib::Text& output, StringView text, StringView indent) {
+        std::size_t start = 0;
+        for (std::size_t index = 0; index <= text.Size(); ++index) {
+            if (index < text.Size() && text[index] != '\n') continue;
+            if (start != 0) output.Append(indent);
+            output.Append(text.Sub(start, index - start));
+            if (index < text.Size()) output.Append('\n');
+            start = index + 1;
+        }
     }
 
     template <std::size_t Count>
@@ -438,6 +648,8 @@ StringView GroupTitle(const CommandInfo& info) {
     switch (info.kind) {
     case CommandKind::Builtin: return StringView{"Fonctions integrees"};
     case CommandKind::Keyword: return StringView{"Langage"};
+    case CommandKind::Type: return StringView{"Types et concepts"};
+    case CommandKind::Guide: return StringView{"Guides du langage"};
     default: break;
     }
     const StringView group = info.Group();
@@ -457,6 +669,39 @@ bool IsLiteralKeyword(StringView word) {
 bool IsBuiltinName(StringView word) { return Contains(BUILTIN_NAMES, word); }
 
 bool IsNamespaceName(StringView word) { return Contains(NAMESPACE_NAMES, word); }
+
+bool IsTypeName(StringView word) { return Contains(TYPE_NAMES, word); }
+
+bool IsConceptName(StringView word) { return Contains(CONCEPT_NAMES, word); }
+
+bool IsAttributeName(StringView word) { return Contains(ATTRIBUTE_NAMES, word); }
+
+std::size_t TypeNameCount() {
+    return sizeof(TYPE_NAMES) / sizeof(TYPE_NAMES[0]) + sizeof(CONCEPT_NAMES) / sizeof(CONCEPT_NAMES[0]);
+}
+
+StringView TypeNameAt(std::size_t index) {
+    constexpr std::size_t TYPES = sizeof(TYPE_NAMES) / sizeof(TYPE_NAMES[0]);
+    if (index < TYPES) return StringView{TYPE_NAMES[index]};
+    index -= TYPES;
+    return index < sizeof(CONCEPT_NAMES) / sizeof(CONCEPT_NAMES[0]) ? StringView{CONCEPT_NAMES[index]}
+                                                                  : StringView{};
+}
+
+std::size_t AttributeCount() { return sizeof(ATTRIBUTE_NAMES) / sizeof(ATTRIBUTE_NAMES[0]); }
+
+StringView AttributeAt(std::size_t index) {
+    return index < AttributeCount() ? StringView{ATTRIBUTE_NAMES[index]} : StringView{};
+}
+
+bool IsHelpTopic(StringView word) {
+    if (word.Empty()) return false;
+    if (word[0] == '@') return IsAttributeName(word.Sub(1, word.Size() - 1));
+    if (IsKeyword(word) || IsTypeName(word) || IsConceptName(word)) return true;
+    const CommandInfo* info = FindCommand(word);
+    return info != nullptr && (info->kind == CommandKind::Guide || info->kind == CommandKind::Type ||
+                               info->kind == CommandKind::Keyword);
+}
 
 int MatchCommand(const CommandInfo& info, StringView query) {
     if (query.Empty()) return 3;
@@ -478,7 +723,7 @@ void DescribeCommand(const CommandInfo& info, aura::kernel::lib::Text& output) {
     output.Append('\n');
     if (info.details != nullptr && info.details[0] != '\0') {
         output.Append("  ");
-        output.Append(info.details);
+        AppendIndented(output, StringView{info.details}, StringView{"  "});
         output.Append('\n');
     }
     std::size_t cursor = 0;
@@ -499,7 +744,7 @@ void DescribeCommand(const CommandInfo& info, aura::kernel::lib::Text& output) {
     if (info.requires_auth) output.Append("Protegee : mot de passe demande\n");
     if (info.example != nullptr && info.example[0] != '\0') {
         output.Append("Exemple : ");
-        output.Append(info.example);
+        AppendIndented(output, StringView{info.example}, StringView{"          "});
         output.Append('\n');
     }
 }
@@ -538,7 +783,8 @@ void DescribeCatalog(StringView query, aura::kernel::lib::Text& output) {
             output.Append(name);
             column += name.Size() + 1;
         }
-        output.Append('\n');
+        output.Append("\nGuides : help(\"syntaxe\"), help(\"types\"), help(\"templates\"), "
+                      "help(\"pointeurs\")...\n");
         return;
     }
     for (const CommandInfo& info : COMMANDS) {

@@ -108,7 +108,7 @@ const char* OpName(Op op) {
     return index < static_cast<std::size_t>(Op::Count_) ? OP_NAMES[index] : "?";
 }
 
-Unit::~Unit() { delete[] native.code; }
+Unit::~Unit() { ReleaseExecutable(native.code, native.size); }
 
 // ============================================================================
 // TRADUCTION

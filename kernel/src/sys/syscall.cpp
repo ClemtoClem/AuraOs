@@ -151,8 +151,25 @@ namespace {
         info->channels    = device.channels;
         info->bits        = device.bits;
         info->ready       = device.ready ? 1u : 0u;
+        info->volume      = device.volume;
+        info->capacity_frames = device.capacity_frames;
         CopyName(info->name, lib::StringView{device.name}, sizeof(info->name));
         return Result::Success();
+    }
+
+    Result AudioSetVolumeCall(const Args& args) {
+        const auto percent = static_cast<std::uint32_t>(args.a0);
+        if (percent > 100) {
+            return Result::Failure(Error::InvalidArgument);
+        }
+        if (!audio::SetVolume(percent)) {
+            return Result::Failure(Error::NotSupported);
+        }
+        return Result::Success(static_cast<std::int64_t>(percent));
+    }
+
+    Result AudioGetVolumeCall(const Args&) {
+        return Result::Success(static_cast<std::int64_t>(audio::Volume()));
     }
 
     Result AudioPlayCall(const Args& args) {
@@ -618,6 +635,8 @@ namespace {
         &FileRenameCall,
         &FileSyncCall,
         &StoreInfoCall,
+        &AudioSetVolumeCall,
+        &AudioGetVolumeCall,
     };
 
 } /* namespace */

@@ -9,7 +9,8 @@
  * langage (`for`) et methodes des valeurs (`texte.upper`). Elle sert a trois
  * consommateurs qui doivent rester d'accord :
  *
- * - l'aide (`help()`, navigateur interactif du terminal, texte hors terminal) ;
+ * - l'aide (`help()`, navigateur interactif du terminal, texte hors terminal),
+ *   y compris les guides du langage (`help("templates")`) ;
  * - la completion automatique du terminal ;
  * - la coloration syntaxique (un nom de namespace, une fonction integree).
  *
@@ -31,6 +32,8 @@ namespace aura::shell {
         TextMethod,   ///< methode d'un texte : `"abc".upper()`
         ListMethod,   ///< methode d'une liste : `l.push(x)`
         TableMethod,  ///< methode d'une table : `t.keys()`
+        Type,         ///< type ou concept d'annotation : `text`, `comparable`
+        Guide,        ///< page de guide du langage : `types`, `templates`
     };
 
     /**
@@ -89,6 +92,19 @@ namespace aura::shell {
     [[nodiscard]] bool IsBuiltinName(aura::kernel::lib::StringView word);
     /// Namespace natif (`file`, `system`, `history`...).
     [[nodiscard]] bool IsNamespaceName(aura::kernel::lib::StringView word);
+    /// Type d'annotation predefini (`int8`, `text`, `any`, alias `u32`...).
+    [[nodiscard]] bool IsTypeName(aura::kernel::lib::StringView word);
+    /// Concept de template (`comparable`, `numeric`...).
+    [[nodiscard]] bool IsConceptName(aura::kernel::lib::StringView word);
+    /// Attribut de declaration sans `@` (`text`).
+    [[nodiscard]] bool IsAttributeName(aura::kernel::lib::StringView word);
+
+    /// Types puis concepts, dans l'ordre d'affichage (completion).
+    [[nodiscard]] std::size_t TypeNameCount();
+    [[nodiscard]] aura::kernel::lib::StringView TypeNameAt(std::size_t index);
+    /// Attributs connus, sans `@`.
+    [[nodiscard]] std::size_t AttributeCount();
+    [[nodiscard]] aura::kernel::lib::StringView AttributeAt(std::size_t index);
 
     /**
      * @brief Recherche insensible a la casse : le nom d'abord, puis le resume.
@@ -96,6 +112,15 @@ namespace aura::shell {
      *          requete, 2 pour un nom qui la contient, 1 pour le resume.
      */
     [[nodiscard]] int MatchCommand(const CommandInfo& info, aura::kernel::lib::StringView query);
+
+    /**
+     * @brief Sujet d'aide pour `help(mot)` ecrit sans guillemets.
+     *
+     * Vrai pour un mot-cle (`own`, `for`), un attribut (`@text`), un type,
+     * un concept ou un guide : le shell les passe a `help` comme du texte au
+     * lieu de les evaluer.
+     */
+    [[nodiscard]] bool IsHelpTopic(aura::kernel::lib::StringView word);
 
     /// Texte d'aide d'une commande (hors terminal, ou `help("file.read")`).
     void DescribeCommand(const CommandInfo& info, aura::kernel::lib::Text& output);

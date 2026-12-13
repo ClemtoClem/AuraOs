@@ -5,6 +5,8 @@
 
 #include "app/widget_application.hpp"
 
+#include "audio/mixer.hpp"
+#include "audio/sound.hpp"
 #include "lib/text.hpp"
 #include "gfx/bmp.hpp"
 #include "gfx/surface.hpp"
@@ -27,7 +29,7 @@ namespace {
     class MediaApplication final : public app::WidgetApp<16 * 1024> {
     public:
         explicit MediaApplication(app::Context& context);
-        ~MediaApplication() override { aura::kernel::sys::AudioStop(); }
+        ~MediaApplication() override;
 
         bool OnEvent(const ui::Event& event) override;
         void OnTick(std::uint64_t uptime_ms) override;
@@ -76,7 +78,8 @@ namespace {
         bool m_audio = false;
         bool m_playing = false;
         aura::media::WavDecoder m_wav{};
-        std::int16_t m_audio_buffer[2048 * 2]{};
+        aura::audio::Mixer m_mixer{};
+        aura::audio::Sound* m_sound = nullptr;
         std::uint64_t m_last_slide = 0;
         ui::Widget* m_title_widget = nullptr;
         ui::Widget* m_status_widget = nullptr;
@@ -105,7 +108,16 @@ MediaApplication::MediaApplication(app::Context& context) : WidgetApp(context) {
     m_pixels = pixels;
     m_file = file;
     m_file_capacity = MAX_FILE;
+    (void)m_mixer.Configure(aura::audio::AudioSpec{
+                                aura::audio::SampleFormat::S16, 48000, 2},
+                            8);
     Open(context.Argument().Empty() ? aura::kernel::lib::StringView{"/tmp/aura.bmp"} : context.Argument());
+}
+
+MediaApplication::~MediaApplication() {
+    m_mixer.CloseDevice();
+    delete m_sound;
+    m_sound = nullptr;
 }
 
 void MediaApplication::Build(ui::NodeBuilder& root) {
@@ -216,17 +228,23 @@ void MediaApplication::ToggleAudio() {
     }
 
     if (m_playing) {
-        aura::kernel::sys::AudioStop();
+        (void)m_mixer.PauseChannel(0);
         m_playing = false;
-        m_message.Assign("lecture arretee");
-    } else {
-        aura::kernel::sys::AudioInfo info;
-        if (!aura::kernel::sys::Audio(info).IsOk() || info.ready == 0) {
-            m_message.Assign("sortie audio indisponible");
-        } else {
+        m_message.Assign("lecture en pause");
+    } else if (m_sound == nullptr || !m_mixer.OpenDevice()) {
+        m_message.Assign("sortie audio indisponible");
+    } else if (m_mixer.TrackPaused(0)) {
+        if (m_mixer.ResumeChannel(0)) {
             m_playing = true;
-            m_message.Assign("lecture WAV");
+            m_message.Assign("lecture reprise");
+        } else {
+            m_message.Assign("reprise impossible");
         }
+    } else if (m_mixer.PlayChannel(0, *m_sound, 0, 20) < 0) {
+        m_message.Assign("lecture audio impossible");
+    } else {
+        m_playing = true;
+        m_message.Assign("lecture WAV (mixeur)");
     }
     RequestRebuild();
 }
@@ -304,7 +322,10 @@ void MediaApplication::Open(aura::kernel::lib::StringView path) {
     m_is_image = false;
     m_audio = false;
     m_playing = false;
-    aura::kernel::sys::AudioStop();
+    (void)m_mixer.HaltChannel(0, 0);
+    m_mixer.CloseDevice();
+    delete m_sound;
+    m_sound = nullptr;
     m_image_width = 0;
     m_image_height = 0;
     m_message.Clear();
@@ -434,6 +455,12 @@ bool MediaApplication::LoadWav(aura::kernel::lib::StringView path) {
         m_message.Assign(m_wav.Info().error);
         return false;
     }
+    delete m_sound;
+    m_sound = aura::audio::Sound::LoadWav(m_file, static_cast<std::size_t>(stat.size));
+    if (m_sound == nullptr) {
+        m_message.Assign("WAV illisible par la bibliotheque audio");
+        return false;
+    }
 
     m_message.Assign("WAV ");
     aura::kernel::lib::BasicText<48> details;
@@ -536,10 +563,19 @@ void MediaApplication::DrawAudio(gfx::Canvas& canvas, gfx::Rect<std::int32_t> ar
     canvas.DrawText(area.x + 20, area.y + 50, format.View(),
                     theme.palette.text_dim);
 
+    const std::uint32_t total_frames = m_sound != nullptr ? m_sound->Frames() : 0;
+    const std::uint32_t position = m_mixer.TrackPosition(0);
+    const std::uint32_t rate = m_sound != nullptr ? m_sound->Spec().sample_rate : 48000;
+    const std::uint32_t remaining_ms =
+        total_frames > position && rate != 0
+            ? static_cast<std::uint32_t>(
+                  (static_cast<std::uint64_t>(total_frames - position) * 1000) / rate)
+            : 0;
+
     aura::kernel::lib::BasicText<96> status;
     status.Append(m_playing ? "en lecture" : "en pause");
     status.Append("  ");
-    status.AppendUnsigned(m_wav.RemainingMs() / 1000);
+    status.AppendUnsigned(remaining_ms / 1000);
     status.Append(" s restantes");
     canvas.DrawText(area.x + 20, area.y + 74, status.View(),
                     theme.palette.text_dim);
@@ -547,15 +583,11 @@ void MediaApplication::DrawAudio(gfx::Canvas& canvas, gfx::Rect<std::int32_t> ar
     const std::int32_t bar_width = area.width - 40;
     const gfx::Rect<std::int32_t> bar{area.x + 20, area.y + 110, bar_width, 10};
     canvas.FillRoundedRect(bar, 5, theme.palette.surface_alt);
-    if (info.total_frames_48k > 0) {
-        const std::uint64_t remaining =
-            static_cast<std::uint64_t>(m_wav.RemainingMs()) * 48;
-        std::uint64_t played = info.total_frames_48k > remaining
-                                   ? info.total_frames_48k - remaining
-                                   : 0;
+    if (total_frames > 0 && position <= total_frames) {
         const std::int32_t progress = static_cast<std::int32_t>(
-            (played * static_cast<std::uint64_t>(bar_width)) /
-            info.total_frames_48k);
+            (static_cast<std::uint64_t>(position) *
+             static_cast<std::uint64_t>(bar_width)) /
+            total_frames);
         if (progress > 0) {
             canvas.FillRoundedRect(gfx::Rect<std::int32_t>{bar.x, bar.y,
                                                            progress, bar.height},
@@ -618,14 +650,12 @@ void MediaApplication::OnTick(std::uint64_t uptime_ms) {
     }
 
     if (m_playing && m_audio) {
-        const std::uint32_t frames = m_wav.Read(m_audio_buffer, 2048);
-        if (frames == 0) {
+        if (!m_mixer.TrackPlaying(0)) {
             m_playing = false;
-            aura::kernel::sys::AudioStop();
             m_message.Assign("fin de lecture");
             UpdateStatus();
             Damage();
-        } else if (!aura::kernel::sys::AudioPlay(m_audio_buffer, frames).IsOk()) {
+        } else if (!m_mixer.Pump(512)) {
             m_playing = false;
             m_message.Assign("sortie audio indisponible");
             UpdateStatus();

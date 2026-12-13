@@ -11,6 +11,7 @@
 #include "proc/process.hpp"
 #include "runtime/clipboard.hpp"
 #include "sched/runtime.hpp"
+#include "sys/abi.hpp"
 #include "ui/terminal_view.hpp"
 
 #include "test/framework.hpp"
@@ -20,6 +21,38 @@ namespace {
     namespace app = aura::app;
     namespace runtime = aura::runtime;
     namespace ui = aura::ui;
+
+    void Write16(std::uint8_t* data, std::uint16_t value) {
+        data[0] = static_cast<std::uint8_t>(value & 0xFFu);
+        data[1] = static_cast<std::uint8_t>(value >> 8);
+    }
+
+    void Write32(std::uint8_t* data, std::uint32_t value) {
+        data[0] = static_cast<std::uint8_t>(value & 0xFFu);
+        data[1] = static_cast<std::uint8_t>((value >> 8) & 0xFFu);
+        data[2] = static_cast<std::uint8_t>((value >> 16) & 0xFFu);
+        data[3] = static_cast<std::uint8_t>((value >> 24) & 0xFFu);
+    }
+
+    std::size_t MakeWav(std::uint8_t* output) {
+        constexpr std::uint32_t data_bytes = 4;
+        Write32(output, 0x46464952);
+        Write32(output + 4, 36 + data_bytes);
+        Write32(output + 8, 0x45564157);
+        Write32(output + 12, 0x20746D66);
+        Write32(output + 16, 16);
+        Write16(output + 20, 1);
+        Write16(output + 22, 1);
+        Write32(output + 24, 48000);
+        Write32(output + 28, 96000);
+        Write16(output + 32, 2);
+        Write16(output + 34, 16);
+        Write32(output + 36, 0x61746164);
+        Write32(output + 40, data_bytes);
+        Write16(output + 44, 1000);
+        Write16(output + 46, 2000);
+        return 48;
+    }
 
 } /* namespace */
 
@@ -187,4 +220,56 @@ REGISTER_TEST(app, fermeture_retire_le_processus,
     }
     KTEST_EXPECT(proc::Processes().Find(pid) == nullptr);
     app::Release(pid);
+}
+
+REGISTER_TEST(app, multimedia_demarre_et_se_ferme,
+              aura::kernel::test::Phase::Userland, 426) {
+    namespace proc = aura::kernel::proc;
+    std::uint8_t wav[64]{};
+    const std::size_t size = MakeWav(wav);
+    const char path[] = "/tmp/aura-audio-test.wav";
+    const auto written = aura::kernel::sys::Invoke(
+        aura::kernel::sys::Number::FileWrite,
+        aura::kernel::sys::Args::Of(
+            reinterpret_cast<std::uintptr_t>(path), sizeof(path) - 1, 0,
+            reinterpret_cast<std::uintptr_t>(wav), size, 1));
+    KTEST_ASSERT(written.IsOk());
+
+    proc::Pid pid{};
+    aura::kernel::lib::Text error;
+    KTEST_ASSERT(app::Launch(aura::kernel::lib::StringView{"media"},
+                             aura::kernel::lib::StringView{path}, pid, error));
+    KTEST_ASSERT(pid.IsValid());
+
+    // Laisser le constructeur du lecteur configurer le mélangeur et charger
+    // l'image d'exemple, puis fermer proprement.
+    const std::uint64_t start = HAL::Timer::UptimeMs();
+    while (HAL::Timer::UptimeMs() - start < 1000) {
+        (void)aura::kernel::sched::Yield();
+    }
+    proc::Message close;
+    close.kind = proc::MessageKind::AppClose;
+    KTEST_ASSERT(proc::Processes().Send(pid, close));
+    while (HAL::Timer::UptimeMs() - start < 4000) {
+        const proc::Process* process = proc::Processes().Find(pid);
+        if (process == nullptr || process->State() == proc::ProcessState::Exited) break;
+        (void)aura::kernel::sched::Yield();
+    }
+    const proc::Process* process = proc::Processes().Find(pid);
+    KTEST_EXPECT(process != nullptr);
+    if (process != nullptr) {
+        KTEST_EXPECT(process->State() == proc::ProcessState::Exited);
+        KTEST_EXPECT_EQ(process->ExitCode(), 0);
+    }
+    while (proc::Processes().Find(pid) != nullptr &&
+           HAL::Timer::UptimeMs() - start < 6000) {
+        (void)proc::Processes().Reap();
+        (void)aura::kernel::sched::Yield();
+    }
+    KTEST_EXPECT(proc::Processes().Find(pid) == nullptr);
+    app::Release(pid);
+    (void)aura::kernel::sys::Invoke(
+        aura::kernel::sys::Number::FileRemove,
+        aura::kernel::sys::Args::Of(reinterpret_cast<std::uintptr_t>(path),
+                                    sizeof(path) - 1));
 }

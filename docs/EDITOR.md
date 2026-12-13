@@ -22,7 +22,7 @@ d'état.
 │                                                      │ ▾ tmp             │
 │                                                      │     essai.docdb   │
 ├──────────────────────────────────────────────────────┴───────────────────┤
-│ Terminal Aura integre - F5 : executer le script, Maj+F5 : la selection   │
+│ Terminal Aura integre - F5 : executer, F6 : verifier, F1 : aide du mot … │
 │ aura> 6 * 7                                                              │
 ├──────────────────────────────────────────────────────────────────────────┤
 │ Modifie                          Page 1/1   14 mots   A4 portrait  129 % │
@@ -52,10 +52,10 @@ masqués au départ ; **View** les réaffiche.
 | Menu     | Contenu |
 | -------- | ------- |
 | **File** | Nouveau fichier, nouveau document, ouvrir un fichier, ouvrir un dossier (projet), enregistrer, enregistrer sous, tout enregistrer, exporter en PDF, mise en page, titre du document, fermer l'onglet, actualiser l'arborescence |
-| **Edit** | Annuler, rétablir, couper, copier, coller, tout sélectionner. Pour le code : indenter, désindenter, commenter, décommenter, basculer le commentaire. Pour un document : insérer un tableau, une image, une table des matières, un saut de page ; ajouter ou supprimer des lignes et des colonnes de tableau |
+| **Edit** | Annuler, rétablir, couper, copier, coller, tout sélectionner. Pour le code : indenter, désindenter, commenter, décommenter, basculer le commentaire ; pour un script Aura, les modèles de syntaxe (voir plus bas). Pour un document : insérer un tableau, une image, une table des matières, un saut de page ; ajouter ou supprimer des lignes et des colonnes de tableau |
 | **View** | Langage de l'onglet (Texte, Aura Shell, C, C++), arborescence, terminal, numéros de ligne, zoom avant/arrière, zoom 100 %, ajuster à la largeur |
-| **Run**  | Exécuter le fichier, exécuter la sélection, vider le terminal, aller au terminal, revenir à l'éditeur |
-| **Help** | Raccourcis clavier, aide Aura Shell (sur le mot sous le curseur), à propos |
+| **Run**  | Exécuter le fichier, exécuter la sélection, vérifier (analyse stricte), compiler en `.auc`, vider le terminal, aller au terminal, revenir à l'éditeur |
+| **Help** | Raccourcis clavier, aide Aura Shell (sur le mot sous le curseur), guide du langage Aura, à propos |
 
 Les menus s'ouvrent à la souris ou au clavier (`AltGr` + initiale, puis
 flèches, `Entrée`, `Échap`). Une entrée sans objet est grisée, par exemple
@@ -91,6 +91,27 @@ brutes `R"(...)"`), les caractères, les nombres (hexadécimal, binaire,
 suffixes, séparateur `'`), les types de base, les littéraux et les appels de
 fonction.
 
+### Écrire de l'Aura Shell
+
+- **Coloration** : celle du terminal, y compris les types en position
+  d'annotation (`let n: int32`, `-> text`, `: own Point`), les paramètres de
+  template (`max<T: comparable>`), les attributs (`@text`) et les nombres
+  (`0b101`, `1_000`, `6.02e23`).
+- **Complétion** (`Ctrl+Espace`) : le moteur du terminal (`shell::Complete`),
+  avec en plus les noms déclarés dans le fichier (`fn`, `class`, `enum`,
+  `let`, `for`...). Après `:` ou `->`, il propose les types et les concepts ;
+  après `@`, les attributs ; dans une chaîne, les chemins relatifs au dossier du
+  fichier. Un seul candidat est inséré ; sinon, le préfixe commun est inséré et
+  la barre d'état liste les choix.
+- **Modèles** (**Edit → Modèle : ...**) : fonction typée, fonction template,
+  classe template, classe RAII (`own`, `drop`), pointeurs `share`/`weak`, enum
+  `@text`, nombres. Le modèle est inséré au curseur, avec l'indentation de la
+  ligne courante.
+- **Aide** : `F1` ouvre la fiche du mot sous le curseur (`@text`, `own`,
+  `int8`, `comparable`...). Pour `objet.methode` sans fiche, `F1` cherche
+  `methode`. **Help → Guide du langage Aura** ouvre le guide `syntaxe`, d'où l'on
+  rejoint `types`, `templates`, `pointeurs`...
+
 Un fichier de code est limité à 256 Kio. Un fichier qui contient des octets
 nuls est refusé comme binaire.
 
@@ -102,6 +123,12 @@ l'application Terminal : coloration, complétion, historique, `help()`.
 - `F5` (**Run → Exécuter le fichier**) enregistre le script Aura puis lance
   `run("chemin")`. Un tampon jamais enregistré est envoyé tel quel.
 - `Maj+F5` exécute la sélection, ou la ligne courante sans sélection.
+- `F6` (**Run → Vérifier**) enregistre le script puis lance `compile("chemin")` :
+  analyse stricte (types connus, mémoire, boucles, variables), rapport et IR,
+  sans rien exécuter. Les diagnostics portent le nom du fichier et la ligne.
+- `Maj+F6` (**Run → Compiler en .auc**) écrit `chemin.auc` à côté du script
+  (`calc.aura` donne `calc.auc`), que `run("calc.auc")` exécute sans nouvelle
+  analyse.
 - La commande exécutée est recopiée dans le terminal avant son résultat.
   `answer` y reprend le dernier résultat (voir
   [`TERMINAL.md`](TERMINAL.md#answer)).
@@ -213,7 +240,9 @@ La boîte **Mise en page** choisit :
 | `Ctrl+L` / `E` / `R` / `J` | aligner à gauche, centrer, à droite, justifier |
 | `Ctrl+P` | exporter en PDF |
 | `F5` / `Maj+F5` | exécuter le script / la sélection |
-| `F1` | aide Aura Shell |
+| `F6` / `Maj+F6` | vérifier le script / le compiler en `.auc` |
+| `Ctrl+Espace` | compléter (script Aura) |
+| `F1` | aide Aura Shell (mot sous le curseur) |
 | ``Ctrl+` `` / `Ctrl+Maj+E` | terminal / arborescence |
 | `Ctrl+=`, `Ctrl+-`, `Ctrl+0` | zoom |
 | `AltGr+F/E/V/R/H` | ouvrir un menu |

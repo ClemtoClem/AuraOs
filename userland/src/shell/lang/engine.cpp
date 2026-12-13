@@ -144,7 +144,7 @@ void Interpreter::CompileUnits(const Sema& sema) {
             delete unit;
             return static_cast<Unit*>(nullptr);
         }
-        if (m_engine == ExecutionEngine::Native) (void)NativeCompile(*unit);
+        if (m_engine == ExecutionEngine::Native) (void)NativeCompile(*unit, Helpers());
         return unit;
     };
 
@@ -198,6 +198,16 @@ void Interpreter::CompileUnits(const Sema& sema) {
             }
             unit = finish(unit);
             if (unit == nullptr) break;
+            bool covered = false;
+            for (std::size_t current = 0; current < m_units.GetSize() && !covered; ++current) {
+                const Unit& other = *m_units[current];
+                covered = other.function == instance.function && other.generic && SameCode(other, *unit);
+            }
+            if (covered) {
+                // La generique existante fait deja exactement la meme chose.
+                delete unit;
+                continue;
+            }
             if (pass == 1 && specialized != nullptr && SameCode(*specialized, *unit)) {
                 // Les types n'ont rien change au code : une seule unite,
                 // generique, suffit.
@@ -305,9 +315,36 @@ bool Interpreter::RunUnit(const Unit& unit, Binding* const* slots, Flow& flow) {
         ~RegisterGuard() { top -= count; }
     } guard{m_register_top, unit.registers};
 
-    const Instruction* const code = unit.code.GetData();
     const std::size_t size = unit.code.GetSize();
     std::size_t pc = 0;
+    if (m_engine == ExecutionEngine::Native && !unit.native.tried) (void)NativeCompile(unit, Helpers());
+    if (m_engine == ExecutionEngine::Native && unit.native.code != nullptr) {
+        // Code machine : chemins rapides en ligne, le reste par ExecuteOne.
+        NativeFrame frame;
+        frame.registers = r;
+        frame.vm = this;
+        frame.unit = &unit;
+        frame.slots = slots;
+        frame.last = &m_last_result;
+        frame.constants = unit.constants.GetData();
+        frame.flow = static_cast<std::uint8_t>(flow);
+        PrepareNativeCall(unit.native);
+        const auto entry = reinterpret_cast<NativeEntry>(reinterpret_cast<std::uintptr_t>(unit.native.code));
+        const bool ok = entry(&frame) != 0;
+        flow = static_cast<Flow>(frame.flow);
+        return ok && !m_failed;
+    }
+    while (pc < size) {
+        const std::int64_t next = ExecuteOne(unit, slots, r, pc, flow);
+        if (next < 0) return next == STOP && !m_failed;
+        pc = static_cast<std::size_t>(next);
+    }
+    return !m_failed;
+}
+
+std::int64_t Interpreter::ExecuteOne(const Unit& unit, Binding* const* slots, Value* r, std::size_t pc, Flow& flow) {
+    const auto failed = [](bool) { return FAILED; };
+    const Instruction* const code = unit.code.GetData();
     const auto origin = [&unit](std::size_t at) { return unit.origins[at]; };
     const auto load = [&](NameId name, NodeId node, Value& value) {
         if (!Lookup(name, value)) {
@@ -323,242 +360,243 @@ bool Interpreter::RunUnit(const Unit& unit, Binding* const* slots, Flow& flow) {
         return Assign(name, value) ? true : Fail(node, "trop de variables");
     };
 
-    while (pc < size) {
-        const Instruction& instruction = code[pc];
-        switch (instruction.op) {
-        case Op::Nop:
-        case Op::Data: break;
-        case Op::LoadNil: r[instruction.a] = Value::Nil(); break;
-        case Op::LoadBool: r[instruction.a] = Value::Bool(instruction.imm != 0); break;
-        case Op::LoadInt: r[instruction.a] = Value::Int(instruction.imm); break;
-        case Op::LoadConst: r[instruction.a] = unit.constants[static_cast<std::size_t>(instruction.imm)]; break;
-        case Op::Move: r[instruction.a] = r[instruction.b]; break;
-        case Op::LoadLocal: {
-            const Binding& slot = *slots[instruction.b];
-            if (slot.bound) {
-                if (slot.value.IsMark()) return FailMark(slot.value, slot.name, origin(pc));
-                r[instruction.a] = slot.value;
-            } else if (!load(slot.name, origin(pc), r[instruction.a])) {
-                return false;
-            }
-            break;
+    const Instruction& instruction = code[pc];
+    switch (instruction.op) {
+    case Op::Nop:
+    case Op::Data: break;
+    case Op::LoadNil: r[instruction.a] = Value::Nil(); break;
+    case Op::LoadBool: r[instruction.a] = Value::Bool(instruction.imm != 0); break;
+    case Op::LoadInt: r[instruction.a] = Value::Int(instruction.imm); break;
+    case Op::LoadConst: r[instruction.a] = unit.constants[static_cast<std::size_t>(instruction.imm)]; break;
+    case Op::Move: r[instruction.a] = r[instruction.b]; break;
+    case Op::LoadLocal: {
+        const Binding& slot = *slots[instruction.b];
+        if (slot.bound) {
+            if (slot.value.IsMark()) return failed(FailMark(slot.value, slot.name, origin(pc)));
+            r[instruction.a] = slot.value;
+        } else if (!load(slot.name, origin(pc), r[instruction.a])) {
+            return FAILED;
         }
-        case Op::StoreLocal: {
-            Binding& slot = *slots[instruction.b];
-            if (!slot.bound) {
-                if (!assign(slot.name, r[instruction.a], origin(pc))) return false;
-                break;
-            }
-            if (slot.constant) return Fail(origin(pc), "affectation d'une constante");
-            if (!Store(slot.value, r[instruction.a], &slot.type, slot.name)) {
-                return Fail(origin(pc), "trop de variables");
-            }
-            break;
-        }
-        case Op::LoadName:
-            if (!load(unit.names[static_cast<std::size_t>(instruction.imm)], origin(pc), r[instruction.a])) {
-                return false;
-            }
-            break;
-        case Op::StoreName:
-            if (!assign(unit.names[static_cast<std::size_t>(instruction.imm)], r[instruction.a], origin(pc))) {
-                return false;
-            }
-            break;
-        case Op::Let: {
-            const auto node = static_cast<NodeId>(instruction.imm);
-            const Node& statement = m_nodes.At(node);
-            TypeTag type{};
-            if (statement.b != INVALID_NODE && !ResolveType(statement.b, type)) return false;
-            const Node& initializer = m_nodes.At(statement.a);
-            const bool uninitialized =
-                initializer.kind == NodeKind::NilLiteral && initializer.number == UNINITIALIZED;
-            if (!Bind(statement.name, r[instruction.a], statement.c != 0, &type, !uninitialized)) {
-                return Fail(node, statement.c != 0 ? "constante deja definie ou trop de variables"
-                                                   : "trop de variables locales");
-            }
-            break;
-        }
-        case Op::SetLast: m_last_result = r[instruction.a]; break;
-        case Op::Binary:
-            if (!BinaryValues(origin(pc), static_cast<TokenType>(instruction.imm), r[instruction.b], r[instruction.c],
-                              r[instruction.a])) {
-                return false;
-            }
-            break;
-        case Op::Unary:
-            if (!UnaryValue(origin(pc), static_cast<TokenType>(instruction.imm), r[instruction.b], r[instruction.a])) {
-                return false;
-            }
-            break;
-        case Op::ToBool: r[instruction.a] = Value::Bool(Truthy(m_values, r[instruction.b])); break;
-        case Op::AddInt:
-        case Op::SubInt:
-        case Op::MulInt: {
-            const Value left = r[instruction.b];
-            const Value right = r[instruction.c];
-            const TokenType op = instruction.op == Op::AddInt   ? TokenType::Plus
-                                 : instruction.op == Op::SubInt ? TokenType::Minus
-                                                                : TokenType::Star;
-            if (left.kind == ValueKind::Int && right.kind == ValueKind::Int) {
-                std::int64_t result = 0;
-                bool overflow = false;
-                if (op == TokenType::Plus) overflow = __builtin_add_overflow(left.number, right.number, &result);
-                if (op == TokenType::Minus) overflow = __builtin_sub_overflow(left.number, right.number, &result);
-                if (op == TokenType::Star) overflow = __builtin_mul_overflow(left.number, right.number, &result);
-                if (overflow) return Fail(origin(pc), "depassement d'entier (int64)");
-                r[instruction.a] = Value::Int(result);
-            } else if (!BinaryValues(origin(pc), op, left, right, r[instruction.a])) {
-                return false;
-            }
-            break;
-        }
-        case Op::AddIntImm: {
-            const Value left = r[instruction.b];
-            if (left.kind == ValueKind::Int) {
-                std::int64_t result = 0;
-                if (__builtin_add_overflow(left.number, static_cast<std::int64_t>(instruction.imm), &result)) {
-                    return Fail(origin(pc), "depassement d'entier (int64)");
-                }
-                r[instruction.a] = Value::Int(result);
-                break;
-            }
-            // c = 1 : soustraction d'origine (x - k), rejouee telle quelle.
-            const bool minus = instruction.c != 0;
-            const Value constant = Value::Int(minus ? -static_cast<std::int64_t>(instruction.imm) : instruction.imm);
-            if (!BinaryValues(origin(pc), minus ? TokenType::Minus : TokenType::Plus, left, constant,
-                              r[instruction.a])) {
-                return false;
-            }
-            break;
-        }
-        case Op::CompareInt: {
-            const Value left = r[instruction.b];
-            const Value right = r[instruction.c];
-            const auto op = static_cast<TokenType>(instruction.imm);
-            if (left.kind == ValueKind::Int && right.kind == ValueKind::Int) {
-                r[instruction.a] = Value::Bool(CompareInts(op, left.number, right.number));
-            } else if (!BinaryValues(origin(pc), op, left, right, r[instruction.a])) {
-                return false;
-            }
-            break;
-        }
-        case Op::Jump:
-            if (static_cast<std::size_t>(instruction.imm) <= pc && !Step()) return false;
-            pc = static_cast<std::size_t>(instruction.imm);
-            continue;
-        case Op::JumpIfFalse:
-        case Op::JumpIfTrue:
-            if (Truthy(m_values, r[instruction.a]) == (instruction.op == Op::JumpIfTrue)) {
-                if (static_cast<std::size_t>(instruction.imm) <= pc && !Step()) return false;
-                pc = static_cast<std::size_t>(instruction.imm);
-                continue;
-            }
-            break;
-        case Op::BranchInt: {
-            const Value left = r[instruction.b];
-            const Value right = r[instruction.c];
-            const auto op = static_cast<TokenType>(instruction.a);
-            bool taken = false;
-            if (left.kind == ValueKind::Int && right.kind == ValueKind::Int) {
-                taken = CompareInts(op, left.number, right.number);
-            } else {
-                Value result;
-                if (!BinaryValues(origin(pc), op, left, right, result)) return false;
-                taken = Truthy(m_values, result);
-            }
-            if (!taken) {
-                pc = static_cast<std::size_t>(instruction.imm);
-                continue;
-            }
-            break;
-        }
-        case Op::Call: {
-            if (!Step()) return false;
-            Value result;
-            if (!CallValue(r[instruction.b], r + instruction.imm, instruction.c, result)) return false;
-            r[instruction.a] = result;
-            break;
-        }
-        case Op::IterPrepare: {
-            const Value iterable = r[instruction.a];
-            std::size_t count = 0;
-            if (iterable.kind == ValueKind::List) {
-                count = m_values.Count(iterable);
-            } else if (iterable.kind == ValueKind::Text) {
-                count = m_values.Text(iterable).Size();
-            } else if (iterable.kind != ValueKind::Nil) {
-                return Fail(origin(pc), "for attend une liste ou un texte");
-            }
-            r[instruction.a + 1] = Value::Int(static_cast<std::int64_t>(count));
-            r[instruction.a + 2] = Value::Int(0);
-            break;
-        }
-        case Op::IterNext: {
-            const Value iterable = r[instruction.a];
-            const std::int64_t position = r[instruction.a + 2].number;
-            // Nombre fixe au depart (comme l'arbre), borne par la taille
-            // reelle : un IR charge d'un fichier ne lit jamais hors limites.
-            std::int64_t available = 0;
-            if (iterable.kind == ValueKind::List) {
-                available = static_cast<std::int64_t>(m_values.Count(iterable));
-            } else if (iterable.kind == ValueKind::Text) {
-                available = static_cast<std::int64_t>(m_values.Text(iterable).Size());
-            }
-            if (r[instruction.a + 1].number < available) available = r[instruction.a + 1].number;
-            if (position < 0 || position >= available) {
-                pc = static_cast<std::size_t>(instruction.imm);
-                continue;
-            }
-            Value item;
-            const auto at = static_cast<std::size_t>(position);
-            if (iterable.kind == ValueKind::List) {
-                item = m_values.At(iterable, at);
-            } else if (!MakeText(m_values.Text(iterable).Sub(at, 1), item)) {
-                return Fail(origin(pc), "arena de textes pleine");
-            }
-            if (!Bind(unit.names[instruction.b], item)) return Fail(origin(pc), "variable de boucle impossible");
-            r[instruction.a + 2] = Value::Int(position + 1);
-            break;
-        }
-        case Op::EvalNode: {
-            Value value;
-            if (!Evaluate(static_cast<NodeId>(instruction.imm), value)) return false;
-            r[instruction.a] = value;
-            break;
-        }
-        case Op::ExecNode: {
-            Flow inner = Flow::Normal;
-            if (!ExecuteNode(static_cast<NodeId>(instruction.imm), inner)) return false;
-            if (m_failed) return false;
-            if (inner == Flow::Return) {
-                flow = Flow::Return;
-                return true;
-            }
-            if (inner == Flow::Break || inner == Flow::Continue) {
-                const std::int32_t target = code[pc + (inner == Flow::Break ? 1 : 2)].imm;
-                if (target < 0) {
-                    flow = inner;
-                    return true;
-                }
-                if (static_cast<std::size_t>(target) <= pc && !Step()) return false;
-                pc = static_cast<std::size_t>(target);
-                continue;
-            }
-            pc += 3;
-            continue;
-        }
-        case Op::Return:
-            m_return_value = r[instruction.a];
-            flow = Flow::Return;
-            return !m_failed;
-        case Op::ReturnNil: return !m_failed;
-        case Op::Count_: return Fail("instruction invalide");
-        }
-        ++pc;
+        break;
     }
-    return !m_failed;
+    case Op::StoreLocal: {
+        Binding& slot = *slots[instruction.b];
+        if (!slot.bound) {
+            if (!assign(slot.name, r[instruction.a], origin(pc))) return FAILED;
+            break;
+        }
+        if (slot.constant) return failed(Fail(origin(pc), "affectation d'une constante"));
+        if (!Store(slot.value, r[instruction.a], &slot.type, slot.name)) {
+            return failed(Fail(origin(pc), "trop de variables"));
+        }
+        break;
+    }
+    case Op::LoadName:
+        if (!load(unit.names[static_cast<std::size_t>(instruction.imm)], origin(pc), r[instruction.a])) {
+            return FAILED;
+        }
+        break;
+    case Op::StoreName:
+        if (!assign(unit.names[static_cast<std::size_t>(instruction.imm)], r[instruction.a], origin(pc))) {
+            return FAILED;
+        }
+        break;
+    case Op::Let: {
+        const auto node = static_cast<NodeId>(instruction.imm);
+        const Node& statement = m_nodes.At(node);
+        TypeTag type{};
+        if (statement.b != INVALID_NODE && !ResolveType(statement.b, type)) return FAILED;
+        const Node& initializer = m_nodes.At(statement.a);
+        const bool uninitialized =
+            initializer.kind == NodeKind::NilLiteral && initializer.number == UNINITIALIZED;
+        if (!Bind(statement.name, r[instruction.a], statement.c != 0, &type, !uninitialized)) {
+            return failed(Fail(node, statement.c != 0 ? "constante deja definie ou trop de variables"
+                                               : "trop de variables locales"));
+        }
+        break;
+    }
+    case Op::SetLast: m_last_result = r[instruction.a]; break;
+    case Op::Binary:
+        if (!BinaryValues(origin(pc), static_cast<TokenType>(instruction.imm), r[instruction.b], r[instruction.c],
+                          r[instruction.a])) {
+            return FAILED;
+        }
+        break;
+    case Op::Unary:
+        if (!UnaryValue(origin(pc), static_cast<TokenType>(instruction.imm), r[instruction.b], r[instruction.a])) {
+            return FAILED;
+        }
+        break;
+    case Op::ToBool: r[instruction.a] = Value::Bool(Truthy(m_values, r[instruction.b])); break;
+    case Op::AddInt:
+    case Op::SubInt:
+    case Op::MulInt: {
+        const Value left = r[instruction.b];
+        const Value right = r[instruction.c];
+        const TokenType op = instruction.op == Op::AddInt   ? TokenType::Plus
+                             : instruction.op == Op::SubInt ? TokenType::Minus
+                                                            : TokenType::Star;
+        if (left.kind == ValueKind::Int && right.kind == ValueKind::Int) {
+            std::int64_t result = 0;
+            bool overflow = false;
+            if (op == TokenType::Plus) overflow = __builtin_add_overflow(left.number, right.number, &result);
+            if (op == TokenType::Minus) overflow = __builtin_sub_overflow(left.number, right.number, &result);
+            if (op == TokenType::Star) overflow = __builtin_mul_overflow(left.number, right.number, &result);
+            if (overflow) return failed(Fail(origin(pc), "depassement d'entier (int64)"));
+            r[instruction.a] = Value::Int(result);
+        } else if (!BinaryValues(origin(pc), op, left, right, r[instruction.a])) {
+            return FAILED;
+        }
+        break;
+    }
+    case Op::AddIntImm: {
+        const Value left = r[instruction.b];
+        if (left.kind == ValueKind::Int) {
+            std::int64_t result = 0;
+            if (__builtin_add_overflow(left.number, static_cast<std::int64_t>(instruction.imm), &result)) {
+                return failed(Fail(origin(pc), "depassement d'entier (int64)"));
+            }
+            r[instruction.a] = Value::Int(result);
+            break;
+        }
+        // c = 1 : soustraction d'origine (x - k), rejouee telle quelle.
+        const bool minus = instruction.c != 0;
+        const Value constant = Value::Int(minus ? -static_cast<std::int64_t>(instruction.imm) : instruction.imm);
+        if (!BinaryValues(origin(pc), minus ? TokenType::Minus : TokenType::Plus, left, constant,
+                          r[instruction.a])) {
+            return FAILED;
+        }
+        break;
+    }
+    case Op::CompareInt: {
+        const Value left = r[instruction.b];
+        const Value right = r[instruction.c];
+        const auto op = static_cast<TokenType>(instruction.imm);
+        if (left.kind == ValueKind::Int && right.kind == ValueKind::Int) {
+            r[instruction.a] = Value::Bool(CompareInts(op, left.number, right.number));
+        } else if (!BinaryValues(origin(pc), op, left, right, r[instruction.a])) {
+            return FAILED;
+        }
+        break;
+    }
+    case Op::Jump:
+        if (static_cast<std::size_t>(instruction.imm) <= pc && !Step()) return FAILED;
+        return static_cast<std::int64_t>(instruction.imm);
+    case Op::JumpIfFalse:
+    case Op::JumpIfTrue:
+        if (Truthy(m_values, r[instruction.a]) == (instruction.op == Op::JumpIfTrue)) {
+            if (static_cast<std::size_t>(instruction.imm) <= pc && !Step()) return FAILED;
+            return static_cast<std::int64_t>(instruction.imm);
+        }
+        break;
+    case Op::BranchInt: {
+        const Value left = r[instruction.b];
+        const Value right = r[instruction.c];
+        const auto op = static_cast<TokenType>(instruction.a);
+        bool taken = false;
+        if (left.kind == ValueKind::Int && right.kind == ValueKind::Int) {
+            taken = CompareInts(op, left.number, right.number);
+        } else {
+            Value result;
+            if (!BinaryValues(origin(pc), op, left, right, result)) return FAILED;
+            taken = Truthy(m_values, result);
+        }
+        if (!taken) {
+            return static_cast<std::int64_t>(instruction.imm);
+        }
+        break;
+    }
+    case Op::Call: {
+        if (!Step()) return FAILED;
+        Value result;
+        if (!CallValue(r[instruction.b], r + instruction.imm, instruction.c, result)) return FAILED;
+        r[instruction.a] = result;
+        break;
+    }
+    case Op::IterPrepare: {
+        const Value iterable = r[instruction.a];
+        std::size_t count = 0;
+        if (iterable.kind == ValueKind::List) {
+            count = m_values.Count(iterable);
+        } else if (iterable.kind == ValueKind::Text) {
+            count = m_values.Text(iterable).Size();
+        } else if (iterable.kind != ValueKind::Nil) {
+            return failed(Fail(origin(pc), "for attend une liste ou un texte"));
+        }
+        r[instruction.a + 1] = Value::Int(static_cast<std::int64_t>(count));
+        r[instruction.a + 2] = Value::Int(0);
+        break;
+    }
+    case Op::IterNext: {
+        const Value iterable = r[instruction.a];
+        const std::int64_t position = r[instruction.a + 2].number;
+        // Nombre fixe au depart (comme l'arbre), borne par la taille
+        // reelle : un IR charge d'un fichier ne lit jamais hors limites.
+        std::int64_t available = 0;
+        if (iterable.kind == ValueKind::List) {
+            available = static_cast<std::int64_t>(m_values.Count(iterable));
+        } else if (iterable.kind == ValueKind::Text) {
+            available = static_cast<std::int64_t>(m_values.Text(iterable).Size());
+        }
+        if (r[instruction.a + 1].number < available) available = r[instruction.a + 1].number;
+        if (position < 0 || position >= available) {
+            return static_cast<std::int64_t>(instruction.imm);
+        }
+        Value item;
+        const auto at = static_cast<std::size_t>(position);
+        if (iterable.kind == ValueKind::List) {
+            item = m_values.At(iterable, at);
+        } else if (!MakeText(m_values.Text(iterable).Sub(at, 1), item)) {
+            return failed(Fail(origin(pc), "arena de textes pleine"));
+        }
+        if (!Bind(unit.names[instruction.b], item)) return failed(Fail(origin(pc), "variable de boucle impossible"));
+        r[instruction.a + 2] = Value::Int(position + 1);
+        break;
+    }
+    case Op::EvalNode: {
+        Value value;
+        if (!Evaluate(static_cast<NodeId>(instruction.imm), value)) return FAILED;
+        r[instruction.a] = value;
+        break;
+    }
+    case Op::ExecNode: {
+        Flow inner = Flow::Normal;
+        if (!ExecuteNode(static_cast<NodeId>(instruction.imm), inner)) return FAILED;
+        if (m_failed) return FAILED;
+        if (inner == Flow::Return) {
+            flow = Flow::Return;
+            return STOP;
+        }
+        if (inner == Flow::Break || inner == Flow::Continue) {
+            const std::int32_t target = code[pc + (inner == Flow::Break ? 1 : 2)].imm;
+            if (target < 0) {
+                flow = inner;
+                return STOP;
+            }
+            if (static_cast<std::size_t>(target) <= pc && !Step()) return FAILED;
+            return target;
+        }
+        return static_cast<std::int64_t>(pc + 3);
+    }
+    case Op::Return:
+        m_return_value = r[instruction.a];
+        flow = Flow::Return;
+        return m_failed ? FAILED : STOP;
+    case Op::ReturnNil: return m_failed ? FAILED : STOP;
+    case Op::Count_: return failed(Fail("instruction invalide"));
+    }
+    return static_cast<std::int64_t>(pc + 1);
 }
+
+std::int64_t Interpreter::NativeExecute(NativeFrame* frame, std::uint64_t pc) {
+    auto flow = static_cast<Flow>(frame->flow);
+    const std::int64_t next = frame->vm->ExecuteOne(*frame->unit, static_cast<Binding* const*>(frame->slots),
+                                                    frame->registers, static_cast<std::size_t>(pc), flow);
+    frame->flow = static_cast<std::uint8_t>(flow);
+    return next;
+}
+
+std::int64_t Interpreter::NativeTick(NativeFrame* frame) { return frame->vm->Step() ? 1 : 0; }
 
 // ============================================================================
 // BUILTINS
@@ -822,12 +860,11 @@ bool Interpreter::CompilerBuiltin(Builtin builtin, const Value* arguments, std::
     }
 }
 
-// --- Moteur natif : pas encore de generateur ---
-bool NativeCompile(Unit& unit) {
-    (void)unit;
-    return false;
+NativeHelpers Interpreter::Helpers() {
+    NativeHelpers helpers;
+    helpers.execute = &Interpreter::NativeExecute;
+    helpers.tick = &Interpreter::NativeTick;
+    return helpers;
 }
-
-const char* NativeArchitecture() { return nullptr; }
 
 } /* namespace aura::shell::lang */

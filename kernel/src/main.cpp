@@ -444,33 +444,38 @@ extern "C" [[noreturn]] void kmain(std::uint64_t arg0, std::uint64_t arg1) {
         aura::kernel::memory::InitialiseDma(aura::kernel::memory::PhysicalMemory()).IsOk(),
         "Allocateur DMA");
 
-    // --- 4 quater ter. Sortie audio ---
-    // AC'97 utilise l'allocateur DMA, qui vient d'être mis en service.
-    {
-        const bool audio_ok = aura::kernel::audio::Initialise();
-        if (audio_ok) {
-            const auto& info = aura::kernel::audio::DeviceInfo();
-            aura::kernel::Console::Status(true, "Sortie audio (AC'97)");
-            aura::kernel::Console::Printf("  Format audio              : %lu Hz, %lu canal(aux), %lu bits\n",
-                                    static_cast<unsigned long>(info.sample_rate),
-                                    static_cast<unsigned long>(info.channels),
-                                    static_cast<unsigned long>(info.bits));
-        } else {
-            // Une machine sans AC'97 reste parfaitement valide.
-            aura::kernel::Console::PrintLine("  Sortie audio              : indisponible");
-        }
-    }
-
     // --- 4 quater bis. Liaisons reportées faute de DMA ---
     // Les pilotes virtio ont été proposés à leurs périphériques avant que
     // l'allocateur DMA n'existe, et ont répondu « plus tard ». C'est
     // maintenant : leurs files et leurs tampons peuvent être alloués.
+    // virtio-sound en profite pour s'enregistrer comme backend audio.
     {
         aura::kernel::dev::Devices().RetryDeferred();
         const auto summary = aura::kernel::dev::Summarise();
         aura::kernel::Console::Printf(
             "  Liaisons reportées        : relancées, %u lié(s), %u en attente\n",
             static_cast<unsigned>(summary.bound), static_cast<unsigned>(summary.deferred));
+    }
+
+    // --- 4 quater ter. Sortie audio ---
+    // Les contrôleurs utilisent l'allocateur DMA, désormais en service. La
+    // façade choisit HDA, puis virtio-sound, puis AC'97.
+    {
+        const bool audio_ok = aura::kernel::audio::Initialise();
+        if (audio_ok) {
+            const auto& info = aura::kernel::audio::DeviceInfo();
+            aura::kernel::Console::Status(true, "Sortie audio");
+            aura::kernel::Console::Printf(
+                "  Contrôleur audio          : %s\n",
+                aura::kernel::audio::BackendName());
+            aura::kernel::Console::Printf("  Format audio              : %lu Hz, %lu canal(aux), %lu bits\n",
+                                    static_cast<unsigned long>(info.sample_rate),
+                                    static_cast<unsigned long>(info.channels),
+                                    static_cast<unsigned long>(info.bits));
+        } else {
+            // Une machine sans contrôleur audio reste parfaitement valide.
+            aura::kernel::Console::PrintLine("  Sortie audio              : indisponible");
+        }
     }
     // Tous les pilotes sont lies, graphiques compris : premiere image de
     // l'ecran de demarrage, a la taille definitive (virtio-gpu l'a deja fait

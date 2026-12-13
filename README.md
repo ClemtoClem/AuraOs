@@ -6481,9 +6481,20 @@ signes) et l'horloge ajoute une heure lorsque UTC est desactive.
 
 Le lecteur Multimedia (`applications/media`) decode les BMP 24/32 bits non
 compresses, les affiche avec conservation du rapport d'aspect et propose un
-diaporama des images du repertoire. Les formats audio et video sont reconnus
-mais restent en attente d'un backend noyau. Un degrade d'exemple est cree dans
-`/tmp/aura.bmp` au premier lancement.
+diaporama des images du repertoire. La lecture WAV passe par le melangeur
+userland : `Sound`, `Mixer`, fondu d'entree et sortie vers le controleur audio
+noyau (AC'97, Intel HDA ou virtio-sound selon la machine). Les formats audio
+compresses restent explicitement signales comme non pris en charge. Un degrade
+d'exemple est cree dans `/tmp/aura.bmp` au premier lancement.
+
+#### Audio inspire de SDL3 et SDL_mixer
+
+La pile audio est decrite dans [`docs/MEDIA.md`](docs/MEDIA.md) : pilotes
+AC'97, Intel HDA et virtio-sound, volume materiel (`AudioSetVolume`,
+`AudioGetVolume`), arithmetique Q15, conversion de formats et de canaux,
+reechantillonnage lineaire et sinc, flux `AudioStream`, `Sound`, melangeur
+multipiste avec groupes, effets integres (echo, tremolo, saturation, biquad) et
+API de canaux inspiree de SDL_mixer.
 
 La Calculatrice (`applications/calculator`) est une calculatrice entiere
 construite avec `Ui`/`NodeBuilder` : quatre operations, modulo, precedence
@@ -6723,7 +6734,8 @@ Namespaces disponibles : `system`, `memory`, `file`, `directory`, `device`,
 `driver`, `disk`, `task`, `user`, `shell`, `mouse`, `date`, `app`, `display`,
 `history`. Fonctions natives : `echo`, `print`, `count`, `len`, `str`, `int`,
 `type`, `range`, `help`, `run`, `assert`, `keys`, `values`, `has`, `join`,
-`format`.
+`format`, `refs`, `alive`, `lock`, `compile`, `disasm`, `engine` et les
+conversions `int8` … `float128`.
 
 `help()` ouvre l'aide interactive du terminal (`help("file")` la filtre) ;
 hors terminal, elle s'écrit en texte. `run("script.aura")` exécute un fichier
@@ -6752,7 +6764,26 @@ Le langage reprend maintenant aussi de `foundation/script` :
 - les namespaces ré-ouvrables et les enums (`ordinal`, `value`, `values`) ;
 - les lambdas `fn(x) { ... }` sans capture et les commentaires `//`, `/* */`.
 
-Limites assumées : les fermetures capturantes, les flottants, les modules
+Et il est désormais compilé (détails dans [docs/COMPILER.md](docs/COMPILER.md)) :
+
+- **analyse statique** avant chaque commande, sur le modèle de Zig : variables
+  non initialisées ou inutilisées, mauvaise gestion de la mémoire, boucles
+  infinies, types incompatibles. Les erreurs bloquent la commande ; les
+  avertissements s'affichent avant la sortie ;
+- **typage graduel**, strict pour `compile()`, et **templates** de fonctions,
+  de classes et de concepts (`fn max<T: comparable>(a: T, b: T) -> T`) ;
+- **pointeurs RAII** `own`, `share`, `weak`, `ref`, `move`, `drop` ;
+- **tous les entiers et décimaux** de `int8` à `int128`, de `uint8` à `uint128`
+  et de `float8` à `float128` : débordement et conversion avec perte refusés ;
+- **attributs** `@nom` devant une déclaration : `@text enum Couleur { Rouge }`
+  associe chaque valeur à son nom et la compare à un texte ;
+- **trois moteurs** : code machine natif x86_64, aarch64 et riscv64 (par
+  défaut), bytecode, arbre de référence. Une boucle entière s'exécute environ
+  7 fois plus vite que dans l'arbre ;
+- **fichiers `.auc`** : `compile("x.aura", "x.auc")` puis `run("x.auc")`, sans
+  analyse ni compilation au chargement, avec vérification complète.
+
+Limites assumées : les fermetures capturantes, les modules
 `import`, les interfaces vérifiées et les `future`/`async` ne sont pas encore
 portés ; les lambdas voient les globales mais pas la portée locale de leur
 création.
@@ -6764,7 +6795,8 @@ création.
 - **Aucune allocation dans la boucle d'affichage** : les widgets, le terminal et
   le tampon de composition sont statiques ou construits une fois.
 - **Budget d'exécution** de 50 000 étapes : `while true {}` rend la main avec
-  une erreur au lieu de figer le service.
+  une erreur au lieu de figer le service. Le code compilé compte les appels et
+  les sauts arrière plutôt que les nœuds.
 - **Arenas bornées** : textes (768 × 192 octets), listes (64 × 24), objets
   (48 × 12 champs). Un dépassement est une erreur explicite, pas une corruption.
 - **Ordre total des tests** : phase, rang, suite, nom. Le bilan est identique
@@ -6803,6 +6835,11 @@ création.
 Les chemins et les tampons sont validés (null, longueur, plafond de 64 Kio par
 transfert). `DisplayPresent` vérifie que l'image tient dans l'écran et que le pas
 de ligne est cohérent.
+
+La famille audio comprend `AudioInfo`, `AudioPlay`, `AudioStop`,
+`AudioSetVolume` et `AudioGetVolume` ; le format exposé reste S16 stéréo
+48 kHz, et le nom du contrôleur retenu est copié dans `AudioInfo::name`. Voir
+[`docs/MEDIA.md`](docs/MEDIA.md).
 
 ### 6.7. Autotests et intégration continue
 

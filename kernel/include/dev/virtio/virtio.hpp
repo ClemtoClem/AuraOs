@@ -62,6 +62,7 @@ namespace aura::kernel::dev::virtio {
         inline constexpr std::uint32_t ENTROPY = 4;
         inline constexpr std::uint32_t GPU     = 16;
         inline constexpr std::uint32_t INPUT   = 18;
+        inline constexpr std::uint32_t SOUND   = 25;
     } // namespace DeviceType
 
     /// Bits du registre d'état (§2.1).

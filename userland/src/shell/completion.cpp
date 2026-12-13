@@ -167,6 +167,86 @@ namespace {
         Collector* collector;
     };
 
+    /// Dernier caractere non blanc avant `index` ; `index` recoit sa position.
+    [[nodiscard]] char PreviousSignificant(StringView input, std::size_t& index) {
+        while (index > 0 && (input[index - 1] == ' ' || input[index - 1] == '\t')) --index;
+        if (index == 0) return '\0';
+        --index;
+        return input[index];
+    }
+
+    /**
+     * Vrai si le `:` en `colon` annonce un type : `let x:`, un parametre
+     * `fn f(a:` ou une contrainte `<T:`. Une cle de table (`{a: 1}`) non.
+     */
+    [[nodiscard]] bool IsAnnotationColon(StringView input, std::size_t colon) {
+        std::size_t index = colon;
+        std::size_t name_end = index;
+        (void)PreviousSignificant(input, name_end);
+        std::size_t name_start = name_end + 1;
+        while (name_start > 0 && IsWordCharacter(input[name_start - 1])) --name_start;
+        std::size_t before = name_start;
+        const char keyword_end = PreviousSignificant(input, before);
+        if (IsWordCharacter(keyword_end)) {
+            std::size_t word_start = before + 1;
+            while (word_start > 0 && IsWordCharacter(input[word_start - 1])) --word_start;
+            const StringView word = input.Sub(word_start, before + 1 - word_start);
+            if (word == StringView{"let"} || word == StringView{"var"} || word == StringView{"const"}) return true;
+        }
+        // Sinon, la parenthese ou le chevron ouvert le plus proche decide.
+        std::size_t depth = 0;
+        for (std::size_t scan = colon; scan > 0; --scan) {
+            const char character = input[scan - 1];
+            if (character == ')' || character == ']' || character == '}') ++depth;
+            if (character == '(' || character == '[' || character == '{' || character == '<') {
+                if (character == '<' && !(scan > 1 && IsWordCharacter(input[scan - 2]))) continue;
+                if (depth > 0) {
+                    --depth;
+                    continue;
+                }
+                return character == '(' || character == '<';
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Vrai si le mot qui commence en `start` occupe une position de type :
+     * apres `:` (annotation, contrainte de template), apres `->` (retour),
+     * dans des chevrons colles a un nom (`Boite<`, `max<T, `), ou apres un mot
+     * de pointeur lui-meme en position de type (`: own `).
+     */
+    [[nodiscard]] bool IsTypePosition(StringView input, std::size_t start) {
+        std::size_t index = start;
+        const char previous = PreviousSignificant(input, index);
+        if (previous == ':') return IsAnnotationColon(input, index);
+        if (previous == '>') return index > 0 && input[index - 1] == '-';
+        if (previous == '<') return index > 0 && IsWordCharacter(input[index - 1]);
+        if (previous == ',') {
+            // `max<T, U` : une virgule dans des chevrons ouverts sur la ligne.
+            std::size_t depth = 0;
+            for (std::size_t scan = index; scan > 0; --scan) {
+                const char character = input[scan - 1];
+                if (character == '\n' || character == '(' || character == '{' || character == '[') break;
+                if (character == '>') ++depth;
+                if (character == '<') {
+                    if (depth == 0) return scan > 1 && IsWordCharacter(input[scan - 2]);
+                    --depth;
+                }
+            }
+            return false;
+        }
+        if (IsWordCharacter(previous)) {
+            std::size_t word_start = index + 1;
+            while (word_start > 0 && IsWordCharacter(input[word_start - 1])) --word_start;
+            const StringView word = input.Sub(word_start, index + 1 - word_start);
+            const bool pointer = word == StringView{"own"} || word == StringView{"share"} ||
+                                 word == StringView{"weak"} || word == StringView{"ref"};
+            return pointer && IsTypePosition(input, word_start);
+        }
+        return false;
+    }
+
 } /* namespace */
 
 void Complete(StringView input, std::size_t cursor, const CompletionSources& sources, Completion& result) {
@@ -194,6 +274,33 @@ void Complete(StringView input, std::size_t cursor, const CompletionSources& sou
     result.end = cursor;
     const StringView prefix = input.Sub(start, cursor - start);
     Collector collector(result, prefix);
+
+    if (start > 0 && input[start - 1] == '@') {
+        // Attribut de declaration : `@te` -> `@text `.
+        for (std::size_t index = 0; index < AttributeCount(); ++index) collector.Add(AttributeAt(index), StringView{" "});
+        SortCandidates(result);
+        ComputeCommon(result);
+        return;
+    }
+
+    if (IsTypePosition(input, start)) {
+        // Types, concepts, puis les noms du programme (classes, enums).
+        for (std::size_t index = 0; index < TypeNameCount(); ++index) collector.Add(TypeNameAt(index), StringView{});
+        static constexpr const char* POINTERS[] = {"own", "share", "weak", "ref"};
+        for (const char* word : POINTERS) collector.Add(StringView{word}, StringView{" "});
+        if (sources.symbols != nullptr && !prefix.Empty()) {
+            SymbolVisit visit{&collector};
+            sources.symbols(
+                sources.context,
+                [](void* context, StringView name, int) {
+                    static_cast<SymbolVisit*>(context)->collector->Add(name, StringView{});
+                },
+                &visit);
+        }
+        SortCandidates(result);
+        ComputeCommon(result);
+        return;
+    }
 
     const bool member = start > 0 && input[start - 1] == '.';
     if (member) {
@@ -239,7 +346,7 @@ void Complete(StringView input, std::size_t cursor, const CompletionSources& sou
         "let", "var", "const", "fn", "class", "extends", "if", "else", "while", "do", "for",
         "in", "break", "continue", "switch", "case", "return", "new", "this", "super",
         "static", "abstract", "enum", "namespace", "and", "or", "not", "xor", "is", "as",
-        "true", "false", "nil", "answer",
+        "true", "false", "nil", "answer", "own", "share", "weak", "ref", "move", "drop",
     };
     for (const char* word : WORDS) collector.Add(StringView{word}, StringView{});
 

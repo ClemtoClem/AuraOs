@@ -90,7 +90,7 @@ void Context::Fail(const char* file, int line, const char* format, ...) {
 namespace {
 
     /// Nombre maximal de tests que le lanceur sait ordonner.
-    constexpr std::size_t MAX_CASES = 512;
+    constexpr std::size_t MAX_CASES = 640;
     /// Table d'indirection triée. La section `ktests` étant en lecture seule,
 /// le tri se fait sur ces pointeurs et non sur les descripteurs eux-memes.
     const Case* g_sorted[MAX_CASES];

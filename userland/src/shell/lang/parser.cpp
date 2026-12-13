@@ -1,5 +1,6 @@
 #include "shell/lang/parser.hpp"
 
+#include "shell/catalog.hpp"
 #include "shell/lang/numeric.hpp"
 
 namespace aura::shell::lang {
@@ -61,6 +62,51 @@ NodeId Parser::Make(NodeKind kind) {
         (void)Fail("programme trop long : arbre syntaxique plein");
     }
     return id;
+}
+
+// help(own), help @text : un mot-cle ou un attribut n'est pas une valeur.
+// En sujet d'aide, il devient un texte, comme `help("own")`.
+bool Parser::IsHelpCallee(NodeId expression) const {
+    if (expression == INVALID_NODE) return false;
+    const Node& node = m_nodes.At(expression);
+    return node.kind == NodeKind::Variable && m_names.At(node.name) == aura::kernel::lib::StringView{"help"};
+}
+
+std::size_t Parser::HelpTopicTokens(std::size_t offset, aura::kernel::lib::BasicText<48>& topic) const {
+    topic.Clear();
+    const Token& first = Peek(offset);
+    const aura::kernel::lib::StringView source = m_lexer.Source();
+    if (first.type == TokenType::At) {
+        const Token& name = Peek(offset + 1);
+        if (name.type != TokenType::Identifier) return 0;
+        topic.Append('@');
+        topic.Append(source.Sub(name.offset, name.length));
+        return IsHelpTopic(topic.View()) ? 2 : 0;
+    }
+    // Un mot (mot-cle ou nom) : ni `$variable`, ni chaine, ni nombre.
+    if (first.type == TokenType::Variable || first.length == 0) return 0;
+    const char head = source[first.offset];
+    if (!((head >= 'a' && head <= 'z') || (head >= 'A' && head <= 'Z') || head == '_')) return 0;
+    const aura::kernel::lib::StringView word = source.Sub(first.offset, first.length);
+    if (!IsHelpTopic(word)) return 0;
+    topic.Append(word);
+    return 1;
+}
+
+NodeId Parser::MakeHelpTopic(aura::kernel::lib::StringView topic, std::size_t tokens) {
+    for (std::size_t index = 0; index < tokens; ++index) Advance();
+    Value text;
+    if (!m_values.MakeText(topic, text)) {
+        (void)Fail("trop de chaines litterales");
+        return INVALID_NODE;
+    }
+    const NodeId literal = Make(NodeKind::TextLiteral);
+    if (literal == INVALID_NODE) return INVALID_NODE;
+    m_nodes.At(literal).text = text.index;
+    const NodeId argument = Make(NodeKind::Argument);
+    if (argument == INVALID_NODE) return INVALID_NODE;
+    m_nodes.At(argument).a = literal;
+    return argument;
 }
 
 bool Parser::IsTerminator(TokenType terminator) const {
@@ -193,6 +239,22 @@ NodeId Parser::ParseStatement() {
                type == TokenType::Nil || type == TokenType::Answer || type == TokenType::Identifier ||
                type == TokenType::Variable || type == TokenType::LeftBracket;
     };
+    if (IsHelpCallee(expression)) {
+        // `help own`, `help @text` : forme commande d'un sujet qui n'est pas une valeur.
+        aura::kernel::lib::BasicText<48> topic;
+        const std::size_t tokens = HelpTopicTokens(0, topic);
+        const TokenType after = tokens != 0 ? Peek(tokens).type : TokenType::End;
+        if (tokens != 0 && (after == TokenType::Newline || after == TokenType::Semicolon ||
+                            after == TokenType::End || after == TokenType::RightBrace)) {
+            const NodeId argument = MakeHelpTopic(topic.View(), tokens);
+            if (argument == INVALID_NODE) return INVALID_NODE;
+            const NodeId call = Make(NodeKind::Call);
+            if (call == INVALID_NODE) return INVALID_NODE;
+            m_nodes.At(call).a = expression;
+            m_nodes.At(call).b = argument;
+            expression = call;
+        }
+    }
     const NodeKind expression_kind = m_nodes.At(expression).kind;
     if (is_argument_start(Current().type) &&
         (expression_kind == NodeKind::Variable || expression_kind == NodeKind::Member ||
@@ -1263,7 +1325,17 @@ NodeId Parser::ParsePostfix() {
 
     for (;;) {
         if (Check(TokenType::LeftParen)) {
-            const NodeId arguments = ParseArguments();
+            NodeId arguments = INVALID_NODE;
+            aura::kernel::lib::BasicText<48> topic;
+            const std::size_t tokens = IsHelpCallee(expression) ? HelpTopicTokens(1, topic) : 0;
+            if (tokens != 0 && Peek(1 + tokens).type == TokenType::RightParen) {
+                Advance();  // (
+                arguments = MakeHelpTopic(topic.View(), tokens);
+                if (arguments == INVALID_NODE) return INVALID_NODE;
+                Advance();  // )
+            } else {
+                arguments = ParseArguments();
+            }
             if (arguments == INVALID_NODE && m_failed) {
                 return INVALID_NODE;
             }

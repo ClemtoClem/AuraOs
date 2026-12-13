@@ -70,6 +70,8 @@ namespace aura::kernel::sys {
         FileRename,
         FileSync,
         StoreInfo,
+        AudioSetVolume,
+        AudioGetVolume,
         Count,
     };
 
@@ -164,6 +166,8 @@ namespace aura::kernel::sys {
         std::uint32_t channels = 0;
         std::uint32_t bits = 0;
         std::uint32_t ready = 0;
+        std::uint32_t volume = 100;
+        std::uint32_t capacity_frames = 0;
         char name[32]{};
     };
 
@@ -296,6 +300,16 @@ namespace aura::kernel::sys {
 
     inline Result AudioStop() {
         return Invoke(Number::AudioStop, Args{});
+    }
+
+    /// Règle le volume matériel (0..100).
+    inline Result AudioSetVolume(std::uint32_t percent) {
+        return Invoke(Number::AudioSetVolume, Args::Of(percent));
+    }
+
+    /// Dernier volume matériel appliqué (0..100), ou 0 si absent.
+    inline Result AudioGetVolume() {
+        return Invoke(Number::AudioGetVolume, Args{});
     }
 
     inline Result CpuInformation(CpuStats& stats) {

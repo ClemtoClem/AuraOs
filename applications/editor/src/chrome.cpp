@@ -249,6 +249,16 @@ namespace aura::editor {
                 AddEntry(Command::Comment, "Commenter la selection");
                 AddEntry(Command::Uncomment, "Decommenter la selection");
                 AddEntry(Command::ToggleComment, "Basculer les commentaires", "Ctrl+/");
+                const ui::CodeEdit* active = ActiveCode();
+                if (active != nullptr && active->Language() == ui::CodeLanguage::AuraShell) {
+                    AddSeparator();
+                    for (std::size_t index = 0; index < SnippetCount(); ++index) {
+                        aura::kernel::lib::BasicText<48> label;
+                        label.Append("Modele : ");
+                        label.Append(StringView{SnippetLabel(index)});
+                        AddEntry(Command::InsertSnippet, label.View(), nullptr, static_cast<std::int32_t>(index));
+                    }
+                }
             } else {
                 AddSeparator();
                 AddEntry(Command::InsertTable, "Inserer un tableau...");
@@ -284,6 +294,8 @@ namespace aura::editor {
         case 3:
             AddEntry(Command::RunFile, "Executer le script", "F5");
             AddEntry(Command::RunSelection, "Executer la selection / la ligne", "Maj+F5");
+            AddEntry(Command::CheckScript, "Verifier (analyse stricte)", "F6");
+            AddEntry(Command::CompileScript, "Compiler en .auc", "Maj+F6");
             AddSeparator();
             AddEntry(Command::ClearTerminal, "Effacer le terminal");
             AddEntry(Command::FocusTerminal, "Aller au terminal");
@@ -292,6 +304,7 @@ namespace aura::editor {
         default:
             AddEntry(Command::Shortcuts, "Raccourcis clavier");
             AddEntry(Command::ShellHelp, "Aide Aura Shell", "F1");
+            AddEntry(Command::LanguageGuide, "Guide du langage Aura");
             AddSeparator();
             AddEntry(Command::About, "A propos de l'Editeur");
             break;

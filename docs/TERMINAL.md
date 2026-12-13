@@ -89,6 +89,8 @@ aura> answer * 2
 | après `namespace.` | méthodes du namespace : `history.cl` donne `history.clear()` (une méthode sans paramètre reçoit ses parenthèses) |
 | après `valeur.` | méthodes de texte, de liste et de table |
 | dans une chaîne | chemins, relatifs au répertoire courant (`shell.goto`). Un répertoire reçoit un `/` |
+| position de type | après `let x:`, un paramètre `fn f(a:`, `->`, `Boite<` ou `: own ` : types (`int8`, `text`...), concepts (`comparable`...), `own`/`share`/`weak`/`ref` et noms de la session. Une clé de table (`{a: `) garde la complétion normale |
+| après `@` | attributs : `@te` donne `@text ` |
 
 Avec un seul candidat, Tab l'insère. Avec plusieurs, Tab insère d'abord leur
 préfixe commun, puis affiche la liste une fois.
@@ -98,23 +100,44 @@ préfixe commun, puis affiche la liste une fois.
 `help()` (ou `F1`) remplace le journal par un navigateur. À gauche, les commandes
 par catégorie, avec un `*` pour celles qui demandent un mot de passe. À droite, la
 fiche de la commande choisie : signature colorée, description, paramètres
-(facultatifs signalés), exemple et catégorie.
+(facultatifs signalés), exemple et catégorie. La liste commence par les
+**guides du langage** :
+
+| Guide | Contenu |
+| --- | --- |
+| `syntaxe` | tour rapide : variables, fonctions, contrôle, classes, commentaires |
+| `types` | annotations `nom: type`, `-> type`, typage graduel, types disponibles |
+| `nombres` | `int8` … `int128`, `uint8` … `uint128`, `float8` … `float128`, littéraux, conversions |
+| `templates` | `fn f<T: concept>`, `class Boite<T>`, monomorphisation, contraintes |
+| `pointeurs` | `own`, `share`, `weak`, `ref`, `move`, `drop`, `*p`, destructeurs |
+| `attributs` | `@text` sur un `enum` |
+| `diagnostics` | erreurs et avertissements de l'analyse statique |
+| `compilation` | `compile`, `disasm`, `engine`, fichiers `.auc` |
+
+Suivent les fonctions intégrées, les namespaces, les méthodes, le langage
+(mots-clés, dont `own`, `move`, `@text`, `*`) et la catégorie **Types et
+concepts** (`bool`, `text`, `list`, `table`, `any`, `uint`, `float`,
+`comparable`, `numeric`, `equatable`, `container`, `printable`).
 
 - Taper du texte filtre la liste. La recherche porte sur le nom puis sur le
   résumé, et ignore la casse.
 - `↑` `↓` `PgPréc` `PgSuiv` `Tab` changent de commande. La molette fait défiler
   la liste ou la fiche.
 - `Entrée`, ou un second clic, insère la commande dans la saisie : `file.read(`.
+  Sur un guide, `Entrée` insère son exemple, prêt à exécuter ou à modifier.
 - `Échap` vide la recherche, puis ferme l'aide.
 
 `help("history")`, `help("file.read")` et `help(file.read)` ouvrent l'aide déjà
-filtrée. Hors terminal (script, autre service, tests), `help()` écrit le
-catalogue en texte : une liste compacte, la fiche complète pour un nom exact,
-les lignes correspondantes sinon.
+filtrée. Un mot-clé, un attribut, un type, un concept ou un guide s'écrit aussi
+sans guillemets : `help(own)`, `help own`, `help @text`, `help templates`,
+`help(comparable)`. Le parseur les passe alors à `help` comme du texte. Hors
+terminal (script, autre service, tests), `help()` écrit le catalogue en texte :
+une liste compacte, la fiche complète pour un nom exact (exemples sur plusieurs
+lignes indentés), les lignes correspondantes sinon.
 
-Le catalogue (`userland/src/shell/catalog.cpp`) décrit 138 entrées : fonctions
-intégrées, méthodes de tous les namespaces, méthodes de texte, de liste et de
-table, mots-clés. Un test vérifie que chaque nom est unique et que chaque
+Le catalogue (`userland/src/shell/catalog.cpp`) décrit les guides du langage,
+les fonctions intégrées, les méthodes de tous les namespaces, les méthodes de
+texte, de liste et de table, les mots-clés, les types et les concepts. Un test vérifie que chaque nom est unique et que chaque
 entrée a une signature et un résumé.
 
 ### Scripts : `run(chemin)`
@@ -135,6 +158,17 @@ fonctions, classes et variables globales restent définies. Règles :
 - budget d'étapes propre (50 000), celui de l'appelant est restauré ensuite ;
 - 4 `run` imbriqués au plus, ce qui arrête un script qui se lance lui-même ;
 - les erreurs sont préfixées du fichier : `/tmp/a.aura : ligne 3: ...`.
+
+Un script peut aussi être compilé ([COMPILER.md](COMPILER.md)) :
+
+```text
+aura> compile("/tmp/outils.aura")                    // rapport : diagnostics, IR
+aura> compile("/tmp/outils.aura", "/tmp/outils.auc")  // fichier compilé
+aura> run("/tmp/outils.auc")                          // ni analyse ni compilation
+```
+
+Un `.auc` fait 256 Kio au plus ; `run` vérifie sa somme CRC32, sa version et
+chacune de ses unités avant d'exécuter quoi que ce soit.
 
 ### Historique : `history`
 
@@ -178,7 +212,10 @@ palette claire et une palette sombre.
 ## 3. Coloration et indentation
 
 `shell/highlight.hpp` est un analyseur lexical tolérant. Contrairement au lexer,
-il n'échoue jamais : une chaîne non fermée est simplement colorée `Error`.
+il n'échoue jamais : une chaîne non fermée est simplement colorée `Error`, comme
+un nom collé à un nombre (`12ab`). Les nombres suivent les règles du lexer :
+`0x2A`, `0b101`, `1_000`, `3.14`, `6.02e+23`. Un `<` collé à un nom ouvre des
+chevrons de template ; `a < b`, avec des blancs, reste une comparaison.
 
 | Style | Exemples |
 | --- | --- |
@@ -186,7 +223,7 @@ il n'échoue jamais : une chaîne non fermée est simplement colorée `Error`.
 | `Literal` / `Number` / `String` | `true`, `nil` / `42` / `"texte"` |
 | `Comment` | `# ...`, `// ...`, `/* ... */` |
 | `Namespace` / `Function` | `file` / `read` dans `file.read(...)`, `echo` |
-| `Type` | nom de classe (majuscule initiale) |
+| `Type` | nom de classe (majuscule initiale) ; type ou concept après `:`, après `->`, après `: own` et entre les chevrons d'un template (`max<T: comparable>`, `Boite<int>`) |
 | `Variable` | `$x`, paramètres dans l'aide |
 
 Deux fonctions s'appuient sur la même analyse :

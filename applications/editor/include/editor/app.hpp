@@ -47,14 +47,15 @@ namespace aura::editor {
         CloseTab, RefreshTree,
         // Edit
         Undo, Redo, Cut, Copy, Paste, SelectAll, Indent, Dedent, Comment, Uncomment, ToggleComment,
+        InsertSnippet,
         InsertTable, InsertImage, InsertContents, InsertPageBreak,
         RowAbove, RowBelow, ColumnLeft, ColumnRight, DeleteRow, DeleteColumn,
         // View
         Language, ToggleTree, ToggleTerminal, ToggleLineNumbers, ZoomIn, ZoomOut, ZoomReset, ZoomFit,
         // Run
-        RunFile, RunSelection, ClearTerminal, FocusTerminal, FocusEditor,
+        RunFile, RunSelection, CheckScript, CompileScript, ClearTerminal, FocusTerminal, FocusEditor,
         // Help
-        Shortcuts, ShellHelp, About,
+        Shortcuts, ShellHelp, LanguageGuide, About,
         // Mise en forme (documents)
         Bold, Italic, Underline, Strike, ClearFormat, ParagraphStyle, FontFamily, FontSize, FontGrow, FontShrink,
         TextColor, Highlight, AlignLeft, AlignCenter, AlignRight, AlignJustify, Bullets, Numbering,
@@ -101,6 +102,10 @@ namespace aura::editor {
         [[nodiscard]] ui::Widget& View() const;
         [[nodiscard]] bool Modified() const;
     };
+
+    /// Modeles Aura Shell du menu Edition (syntaxe typee, templates, RAII).
+    [[nodiscard]] std::size_t SnippetCount();
+    [[nodiscard]] const char* SnippetLabel(std::size_t index);
 
     enum class DialogKind : std::uint8_t {
         None, Prompt, PageSetup, Table, Confirm, Info,
@@ -155,6 +160,14 @@ namespace aura::editor {
         [[nodiscard]] bool Enabled(Command command, std::int32_t argument) const;
         [[nodiscard]] bool Checked(Command command, std::int32_t argument) const;
         void RunActive(bool selection);
+        /// `compile(script)` : analyse stricte, ou ecriture du `.auc` voisin.
+        void CompileActive(bool write);
+        /// Insere le modele Aura `index` (voir AURA_SNIPPETS dans app.cpp).
+        void InsertSnippet(std::size_t index);
+        /// Ctrl+Espace : complete le mot sous le curseur (shell::Complete).
+        void CompleteCode();
+        /// Noms declares dans le script ouvert, puis ceux de la session.
+        static void ListFileSymbols(void* context, void (*add)(void*, StringView, int), void* add_context);
         void SubmitShell(StringView line);
         void EndOutputLine();
         void SendSecret(StringView secret, bool cancelled);

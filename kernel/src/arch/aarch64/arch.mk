@@ -65,8 +65,11 @@ GIC ?= 2
 ARCH_QEMU_MACHINE := -machine virt,gic-version=$(GIC) -cpu cortex-a72 -m 128
 # La machine `virt` n'a pas de sortie graphique : la console est le port serie.
 ARCH_QEMU_DISPLAY := -display sdl
-ARCH_QEMU_AUDIO   :=
-ARCH_QEMU_AUDIO_TEST :=
+# Sortie audio paravirtualisee, commune aux deux machines `virt`. Le
+# controleur AC'97 n'existe pas sur ces cibles ; virtio-sound est le chemin
+# portable, et il exerce la meme façade que HDA.
+ARCH_QEMU_AUDIO   := -audiodev $(AUDIO_BACKEND),id=auraaudio -device virtio-sound-device,audiodev=auraaudio
+ARCH_QEMU_AUDIO_TEST := -audiodev none,id=auraaudio -device virtio-sound-device,audiodev=auraaudio
 ARCH_QEMU_I2C     :=
 ARCH_QEMU_TEST    := -no-reboot
 

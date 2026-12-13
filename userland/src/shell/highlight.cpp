@@ -64,9 +64,22 @@ namespace {
             }
         };
 
+        // Contexte de type : apres `:` ou `->` (annotation), y compris apres
+        // un mot de pointeur (`: own Point`), et entre les chevrons d'un
+        // template (`max<T: comparable>`, `Boite<int>`).
+        bool expect_type = false;
+        std::size_t generic_depth = 0;
+
         std::size_t index = 0;
         while (index < source.Size()) {
             const char character = source[index];
+            const bool blank = character == ' ' || character == '\t';
+            if (!blank && !IsIdentifierStart(character)) {
+                // Tout lexeme autre qu'un nom clot l'attente d'un type ; `:`
+                // et `->` la rouvrent plus bas.
+                expect_type = false;
+            }
+            if (character == '\n') generic_depth = 0;
 
             if (character == '#' ||
                 (character == '/' && index + 1 < source.Size() && source[index + 1] == '/')) {
@@ -113,17 +126,46 @@ namespace {
                 continue;
             }
             if (IsDigit(character)) {
+                // Memes formes que le lexer : 0x2A, 0b101, 1_000, 1.5, 6.02e+23.
                 const std::size_t start = index;
-                if (character == '0' && index + 1 < source.Size() &&
-                    (source[index + 1] == 'x' || source[index + 1] == 'X')) {
+                const char prefix = index + 1 < source.Size() ? source[index + 1] : '\0';
+                if (character == '0' && (prefix == 'x' || prefix == 'X' || prefix == 'b' || prefix == 'B')) {
                     index += 2;
+                    while (index < source.Size() &&
+                           (IsDigit(source[index]) || (source[index] >= 'a' && source[index] <= 'f') ||
+                            (source[index] >= 'A' && source[index] <= 'F') || source[index] == '_')) {
+                        ++index;
+                    }
+                } else {
+                    while (index < source.Size() && (IsDigit(source[index]) || source[index] == '_')) ++index;
+                    // `1..2` reste une concatenation : le point precede un chiffre.
+                    if (index + 1 < source.Size() && source[index] == '.' && IsDigit(source[index + 1])) {
+                        ++index;
+                        while (index < source.Size() && (IsDigit(source[index]) || source[index] == '_')) ++index;
+                    }
+                    if (index < source.Size() && (source[index] == 'e' || source[index] == 'E')) {
+                        std::size_t at = index + 1;
+                        if (at < source.Size() && (source[at] == '+' || source[at] == '-')) ++at;
+                        if (at < source.Size() && IsDigit(source[at])) {
+                            index = at;
+                            while (index < source.Size() && IsDigit(source[index])) ++index;
+                        }
+                    }
                 }
-                while (index < source.Size() &&
-                       (IsDigit(source[index]) || (source[index] >= 'a' && source[index] <= 'f') ||
-                        (source[index] >= 'A' && source[index] <= 'F'))) {
-                    ++index;
+                // Un nom colle a un nombre (`12ab`) est une erreur du lexer.
+                const std::size_t end = index;
+                if (index < source.Size() && IsIdentifierStart(source[index])) {
+                    while (index < source.Size() && IsIdentifier(source[index])) ++index;
                 }
-                mark(start, index - start, SyntaxStyle::Number);
+                mark(start, end - start, SyntaxStyle::Number);
+                if (index > end) mark(end, index - end, SyntaxStyle::Error);
+                continue;
+            }
+            if (character == '@' && index + 1 < source.Size() && IsIdentifierStart(source[index + 1])) {
+                // Attribut de declaration : @text.
+                const std::size_t start = index++;
+                while (index < source.Size() && IsIdentifier(source[index])) ++index;
+                mark(start, index - start, SyntaxStyle::Keyword);
                 continue;
             }
             if (character == '$') {
@@ -138,8 +180,15 @@ namespace {
                 const StringView word = source.Sub(start, index - start);
                 const char after = NextSignificant(source, index);
                 const char before = PreviousSignificant(source, start);
+                const bool pointer_word = word == StringView{"own"} || word == StringView{"share"} ||
+                                          word == StringView{"weak"} || word == StringView{"ref"};
+                const bool type_context = expect_type || generic_depth > 0;
                 SyntaxStyle style = SyntaxStyle::Plain;
-                if (before != '.' && IsLiteralKeyword(word)) {
+                if (type_context && before != '.' && after != '(' &&
+                    (IsTypeName(word) || IsConceptName(word))) {
+                    // `fn` et `nil` sont aussi des types : `f: fn`, `-> nil`.
+                    style = SyntaxStyle::Type;
+                } else if (before != '.' && IsLiteralKeyword(word)) {
                     style = SyntaxStyle::Literal;
                 } else if (before != '.' && IsKeyword(word)) {
                     style = SyntaxStyle::Keyword;
@@ -151,6 +200,36 @@ namespace {
                     style = SyntaxStyle::Type;
                 }
                 mark(start, index - start, style);
+                // `: own Point` : le type suit le mot de pointeur.
+                expect_type = expect_type && pointer_word;
+                continue;
+            }
+            if (character == '-' && index + 1 < source.Size() && source[index + 1] == '>') {
+                // Type de retour : `fn f() -> int`.
+                mark(index, 2, SyntaxStyle::Operator);
+                index += 2;
+                expect_type = true;
+                continue;
+            }
+            if (character == '<' && index > 0 && IsIdentifier(source[index - 1]) && index + 1 < source.Size() &&
+                (IsIdentifierStart(source[index + 1]) || source[index + 1] == '>')) {
+                // Chevron colle a un nom : parametres ou arguments de template.
+                // `a < b` (avec blancs) reste une comparaison.
+                ++generic_depth;
+                mark(index, 1, SyntaxStyle::Bracket);
+                ++index;
+                continue;
+            }
+            if (character == '>' && generic_depth > 0) {
+                --generic_depth;
+                mark(index, 1, SyntaxStyle::Bracket);
+                ++index;
+                continue;
+            }
+            if (character == ':' && !(index + 1 < source.Size() && source[index + 1] == '=')) {
+                mark(index, 1, SyntaxStyle::Operator);
+                ++index;
+                expect_type = true;
                 continue;
             }
             if (IsOpening(character)) {

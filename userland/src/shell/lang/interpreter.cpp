@@ -101,6 +101,8 @@ bool FindBuiltin(aura::kernel::lib::StringView name, Builtin& builtin) {
 }
 
 Interpreter::Interpreter() : m_lexer(aura::kernel::lib::StringView{}, m_names) {
+    // Moteur par defaut : code machine si l'architecture en a un.
+    m_engine = NativeArchitecture() != nullptr ? ExecutionEngine::Native : ExecutionEngine::Bytecode;
     Reset();
 }
 
@@ -367,7 +369,9 @@ bool Interpreter::Help(const Value* arguments, std::size_t count, Value& result)
             }
             ValueKind cast = ValueKind::Nil;
             if (topic.Empty() && CastTarget(static_cast<Builtin>(arguments[0].index), cast)) {
-                topic = aura::kernel::lib::StringView{NumberKindName(cast)};
+                // Une seule fiche decrit toutes les conversions numeriques.
+                (void)cast;
+                topic = aura::kernel::lib::StringView{"int8"};
             }
         }
     }

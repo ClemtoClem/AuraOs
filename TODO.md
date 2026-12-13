@@ -215,9 +215,10 @@
   - [x] Diaporama des images BMP du répertoire, précédent/suivant/molette.
   - [x] Image d'exemple générée dans `/tmp/aura.bmp` au premier lancement.
   - [x] Audio/vidéo reconnus et affichés avec la limite « backend absent ».
+  - [x] Lecture WAV par le mélangeur userland (`Sound`, `Mixer`, `Pump`).
   - [x] Tests `media.bmp_2x2`, `media.bmp_invalide`,
         `app.registre_multimedia`.
-  - [ ] Décodeurs PNG/JPEG, audio et vidéo réels (backend noyau absent).
+  - [ ] Décodeurs PNG/JPEG et audio compressé (FLAC, MP3, Opus, AAC).
   - [ ] Lecture des fichiers depuis l'explorateur et les associations.
 
 - [~] **4.2 septies Application Explorateur** (`dev/app-explorer`)
@@ -230,6 +231,24 @@
   - [ ] Renommage avec saisie de nom et glisser-déposer.
   - [ ] Test automatisé du format TAR (les opérations sont vérifiées en QEMU).
   - [ ] Compression gzip/zip.
+
+- [x] **4.2 octies Pile audio**
+  - [x] Façade noyau multi-backends : AC'97, Intel HDA et virtio-sound.
+  - [x] HDA : CORB/RIRB, énumération des widgets, chemin DAC → pin, BDL.
+  - [x] virtio-sound : files control/tx, PCM 48 kHz S16, reprise après stop.
+  - [x] AC'97 : volume maître/PCM et registre VRA corrigé.
+  - [x] Volume matériel (`AudioSetVolume`, `AudioGetVolume`) et nom du
+        contrôleur dans `AudioInfo`.
+  - [x] Bibliothèque userland : math Q15, formats U8/S8/S16/S32/F32,
+        rééchantillonneur linéaire et sinc, `AudioStream`, `Sound`.
+  - [x] Mélangeur multipiste : 32 pistes, 8 groupes, volume, pan, 3D simple,
+        fondus, boucles, callbacks et API canaux.
+  - [x] Effets fournis : écho, trémolo, saturation et biquad.
+  - [x] Tests `audio.*` et `syscall.audio_pcm` sur x86_64, AArch64 et RISC-V.
+  - [ ] Capture audio (ADC HDA/AC'97).
+  - [ ] USB Audio Class (dépend d'une pile xHCI/EHCI).
+  - [ ] Sound Blaster 16 (DMA ISA 8237).
+  - [ ] Décodeurs compressés avec tests de référence.
 
 - [x] **4.3 Rendu SDL3 et layout dynamique**
   - [x] `gfx::Surface` et `gfx::Texture` (couleur/alpha mod, blend, filtre).
