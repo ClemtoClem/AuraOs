@@ -4,7 +4,7 @@
 
 #include "memory/sync/lock_guard.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 namespace {
 
@@ -275,4 +275,4 @@ Order BuddyAllocator::LargestFreeOrder() const {
     return MAX_ORDER + 1;
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

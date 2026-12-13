@@ -6,7 +6,7 @@
 
 #include "hal/interrupt.hpp"
 
-namespace kernel {
+namespace aura::kernel {
 
     /**
      * @brief Afficher un message d'erreur fatale puis arreter definitivement le CPU.
@@ -21,13 +21,13 @@ namespace kernel {
     [[noreturn]]
     void PanicFrame(const char* reason, const HAL::Interrupt::Frame& frame);
 
-} /* namespace kernel */
+} /* namespace aura::kernel */
 
 /// Verification d'invariant : declenche un Panic si `condition` est fausse.
 #define KERNEL_ASSERT(condition)                                              \
     do {                                                                      \
         if (!(condition)) {                                                   \
-            ::kernel::Panic("Assertion echouee : %s (%s:%d)",                 \
+            ::aura::kernel::Panic("Assertion echouee : %s (%s:%d)",                 \
                             #condition, __FILE__, __LINE__);                  \
         }                                                                     \
     } while (false)

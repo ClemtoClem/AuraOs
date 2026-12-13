@@ -41,7 +41,7 @@
 #include "memory/pma/zone.hpp"
 #include "memory/vmm/page_table.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     // `DmaDirection` vit désormais dans `iommu_types.hpp` : le sens du transfert
     // ne détermine pas seulement l'entretien de cache, il détermine aussi les
@@ -238,4 +238,4 @@ namespace kernel::memory {
     MemoryStatus InitialiseDma(PhysicalMemoryManager& frames);
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

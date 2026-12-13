@@ -36,7 +36,7 @@ namespace {
      */
     void OnSoftwareInterrupt(const HAL::Interrupt::Frame&) {
         RISCV_CLEAR_CSR("sip", SIE_SSIE);
-        kernel::ServiceIpi();
+        aura::kernel::ServiceIpi();
     }
 
 } /* namespace */
@@ -47,8 +47,8 @@ bool Smp::Prepare() {
     return SBI::ProbeExtension(EXTENSION_HSM);
 }
 
-bool Smp::Start(kernel::HardwareCpuId hardware, kernel::memory::PhysicalAddress entry,
-                kernel::memory::VirtualAddress stack_top) {
+bool Smp::Start(aura::kernel::HardwareCpuId hardware, aura::kernel::memory::PhysicalAddress entry,
+                aura::kernel::memory::VirtualAddress stack_top) {
     // `opaque` est rendu tel quel dans a1 : c'est par lui que le hart réveillé
     // apprend où est sa pile, avant d'avoir de quoi la chercher.
     const auto result = SBI::Call(EXTENSION_HSM, HSM_HART_START, hardware.Value(),
@@ -56,10 +56,10 @@ bool Smp::Start(kernel::HardwareCpuId hardware, kernel::memory::PhysicalAddress 
     return result.error == 0;
 }
 
-kernel::memory::PhysicalAddress Smp::Trampoline() {
+aura::kernel::memory::PhysicalAddress Smp::Trampoline() {
     // Le noyau est projeté à l'identique : l'adresse du symbole est aussi son
     // adresse physique, la seule que le firmware sache honorer.
-    return kernel::memory::PhysicalAddress{
+    return aura::kernel::memory::PhysicalAddress{
         reinterpret_cast<std::uint64_t>(&riscv64_secondary_entry)};
 }
 
@@ -73,14 +73,14 @@ bool Smp::InitialiseIpi() {
     return HAL::Interrupt::Register(SOFTWARE_VECTOR, &OnSoftwareInterrupt);
 }
 
-void Smp::SendIpi(kernel::HardwareCpuId target) {
+void Smp::SendIpi(aura::kernel::HardwareCpuId target) {
     // Le masque est relatif à `base` : un seul bit, décalé de zéro, désigne
     // exactement le hart visé.
     (void)SBI::Call(EXTENSION_IPI, IPI_SEND, 1ull, target.Value());
 }
 
-kernel::HardwareCpuId Smp::CurrentHardwareId() {
-    return kernel::HardwareCpuId{HAL::CPU::CoreId()};
+aura::kernel::HardwareCpuId Smp::CurrentHardwareId() {
+    return aura::kernel::HardwareCpuId{HAL::CPU::CoreId()};
 }
 
 } /* namespace riscv64 */

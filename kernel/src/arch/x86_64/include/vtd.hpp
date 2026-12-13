@@ -66,7 +66,7 @@ namespace x86_64::Vtd {
      * `constexpr`, donc en mémoire morte : aucune initialisation à l'exécution,
      * et rien qu'une écriture errante puisse détourner.
      */
-    extern const kernel::memory::IommuOps OPS;
+    extern const aura::kernel::memory::IommuOps OPS;
     // --- Diagnostic, pour les tests et l'affichage d'amorçage ---
 /// Nombre d'unités réellement mises en service.
     [[nodiscard]] std::size_t UnitCount(void);

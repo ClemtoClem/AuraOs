@@ -47,7 +47,7 @@
 #include "memory/dma/dma_allocator.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::dev::virtio {
+namespace aura::kernel::dev::virtio {
 
     // ========================================================================
     // CONSTANTES DE LA SPÉCIFICATION
@@ -60,6 +60,8 @@ namespace kernel::dev::virtio {
         inline constexpr std::uint32_t BLOCK   = 2;
         inline constexpr std::uint32_t CONSOLE = 3;
         inline constexpr std::uint32_t ENTROPY = 4;
+        inline constexpr std::uint32_t GPU     = 16;
+        inline constexpr std::uint32_t INPUT   = 18;
     } // namespace DeviceType
 
     /// Bits du registre d'état (§2.1).
@@ -123,6 +125,11 @@ namespace kernel::dev::virtio {
 
         /// Lit l'espace de configuration propre au type de périphérique.
         [[nodiscard]] virtual std::uint32_t ReadConfig32(std::uint32_t offset) = 0;
+        [[nodiscard]] virtual std::uint8_t  ReadConfig8(std::uint32_t offset)  = 0;
+        /// Écrit dans l'espace de configuration (sélecteurs de virtio-input,
+        /// acquittement des événements de virtio-gpu).
+        virtual void WriteConfig32(std::uint32_t offset, std::uint32_t value) = 0;
+        virtual void WriteConfig8(std::uint32_t offset, std::uint8_t value)   = 0;
 
         /**
          * @brief Rend le périphérique apte à émettre du DMA.
@@ -197,7 +204,10 @@ namespace kernel::dev::virtio {
         constexpr Activation() = default;
         Activation(const Activation&)            = delete;
         Activation& operator=(const Activation&) = delete;
-        Activation(Activation&& other) noexcept : m_transport(other.m_transport) { other.m_transport = nullptr; }
+        Activation(Activation&& other) noexcept
+            : m_transport(other.m_transport), m_features(other.m_features) {
+            other.m_transport = nullptr;
+        }
         Activation& operator=(Activation&& other) noexcept;
         ~Activation();
 
@@ -268,6 +278,27 @@ namespace kernel::dev::virtio {
 
         [[nodiscard]] std::uint16_t Size() const { return m_size; }
 
+        // --------------------------------------------------------------
+        // Mode réception (files d'événements)
+        // --------------------------------------------------------------
+        // Le périphérique remplit des tampons à son rythme : ils sont armés
+        // d'avance, un descripteur chacun, puis récupérés sans attendre et
+        // réarmés. Une file sert soit `Submit`, soit ce mode, jamais les deux.
+
+        /// Arme un tampon inscriptible par le périphérique dans le descripteur
+        /// `slot` (< Size) et le publie.
+        [[nodiscard]] DeviceStatus Arm(std::uint16_t slot, const Segment& buffer);
+
+        /// Prend le prochain tampon rendu, sans attendre.
+        /// @returns `false` si le périphérique n'a rien rendu.
+        [[nodiscard]] bool Reap(std::uint16_t& slot, std::uint32_t& written);
+
+        /// Republie un descripteur déjà armé, après lecture de son contenu.
+        void Rearm(std::uint16_t slot);
+
+        /// Prévient le périphérique des tampons republiés.
+        void Kick();
+
         /// Public pour `Box::TryMake` ; passer par `Create`.
         Virtqueue(Transport& transport, std::uint16_t index) : m_transport(&transport), m_index(index) {}
 
@@ -297,4 +328,4 @@ namespace kernel::dev::virtio {
         memory::Spinlock  m_lock;
     };
 
-} // namespace kernel::dev::virtio
+} // namespace aura::kernel::dev::virtio

@@ -5,7 +5,7 @@
 #include "memory/dma/dma_allocator.hpp"
 #include "memory/dma/iommu.hpp"
 
-namespace kernel::dev::virtio {
+namespace aura::kernel::dev::virtio {
 
 namespace {
 
@@ -298,6 +298,29 @@ std::uint32_t PciTransport::ReadConfig32(std::uint32_t offset) {
     return m_device_config.At<std::uint32_t>(offset).Read();
 }
 
+std::uint8_t PciTransport::ReadConfig8(std::uint32_t offset) {
+    if (!m_device_config.IsValid() || offset + 1 > m_device_config.Bytes()) {
+        return 0;
+    }
+    return m_device_config.At<std::uint8_t>(offset).Read();
+}
+
+void PciTransport::WriteConfig32(std::uint32_t offset, std::uint32_t value) {
+    if (!m_device_config.IsValid() || offset + 4 > m_device_config.Bytes()) {
+        return;
+    }
+    m_device_config.At<std::uint32_t>(offset).Write(value);
+    m_device_config.Barrier();
+}
+
+void PciTransport::WriteConfig8(std::uint32_t offset, std::uint8_t value) {
+    if (!m_device_config.IsValid() || offset + 1 > m_device_config.Bytes()) {
+        return;
+    }
+    m_device_config.At<std::uint8_t>(offset).Write(value);
+    m_device_config.Barrier();
+}
+
 std::uint32_t PciTransport::ConfigGeneration() {
     return m_common.At<std::uint8_t>(CONFIG_GENERATION).Read();
 }
@@ -345,4 +368,4 @@ void PciTransport::DisableDma() {
     m_attached_to_iommu = false;
 }
 
-} // namespace kernel::dev::virtio
+} // namespace aura::kernel::dev::virtio

@@ -28,7 +28,7 @@
 #include "memory/pma/physical_allocator.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Pile de trames libres.
@@ -89,4 +89,4 @@ namespace kernel::memory {
     static_assert(PhysicalAllocator<FreeListAllocator>, "FreeListAllocator doit satisfaire le contrat commun");
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

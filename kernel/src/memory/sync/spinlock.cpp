@@ -1,6 +1,6 @@
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 namespace {
 
@@ -19,4 +19,4 @@ void RunSpinHook() {
     }
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

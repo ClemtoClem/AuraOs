@@ -28,18 +28,18 @@ namespace x86_64 {
     public:
         [[nodiscard]] static bool Prepare();
 
-        [[nodiscard]] static bool Start(kernel::HardwareCpuId hardware,
-                                        kernel::memory::PhysicalAddress entry,
-                                        kernel::memory::VirtualAddress stack_top);
+        [[nodiscard]] static bool Start(aura::kernel::HardwareCpuId hardware,
+                                        aura::kernel::memory::PhysicalAddress entry,
+                                        aura::kernel::memory::VirtualAddress stack_top);
 
-        [[nodiscard]] static kernel::HardwareCpuId CurrentHardwareId();
+        [[nodiscard]] static aura::kernel::HardwareCpuId CurrentHardwareId();
 
-        [[nodiscard]] static kernel::memory::PhysicalAddress Trampoline();
+        [[nodiscard]] static aura::kernel::memory::PhysicalAddress Trampoline();
 
         // --- Interruptions inter-processeurs ---
 
         [[nodiscard]] static bool InitialiseIpi();
-        static void               SendIpi(kernel::HardwareCpuId target);
+        static void               SendIpi(aura::kernel::HardwareCpuId target);
 
         /// Page basse ou le trampoline est recopie. Doit tenir sous 1 Mio.
         static constexpr std::uint64_t TRAMPOLINE_ADDRESS = 0x8000;

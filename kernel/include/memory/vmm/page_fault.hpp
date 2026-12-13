@@ -14,7 +14,7 @@
 
 #include "memory/core/address.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     // Nature de l'accès qui a fait fauter.
     enum class AccessType : std::uint8_t {
@@ -52,4 +52,4 @@ namespace kernel::memory {
     const char* Describe(AccessType access);
     const char* Describe(FaultReason reason);
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

@@ -41,7 +41,7 @@
 #include "memory/core/address.hpp"
 #include "memory/core/range.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     // Nombre maximal de nœuds pris en charge par cette compilation.
     inline constexpr std::size_t MAX_NODES = HAL::MAX_NUMA_NODES;
@@ -208,4 +208,4 @@ namespace kernel::memory {
     [[nodiscard]] NumaTopology& Numa();
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

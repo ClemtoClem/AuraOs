@@ -38,7 +38,7 @@
 #include "memory/heap/slab.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     template <PageSource Source, typename LockPolicy = IrqSpinlock>
     class KernelHeap {
@@ -200,4 +200,4 @@ namespace kernel::memory {
     [[nodiscard]] bool IsHeapReady();
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

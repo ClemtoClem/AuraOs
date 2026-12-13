@@ -31,7 +31,7 @@
 
 #include "arch/current.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     // --- Alignement d'entiers ---
     //
@@ -262,4 +262,4 @@ namespace kernel::memory {
     }
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

@@ -39,7 +39,7 @@ namespace arch {
     // Le contrat est vérifié ici, une fois pour toutes : un backend incomplet
     // produit une erreur à cet endroit précis, et non une cascade
     // d'instanciations illisibles au premier appel.
-    static_assert(kernel::memory::HardwarePaging<Paging>,
+    static_assert(aura::kernel::memory::HardwarePaging<Paging>,
                   "Le backend de pagination ne satisfait pas le contrat HardwarePaging.");
 
 }

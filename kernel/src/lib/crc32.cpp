@@ -2,7 +2,7 @@
 
 #include "arch/current_crc32.hpp"
 
-namespace kernel::lib {
+namespace aura::kernel::lib {
 
 namespace {
 
@@ -114,4 +114,4 @@ std::uint32_t Crc32Software(const void* data, std::size_t length) {
     return Crc32Finish(Crc32SoftwareUpdate(CRC32_SEED, data, length));
 }
 
-} /* namespace kernel::lib */
+} /* namespace aura::kernel::lib */

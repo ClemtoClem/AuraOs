@@ -18,7 +18,7 @@
 
 #include "dev/error.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     /// Ce que la mise en service a trouvé, pour le journal d'amorçage.
     struct DeviceSummary {
@@ -46,4 +46,4 @@ namespace kernel::dev {
 
     [[nodiscard]] DeviceSummary Summarise();
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

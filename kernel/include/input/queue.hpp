@@ -21,12 +21,12 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "input/event.hpp"
+#include "input/raw.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::input {
+namespace aura::kernel::input {
 
-    inline constexpr std::size_t EVENT_CAPACITY = 64;
+    inline constexpr std::size_t EVENT_CAPACITY = 128;
 
     class EventQueue {
     public:
@@ -36,17 +36,17 @@ namespace kernel::input {
         EventQueue& operator=(const EventQueue&) = delete;
 
         /// Depuis un gestionnaire d'interruption.
-        bool Push(const Event& event);
+        bool Push(const RawEvent& event);
 
         /// Depuis le userland. `false` si la file est vide.
-        [[nodiscard]] bool Pop(Event& event);
+        [[nodiscard]] bool Pop(RawEvent& event);
 
         [[nodiscard]] std::size_t Count() const;
         [[nodiscard]] std::uint64_t Dropped() const;
 
     private:
         mutable memory::IrqSpinlock m_lock;
-        Event m_events[EVENT_CAPACITY]{};
+        RawEvent m_events[EVENT_CAPACITY]{};
         std::size_t m_head = 0;
         std::size_t m_tail = 0;
         std::size_t m_count = 0;
@@ -56,4 +56,4 @@ namespace kernel::input {
     /// File globale, celle que les pilotes d'entree alimentent.
     [[nodiscard]] EventQueue& Events();
 
-} /* namespace kernel::input */
+} /* namespace aura::kernel::input */

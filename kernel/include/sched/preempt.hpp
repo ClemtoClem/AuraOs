@@ -13,7 +13,7 @@
  * (`iretq`, `eret`, `sret`). `OnInterruptReturn` y est appelé.
  */
 
-namespace kernel::sched {
+namespace aura::kernel::sched {
 
     /**
      * @brief Commuter vers un autre fil si un tick l'a demandé.
@@ -33,4 +33,4 @@ namespace kernel::sched {
     void OnInterruptReturn();
 
 }
- // namespace kernel::sched
+ // namespace aura::kernel::sched

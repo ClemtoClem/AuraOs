@@ -26,12 +26,13 @@
 #include "cpu/statistics.hpp"
 #include "hal/cpu.hpp"
 #include "hal/thread.hpp"
+#include "hal/timer.hpp"
 #include "memory/sync/lock_guard.hpp"
 #include "memory/sync/spinlock.hpp"
 #include "sched/policy.hpp"
 #include "sched/thread.hpp"
 
-namespace kernel::sched {
+namespace aura::kernel::sched {
 
     /**
      * @brief Ordonnanceur d'un cœur.
@@ -134,6 +135,52 @@ namespace kernel::sched {
         }
 
         /**
+         * @brief Endort le fil courant jusqu'à l'échéance `wake_ms`.
+         *
+         * Le fil quitte la file : il ne consomme plus rien jusqu'à ce que le
+         * battement de ce cœur constate l'échéance et le remette en file. Une
+         * attente active (`HLT` en boucle) garderait au contraire le cœur
+         * pendant tout son quantum — quarante millisecondes —, et chaque
+         * service « endormi » retarderait d'autant ceux qui ont du travail.
+         *
+         * @returns `false` si le fil ne peut pas dormir ainsi (fil de repos,
+         *          liste pleine) : l'appelant attend alors autrement.
+         */
+        bool SleepUntil(std::uint64_t wake_ms) {
+            if (!m_ready) {
+                return false;
+            }
+            const HAL::CPU::InterruptGuard critique;
+            Thread* previous = m_current;
+            if (previous == nullptr || previous == m_idle) {
+                return false;
+            }
+            {
+                const memory::LockGuard guard(m_lock);
+                if (m_sleeper_count == MAX_SLEEPERS) {
+                    return false;
+                }
+                previous->wake_ms = wake_ms;
+                previous->SetState(ThreadState::Sleeping);
+                m_sleepers[m_sleeper_count++] = previous;
+            }
+            // Le fil n'est plus `Running` : l'élection ne le remet pas en file.
+            Thread* next = Elect(previous);
+            if (next == nullptr) {
+                next = m_idle;
+            }
+            next->SetState(ThreadState::Running);
+            next->NoteRun();
+            next->ResetQuantum();
+            m_current      = next;
+            m_need_resched = false;
+            ++m_switches;
+            cpu::NoteContextSwitch();
+            HAL::Thread::SwitchContext(&previous->Context(), &next->Context());
+            return true;
+        }
+
+        /**
          * @brief Termine le fil courant et bascule définitivement ailleurs.
          * 
          * Ne revient jamais. Le fil terminé n'est pas remis en file, et sa pile
@@ -181,6 +228,11 @@ namespace kernel::sched {
             }
 
             ++m_ticks;
+            if (m_sleeper_count != 0 && WakeSleepers()) {
+                // Un fil réveillé (souvent interactif : entrée, affichage) ne
+                // doit pas attendre la fin du quantum d'un fil de calcul.
+                m_need_resched = true;
+            }
 
             // Le fil de repos ne consomme pas de quantum : il ne rend la main
             // que lorsqu'un vrai fil redevient prêt. Le soumettre à la politique
@@ -220,6 +272,7 @@ namespace kernel::sched {
         [[nodiscard]] bool
           IsReady() const { return m_ready; }
         [[nodiscard]] std::size_t   ReadyCount() const { return m_policy.ReadyCount(); }
+        [[nodiscard]] std::size_t   SleeperCount() const { return m_sleeper_count; }
         [[nodiscard]] std::uint64_t SwitchCount() const { return m_switches; }
         [[nodiscard]] std::uint64_t TickCount() const { return m_ticks; }
         [[nodiscard]] bool
@@ -228,6 +281,27 @@ namespace kernel::sched {
         void RequestReschedule() { m_need_resched = true; }
 
     private:
+        /// Remet en file les fils dont l'échéance est passée. @returns `true`
+        /// si au moins un fil a été réveillé.
+        bool WakeSleepers() {
+            const std::uint64_t now = HAL::Timer::UptimeMs();
+            const memory::LockGuard guard(m_lock);
+            bool woken = false;
+            std::size_t index = 0;
+            while (index < m_sleeper_count) {
+                Thread* sleeper = m_sleepers[index];
+                if (sleeper->wake_ms > now) {
+                    ++index;
+                    continue;
+                }
+                m_policy.Enqueue(*sleeper);  // Sleeping -> Ready
+                m_sleepers[index] = m_sleepers[--m_sleeper_count];
+                m_sleepers[m_sleeper_count] = nullptr;
+                woken = true;
+            }
+            return woken;
+        }
+
         /**
          * @brief Choisit le prochain fil, en remettant @p previous en file.
          * 
@@ -266,13 +340,16 @@ namespace kernel::sched {
         Thread*  m_current = nullptr;
         Thread*  m_idle    = nullptr;
 
-        bool
-     m_ready        = false;
-        bool
-     m_need_resched = false;
+        bool m_ready        = false;
+        bool m_need_resched = false;
 
         std::uint64_t m_switches = 0;
         std::uint64_t m_ticks    = 0;
+
+        /// Fils endormis sur ce cœur, sans ordre : ils sont peu nombreux.
+        static constexpr std::size_t MAX_SLEEPERS = 64;
+        Thread*     m_sleepers[MAX_SLEEPERS]{};
+        std::size_t m_sleeper_count = 0;
 
         mutable memory::IrqSpinlock m_lock;
     };
@@ -281,4 +358,4 @@ namespace kernel::sched {
     using Scheduler = LocalScheduler<PriorityRoundRobin>;
 
 }
- // namespace kernel::sched
+ // namespace aura::kernel::sched

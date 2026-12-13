@@ -3,7 +3,7 @@
 #include "kernel/memory.hpp"
 #include "lib/contract.hpp"
 
-namespace kernel::lib::storage {
+namespace aura::kernel::lib::storage {
 
 namespace {
 
@@ -69,4 +69,4 @@ std::size_t ByteSize(std::size_t count, std::size_t element_size, const char* wh
     return count * element_size;
 }
 
-} /* namespace kernel::lib::storage */
+} /* namespace aura::kernel::lib::storage */

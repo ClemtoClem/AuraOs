@@ -19,7 +19,7 @@ namespace arch {
 
 namespace {
 
-    using kernel::memory::IommuOps;
+    using aura::kernel::memory::IommuOps;
 
     constexpr const IommuOps* CANDIDATES[] = {
         &::x86_64::Vtd::OPS,

@@ -30,38 +30,30 @@
 
 #include "lib/result.hpp"
 
-namespace kernel::Console {
+namespace aura::kernel::Console {
 
-    enum class ConsoleError : std::uint8_t {
-        /// Aucun périphérique de sortie n'a pu être mis en service.
-        NoOutput,
-/// La console n'a pas encore été initialisée.
-        NotInitialised,
-/// L'opération exige un écran texte ; cette machine n'en a pas.
-        NoTextMatrix,
-/// Position ou dimension hors des bornes de l'écran.
-        OutOfBounds,
-/// Argument nul, vide ou hors du domaine attendu.
-        InvalidArgument,
-/// Octets ne formant pas une séquence UTF-8 valide.
-        InvalidUtf8,
-/// Séquence d'échappement tronquée ou mal formée.
-        MalformedSequence,
-/// Le point de code n'a aucune représentation sur cette sortie, pas même
-/// un substitut.
-        UnsupportedGlyph,
-/// La file d'émission ne s'est jamais vidée ; le caractère est perdu.
-        TransmitTimeout,
-    };
+	enum class ConsoleError : std::uint8_t {
+		NoOutput,				/// Aucun périphérique de sortie n'a pu être mis en service.
+		NotInitialised,			/// La console n'a pas encore été initialisée.
+		NoTextMatrix,			/// L'opération exige un écran texte ; cette machine n'en a pas.
+		OutOfBounds,			/// Position ou dimension hors des bornes de l'écran.
+		InvalidArgument,		/// Argument nul, vide ou hors du domaine attendu.
+		InvalidUtf8,			/// Octets ne formant pas une séquence UTF-8 valide.
+		MalformedSequence,		/// Séquence d'échappement tronquée ou mal formée.
+		UnsupportedGlyph,		/// Le point de code n'a aucune représentation sur cette sortie, pas même un substitut.
+		TransmitTimeout,		/// La file d'émission ne s'est jamais vidée ; le caractère est perdu.
+	};
 
-    /// Message lisible, pour les diagnostics et les paniques.
-    [[nodiscard]] const char* Describe(ConsoleError error);
-    /// Raccourci : la quasi-totalité du module rend cette forme.
-    template <typename T>
-    using ConsoleResult = lib::Result<T, ConsoleError>;
+	/// Message lisible, pour les diagnostics et les paniques.
+	[[nodiscard]] const char* Describe(ConsoleError error);
 
-    /// La dernière erreur rencontrée par un chemin d'écriture qui ne la rend pas.
-    [[nodiscard]] lib::Option<ConsoleError> LastError(void);
-    /// Oublie la dernière erreur retenue.
-    void ClearLastError(void);
-} /* namespace kernel::Console */
+	/// Raccourci : la quasi-totalité du module rend cette forme.
+	template <typename T>
+	using ConsoleResult = lib::Result<T, ConsoleError>;
+
+	/// La dernière erreur rencontrée par un chemin d'écriture qui ne la rend pas.
+	[[nodiscard]] lib::Option<ConsoleError> LastError(void);
+
+	/// Oublie la dernière erreur retenue.
+	void ClearLastError(void);
+} /* namespace aura::kernel::Console */

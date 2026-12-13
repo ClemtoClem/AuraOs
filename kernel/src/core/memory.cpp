@@ -124,20 +124,20 @@ int memcmp(const void* left, const void* right, std::size_t count) {
 // n'existe : le repli explicite vaut mieux qu'une faute silencieuse.
 
 void* malloc(std::size_t size) {
-    if (!kernel::memory::IsHeapReady()) {
+    if (!aura::kernel::memory::IsHeapReady()) {
         // Avant la mise en service du tas — donc avant même le gestionnaire de
         // mémoire physique — il n'y a rien à distribuer. Renvoyer nullptr est la
         // seule réponse honnête ; l'appelant doit le vérifier.
         return nullptr;
     }
-    return kernel::memory::Heap().Allocate(size);
+    return aura::kernel::memory::Heap().Allocate(size);
 }
 
 void free(void* pointer) {
-    if (pointer == nullptr || !kernel::memory::IsHeapReady()) {
+    if (pointer == nullptr || !aura::kernel::memory::IsHeapReady()) {
         return;
     }
-    kernel::memory::Heap().Deallocate(pointer);
+    aura::kernel::memory::Heap().Deallocate(pointer);
 }
 
 } /* extern "C" */
@@ -157,10 +157,10 @@ void* operator new[](std::size_t size) {
 }
 
 void* operator new(std::size_t size, std::align_val_t alignment) {
-    if (!kernel::memory::IsHeapReady()) {
+    if (!aura::kernel::memory::IsHeapReady()) {
         return nullptr;
     }
-    return kernel::memory::Heap().Allocate(size == 0 ? 1 : size,
+    return aura::kernel::memory::Heap().Allocate(size == 0 ? 1 : size,
                                            static_cast<std::size_t>(alignment));
 }
 

@@ -32,7 +32,7 @@ namespace arch {
      * @returns Un tableau de tables d'opérations, toutes en mémoire morte, ou
      *          `nullptr` si l'architecture n'en propose aucun.
      */
-    [[nodiscard]] const kernel::memory::IommuOps* const* IommuBackends(std::size_t& count);
+    [[nodiscard]] const aura::kernel::memory::IommuOps* const* IommuBackends(std::size_t& count);
 
 }
  // namespace arch

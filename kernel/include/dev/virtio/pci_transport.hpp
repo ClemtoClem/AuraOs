@@ -26,7 +26,7 @@
 #include "dev/virtio/virtio.hpp"
 #include "memory/mmio/mmio_mapping.hpp"
 
-namespace kernel::dev::virtio {
+namespace aura::kernel::dev::virtio {
 
     class PciTransport final : public DriverInstance, public Transport {
     public:
@@ -51,6 +51,9 @@ namespace kernel::dev::virtio {
                                                 memory::DeviceAddress device_area) override;
         void                        Notify(std::uint16_t index) override;
         [[nodiscard]] std::uint32_t ReadConfig32(std::uint32_t offset) override;
+        [[nodiscard]] std::uint8_t  ReadConfig8(std::uint32_t offset) override;
+        void WriteConfig32(std::uint32_t offset, std::uint32_t value) override;
+        void WriteConfig8(std::uint32_t offset, std::uint8_t value) override;
         [[nodiscard]] DeviceStatus  EnableDma() override;
         void                        DisableDma() override;
 
@@ -78,4 +81,4 @@ namespace kernel::dev::virtio {
 
     using PciTransportDriver = InstanceDriver<PciTransport>;
 
-} // namespace kernel::dev::virtio
+} // namespace aura::kernel::dev::virtio

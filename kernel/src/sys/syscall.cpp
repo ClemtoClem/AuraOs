@@ -1,11 +1,15 @@
 #include "sys/abi.hpp"
 
+#include "audio/audio.hpp"
 #include "dev/manager.hpp"
+#include "fs/store.hpp"
 #include "fs/vfs.hpp"
 #include "gfx/framebuffer.hpp"
 #include "hal/power.hpp"
 #include "hal/cpu.hpp"
 #include "hal/timer.hpp"
+#include "gfx/output.hpp"
+#include "input/input.hpp"
 #include "input/queue.hpp"
 #include "kernel/console.hpp"
 #include "kernel/string.hpp"
@@ -14,7 +18,7 @@
 #include "sched/runtime.hpp"
 #include "cpu/topology.hpp"
 
-namespace kernel::sys {
+namespace aura::kernel::sys {
 
 namespace {
 
@@ -106,6 +110,9 @@ namespace {
         if (info == nullptr) {
             return Result::Failure(Error::InvalidArgument);
         }
+        // Un affichage hote redimensionne (fenetre QEMU) est constate ici :
+        // le compositeur relit DisplayInfo regulierement.
+        gfx::Screen().PollBackend();
         if (!gfx::Screen().IsReady()) {
             return Result::Failure(Error::NotReady);
         }
@@ -132,6 +139,55 @@ namespace {
         return Result::Success();
     }
 
+    Result AudioInformation(const Args& args) {
+        auto* info = reinterpret_cast<AudioInfo*>(
+            static_cast<std::uintptr_t>(args.a0));
+        if (info == nullptr) {
+            return Result::Failure(Error::InvalidArgument);
+        }
+        *info = AudioInfo{};
+        const auto& device = audio::DeviceInfo();
+        info->sample_rate = device.sample_rate;
+        info->channels    = device.channels;
+        info->bits        = device.bits;
+        info->ready       = device.ready ? 1u : 0u;
+        CopyName(info->name, lib::StringView{device.name}, sizeof(info->name));
+        return Result::Success();
+    }
+
+    Result AudioPlayCall(const Args& args) {
+        if (args.a0 == 0 || args.a1 == 0 || args.a1 > 1024u * 1024u) {
+            return Result::Failure(Error::InvalidArgument);
+        }
+        const auto* pcm = reinterpret_cast<const std::int16_t*>(
+            static_cast<std::uintptr_t>(args.a0));
+        if (!audio::Play(pcm, static_cast<std::uint32_t>(args.a1))) {
+            return Result::Failure(Error::NotSupported);
+        }
+        return Result::Success();
+    }
+
+    Result AudioStopCall(const Args&) {
+        audio::Stop();
+        return Result::Success();
+    }
+
+    Result DisplaySetModeCall(const Args& args) {
+        if (args.a0 > 8192 || args.a1 > 8192) {
+            return Result::Failure(Error::InvalidArgument);
+        }
+        const auto mode = gfx::Screen().SetMode(
+            static_cast<std::uint32_t>(args.a0),
+            static_cast<std::uint32_t>(args.a1),
+            args.a2 == 0 ? 32u : static_cast<std::uint32_t>(args.a2));
+        if (mode.IsError()) {
+            return Result::Failure(mode.Error() == gfx::GfxError::NotImplemented
+                                       ? Error::NotSupported
+                                       : Error::InvalidArgument);
+        }
+        return Result::Success();
+    }
+
     Result DisplayPresentRegion(const Args& args) {
         const auto* pixels = reinterpret_cast<const void*>(
             static_cast<std::uintptr_t>(args.a0));
@@ -154,11 +210,13 @@ namespace {
     }
 
     Result InputPoll(const Args& args) {
-        auto* event = reinterpret_cast<input::Event*>(
+        auto* event = reinterpret_cast<input::RawEvent*>(
             static_cast<std::uintptr_t>(args.a0));
         if (event == nullptr) {
             return Result::Failure(Error::InvalidArgument);
         }
+        // Les pilotes sans interruption deposent leurs evenements maintenant.
+        input::PollDevices();
         return Result::Success(input::Events().Pop(*event) ? 1 : 0);
     }
 
@@ -177,9 +235,7 @@ namespace {
         process->TakeSnapshot(snapshot);
         record->pid = snapshot.id.Value();
         record->state = static_cast<std::uint32_t>(snapshot.state);
-        record->task_class = process->Thread() != nullptr
-                                 ? static_cast<std::uint32_t>(process->Thread()->Class())
-                                 : static_cast<std::uint32_t>(sched::TaskClass::Other);
+        record->task_class = static_cast<std::uint32_t>(process->TaskClass());
         record->exit_code = snapshot.exit_code;
         record->mailbox = static_cast<std::uint32_t>(snapshot.mailbox);
         CopyName(record->name, lib::StringView{snapshot.name}, sizeof(record->name));
@@ -187,9 +243,20 @@ namespace {
     }
 
     Result ProcessStop(const Args& args) {
-        proc::Process* process = proc::Processes().Find(
-            proc::Pid{static_cast<proc::Pid::ValueType>(args.a0)});
-        if (process == nullptr) {
+        const auto pid = proc::Pid{
+            static_cast<proc::Pid::ValueType>(args.a0)};
+        if (!pid.IsValid()) {
+            return Result::Failure(Error::InvalidArgument);
+        }
+        // `init` porte le PID 1 : l'arrêter emporterait la supervision et,
+        // avec elle, tous les services qu'elle redémarre. Les applications,
+        // elles, restent arrêtables librement.
+        if (pid.Value() == 1) {
+            return Result::Failure(Error::NotSupported);
+        }
+        proc::Process* process = proc::Processes().Find(pid);
+        if (process == nullptr || process->State() == proc::ProcessState::Exited ||
+            process->State() == proc::ProcessState::Failed) {
             return Result::Failure(Error::NotFound);
         }
         process->RequestStop();
@@ -208,7 +275,7 @@ namespace {
         if (milliseconds > 60000) {
             return Result::Failure(Error::InvalidArgument);
         }
-        HAL::Timer::SleepMs(milliseconds);
+        sched::SleepMs(milliseconds);
         return Result::Success();
     }
 
@@ -398,7 +465,7 @@ namespace {
             return Result::Failure(Error::InvalidArgument);
         }
         *stats = CpuStats{};
-        auto& topology = kernel::Topology();
+        auto& topology = aura::kernel::Topology();
         stats->count = static_cast<std::uint32_t>(topology.Count());
         stats->online = static_cast<std::uint32_t>(topology.OnlineCount());
         const std::size_t limit = topology.Count() < MAX_CPU_RECORDS
@@ -406,7 +473,7 @@ namespace {
                                       : MAX_CPU_RECORDS;
         for (std::size_t index = 0; index < limit; ++index) {
             const auto cpu = topology.GetCpu(
-                kernel::CpuId{static_cast<kernel::CpuId::ValueType>(index)});
+                aura::kernel::CpuId{static_cast<aura::kernel::CpuId::ValueType>(index)});
             if (cpu.IsNone()) {
                 continue;
             }
@@ -443,6 +510,79 @@ namespace {
         return Result::Failure(Error::NotSupported);
     }
 
+    Result OutputListCall(const Args& args) {
+        auto* info = reinterpret_cast<gfx::OutputInfo*>(static_cast<std::uintptr_t>(args.a1));
+        if (info == nullptr) {
+            return Result::Failure(Error::InvalidArgument);
+        }
+        // Les evenements de l'affichage hote (fenetre redimensionnee) sont
+        // constates ici aussi : le serveur d'affichage interroge cette liste.
+        gfx::Screen().PollBackend();
+        if (!gfx::OutputAt(static_cast<std::size_t>(args.a0), *info)) {
+            return Result::Success(0);
+        }
+        return Result::Success(static_cast<std::int64_t>(gfx::OutputGeneration()));
+    }
+
+    Result OutputConfigureCall(const Args& args) {
+        const auto* configuration =
+            reinterpret_cast<const gfx::DisplayConfiguration*>(static_cast<std::uintptr_t>(args.a0));
+        if (configuration == nullptr || configuration->count > gfx::MAX_OUTPUTS) {
+            return Result::Failure(Error::InvalidArgument);
+        }
+        return gfx::ConfigureOutputs(*configuration) ? Result::Success()
+                                                     : Result::Failure(Error::NotSupported);
+    }
+
+    Result FileRenameCall(const Args& args) {
+        lib::StringView from;
+        if (!Path(args, 0, 0, from)) {
+            return Result::Failure(Error::InvalidArgument);
+        }
+        if (args.a2 == 0 || args.a3 == 0 || args.a3 > MAX_PATH) {
+            return Result::Failure(Error::InvalidArgument);
+        }
+        const lib::StringView to{reinterpret_cast<const char*>(static_cast<std::uintptr_t>(args.a2)),
+                                 static_cast<std::size_t>(args.a3)};
+        const auto renamed = fs::VirtualFileSystem().Rename(from, to);
+        if (renamed.IsOk()) return Result::Success();
+        return Result::Failure(renamed.Error() == fs::FsError::NotFound ? Error::NotFound
+                                                                         : Error::Fault);
+    }
+
+    Result FileSyncCall(const Args& args) {
+        lib::StringView path;
+        if (!Path(args, 0, 0, path)) {
+            return Result::Failure(Error::InvalidArgument);
+        }
+        if (fs::IsPersistentPath(path)) {
+            if (fs::CommitPersistentStore().IsError()) return Result::Failure(Error::Fault);
+            return Result::Success(fs::PersistentStoreStatus().state == fs::StoreState::Volatile ? 0
+                                                                                                  : 1);
+        }
+        const auto attributes = fs::VirtualFileSystem().Stat(path);
+        if (attributes.IsError()) return Result::Failure(Error::NotFound);
+        // Un repertoire hors magasin (tmpfs) n'a rien a pousser.
+        if (attributes.Value().kind == fs::NodeKind::Directory) return Result::Success(0);
+        auto file = fs::VirtualFileSystem().Open(path, fs::OpenMode::Read);
+        if (file.IsError()) return Result::Failure(Error::NotFound);
+        if (file.Value().Sync().IsError()) return Result::Failure(Error::Fault);
+        return Result::Success(0);
+    }
+
+    Result StoreInfoCall(const Args& args) {
+        auto* info = reinterpret_cast<StoreInfo*>(static_cast<std::uintptr_t>(args.a0));
+        if (info == nullptr) return Result::Failure(Error::InvalidArgument);
+        const fs::StoreStatus status = fs::PersistentStoreStatus();
+        info->state = static_cast<std::uint32_t>(status.state);
+        info->commits = status.commits;
+        info->failures = status.failures;
+        info->sequence = status.sequence;
+        info->used = status.used;
+        info->capacity = status.capacity;
+        return Result::Success();
+    }
+
     constexpr Handler HANDLERS[static_cast<std::size_t>(Number::Count)] = {
         nullptr, // index 0 : numero invalide
         &Version,
@@ -452,6 +592,10 @@ namespace {
         &DisplayInformation,
         &DisplayPresent,
         &DisplayPresentRegion,
+        &DisplaySetModeCall,
+        &AudioInformation,
+        &AudioPlayCall,
+        &AudioStopCall,
         &InputPoll,
         &ProcessList,
         &ProcessStop,
@@ -469,6 +613,11 @@ namespace {
         &CpuStatsCall,
         &ShutdownCall,
         &RestartCall,
+        &OutputListCall,
+        &OutputConfigureCall,
+        &FileRenameCall,
+        &FileSyncCall,
+        &StoreInfoCall,
     };
 
 } /* namespace */
@@ -507,4 +656,4 @@ Result Invoke(Number number, const Args& args) {
     return handler(args);
 }
 
-} /* namespace kernel::sys */
+} /* namespace aura::kernel::sys */

@@ -217,7 +217,7 @@ void EndOfInterrupt(std::uint32_t irq) {
 
 extern "C" void x86_64_InterruptDispatch(x86_64::Registers* registers) {
     using namespace HAL::Interrupt;
-    ::kernel::cpu::NoteInterrupt();
+    ::aura::kernel::cpu::NoteInterrupt();
 
     const auto vector = static_cast<std::uint32_t>(registers->vector);
 
@@ -246,7 +246,7 @@ extern "C" void x86_64_InterruptDispatch(x86_64::Registers* registers) {
 
         // Point de bascule : si un tick a demandé un réordonnancement, il a lieu
         // ici, la pile d'interruption prête à être déroulée.
-        kernel::sched::OnInterruptReturn();
+        aura::kernel::sched::OnInterruptReturn();
         return;
     }
 
@@ -258,7 +258,7 @@ extern "C" void x86_64_InterruptDispatch(x86_64::Registers* registers) {
         // Les vecteurs au-dessus des exceptions architecturales (IPI, timer de
         // l'APIC) sont eux aussi un point de bascule sûr.
         if (vector >= 32) {
-            kernel::sched::OnInterruptReturn();
+            aura::kernel::sched::OnInterruptReturn();
         }
         return;
     }
@@ -267,7 +267,7 @@ extern "C" void x86_64_InterruptDispatch(x86_64::Registers* registers) {
     // rejouerait indéfiniment l'instruction fautive.
     if (vector < 32) {
         const Frame frame = BuildFrame(registers);
-        kernel::PanicFrame(EXCEPTION_NAMES[vector], frame);
+        aura::kernel::PanicFrame(EXCEPTION_NAMES[vector], frame);
     }
 
     // Une interruption logicielle non réclamée est simplement ignorée.

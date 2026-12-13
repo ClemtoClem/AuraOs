@@ -38,7 +38,7 @@
 #include "memory/core/page.hpp"
 #include "memory/core/range.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Plus grande plage physique utilisable ne recouvrant aucune région
@@ -122,4 +122,4 @@ namespace kernel::memory {
     [[nodiscard]] BootstrapAllocator& Bootstrap();
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

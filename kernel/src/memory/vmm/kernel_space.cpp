@@ -5,7 +5,7 @@
 #include "memory/pma/memory_map.hpp"
 #include "memory/vmm/page_fault.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 namespace {
 
@@ -188,4 +188,4 @@ bool InstallPageFaultHandler() {
     return arch::Paging::InstallFaultHandler(&OnPageFault);
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

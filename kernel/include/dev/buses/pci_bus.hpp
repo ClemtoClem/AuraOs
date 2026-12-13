@@ -18,7 +18,7 @@
 
 #include "dev/bus.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     class PciBus final : public Bus {
     public:
@@ -26,4 +26,4 @@ namespace kernel::dev {
         [[nodiscard]] DeviceStatus Scan(DriverManager& manager, Device& root) override;
     };
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

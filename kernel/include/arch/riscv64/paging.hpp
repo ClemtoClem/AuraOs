@@ -102,32 +102,32 @@ namespace riscv64 {
          */
         static constexpr bool SupportsLeafAt(unsigned) { return true; }
 
-        static constexpr kernel::memory::PhysicalAddress AddressOf(Entry entry, unsigned) {
-            return kernel::memory::PhysicalAddress{
+        static constexpr aura::kernel::memory::PhysicalAddress AddressOf(Entry entry, unsigned) {
+            return aura::kernel::memory::PhysicalAddress{
                 ((entry >> PPN_SHIFT) & ((1ull << 44) - 1)) << 12};
         }
 
-        static constexpr Entry Encode(kernel::memory::PhysicalAddress physical) {
+        static constexpr Entry Encode(aura::kernel::memory::PhysicalAddress physical) {
             return (physical.Value() >> 12) << PPN_SHIFT;
         }
 
-        static constexpr Entry MakeTable(kernel::memory::PhysicalAddress physical) {
+        static constexpr Entry MakeTable(aura::kernel::memory::PhysicalAddress physical) {
             // Valide, sans aucune permission : c'est exactement ce qui la
             // distingue d'une feuille.
             return Encode(physical) | VALID;
         }
 
-        static constexpr bool Accepts(kernel::memory::MemoryAttributes attributes) {
+        static constexpr bool Accepts(aura::kernel::memory::MemoryAttributes attributes) {
             // Une feuille sans aucune permission serait relue comme une table :
             // une page de garde ne peut donc pas etre mappee, elle doit
             // simplement rester absente.
-            return attributes.permissions != kernel::memory::MemoryPermissions::None;
+            return attributes.permissions != aura::kernel::memory::MemoryPermissions::None;
         }
 
-        static Entry MakeLeaf(kernel::memory::PhysicalAddress physical,
-                              kernel::memory::MemoryAttributes attributes,
+        static Entry MakeLeaf(aura::kernel::memory::PhysicalAddress physical,
+                              aura::kernel::memory::MemoryAttributes attributes,
                               unsigned) {
-            using namespace kernel::memory;
+            using namespace aura::kernel::memory;
 
             // A et D poses d'emblee : certaines implementations levent une faute
             // au lieu de les mettre a jour elles-memes, et ce noyau ne saurait
@@ -158,8 +158,8 @@ namespace riscv64 {
             return entry;
         }
 
-        static kernel::memory::MemoryAttributes AttributesOf(Entry entry, unsigned) {
-            using namespace kernel::memory;
+        static aura::kernel::memory::MemoryAttributes AttributesOf(Entry entry, unsigned) {
+            using namespace aura::kernel::memory;
 
             MemoryAttributes attributes{};
 
@@ -185,7 +185,7 @@ namespace riscv64 {
             return attributes;
         }
 
-        static void InvalidatePage(kernel::memory::VirtualAddress address) {
+        static void InvalidatePage(aura::kernel::memory::VirtualAddress address) {
             asm volatile("sfence.vma %0, zero" : : "r"(address.Value()) : "memory");
         }
 
@@ -195,11 +195,11 @@ namespace riscv64 {
     };
 
     struct Paging {
-        using Walker = kernel::memory::PageTableWalker<PagingFormat>;
+        using Walker = aura::kernel::memory::PageTableWalker<PagingFormat>;
 
         static constexpr unsigned LEVELS = PagingFormat::LEVELS;
 
-        static bool Supports(kernel::memory::PageSize size) {
+        static bool Supports(aura::kernel::memory::PageSize size) {
             return Walker::LevelFor(size).Match(
                 [](unsigned level) {
                     return PagingFormat::SupportsLeafAt(level) || level + 1 == LEVELS;
@@ -207,26 +207,26 @@ namespace riscv64 {
                 [] { return false; });
         }
 
-        static kernel::memory::MemoryResult<kernel::memory::PageTableRoot> CreateRoot(
-            kernel::memory::PhysicalMemoryManager& frames) {
+        static aura::kernel::memory::MemoryResult<aura::kernel::memory::PageTableRoot> CreateRoot(
+            aura::kernel::memory::PhysicalMemoryManager& frames) {
             return Walker::CreateRoot(frames);
         }
 
-        static void DestroyRoot(kernel::memory::PageTableRoot root,
-                                kernel::memory::PhysicalMemoryManager& frames) {
+        static void DestroyRoot(aura::kernel::memory::PageTableRoot root,
+                                aura::kernel::memory::PhysicalMemoryManager& frames) {
             Walker::DestroyRoot(root, frames);
         }
 
-        static kernel::memory::PageTableRoot CurrentRoot() {
+        static aura::kernel::memory::PageTableRoot CurrentRoot() {
             const std::uint64_t satp = RISCV_READ_CSR("satp");
-            return kernel::memory::PageTableRoot{
-                kernel::memory::PhysicalAddress{(satp & SATP_PPN_MASK) << 12}, 0};
+            return aura::kernel::memory::PageTableRoot{
+                aura::kernel::memory::PhysicalAddress{(satp & SATP_PPN_MASK) << 12}, 0};
         }
 
         /// Nom du format de traduction bati dans cette image.
         static constexpr const char* ModeName() { return PagingFormat::MODE_NAME; }
 
-        static void Activate(kernel::memory::PageTableRoot root) {
+        static void Activate(aura::kernel::memory::PageTableRoot root) {
             RISCV_WRITE_CSR("satp",
                             MakeSatp(PagingFormat::SATP_MODE, root.physical.Value()));
             InvalidateAll();
@@ -241,46 +241,46 @@ namespace riscv64 {
             const std::uint64_t effectif =
                 RISCV_READ_CSR("satp") & (0xFull << SATP_MODE_SHIFT);
             if (effectif != PagingFormat::SATP_MODE) {
-                kernel::Panic("Le processeur n'accepte pas le format de traduction %s.",
+                aura::kernel::Panic("Le processeur n'accepte pas le format de traduction %s.",
                               PagingFormat::MODE_NAME);
             }
         }
 
-        static kernel::memory::MemoryStatus Map(
-            kernel::memory::PageTableRoot root, kernel::memory::VirtualAddress virtual_address,
-            kernel::memory::PhysicalAddress physical_address, std::uint64_t length,
-            kernel::memory::MemoryAttributes attributes,
-            kernel::memory::PhysicalMemoryManager& frames) {
+        static aura::kernel::memory::MemoryStatus Map(
+            aura::kernel::memory::PageTableRoot root, aura::kernel::memory::VirtualAddress virtual_address,
+            aura::kernel::memory::PhysicalAddress physical_address, std::uint64_t length,
+            aura::kernel::memory::MemoryAttributes attributes,
+            aura::kernel::memory::PhysicalMemoryManager& frames) {
             return Walker::Map(root, virtual_address, physical_address, length,
                                attributes, frames);
         }
 
-        static kernel::memory::MemoryStatus Unmap(
-            kernel::memory::PageTableRoot root,
-            kernel::memory::VirtualAddress virtual_address, std::uint64_t length) {
+        static aura::kernel::memory::MemoryStatus Unmap(
+            aura::kernel::memory::PageTableRoot root,
+            aura::kernel::memory::VirtualAddress virtual_address, std::uint64_t length) {
             return Walker::Unmap(root, virtual_address, length);
         }
 
-        static kernel::memory::MemoryStatus Protect(
-            kernel::memory::PageTableRoot root,
-            kernel::memory::VirtualAddress virtual_address, std::uint64_t length,
-            kernel::memory::MemoryAttributes attributes) {
+        static aura::kernel::memory::MemoryStatus Protect(
+            aura::kernel::memory::PageTableRoot root,
+            aura::kernel::memory::VirtualAddress virtual_address, std::uint64_t length,
+            aura::kernel::memory::MemoryAttributes attributes) {
             return Walker::Protect(root, virtual_address, length, attributes);
         }
 
-        static kernel::lib::Option<kernel::memory::PhysicalAddress> Translate(
-            kernel::memory::PageTableRoot root,
-            kernel::memory::VirtualAddress virtual_address) {
+        static aura::kernel::lib::Option<aura::kernel::memory::PhysicalAddress> Translate(
+            aura::kernel::memory::PageTableRoot root,
+            aura::kernel::memory::VirtualAddress virtual_address) {
             return Walker::Translate(root, virtual_address);
         }
 
-        static kernel::lib::Option<kernel::memory::MemoryAttributes> Query(
-            kernel::memory::PageTableRoot root,
-            kernel::memory::VirtualAddress virtual_address) {
+        static aura::kernel::lib::Option<aura::kernel::memory::MemoryAttributes> Query(
+            aura::kernel::memory::PageTableRoot root,
+            aura::kernel::memory::VirtualAddress virtual_address) {
             return Walker::Query(root, virtual_address);
         }
 
-        static void InvalidatePage(kernel::memory::VirtualAddress address) {
+        static void InvalidatePage(aura::kernel::memory::VirtualAddress address) {
             PagingFormat::InvalidatePage(address);
         }
 
@@ -290,7 +290,7 @@ namespace riscv64 {
 
         static void Barrier() { PagingFormat::Barrier(); }
 
-        static kernel::memory::MemoryStatus PrepareTranslation() {
+        static aura::kernel::memory::MemoryStatus PrepareTranslation() {
             // Rien a programmer : satp porte a lui seul le mode de traduction et
             // la racine, et il n'est ecrit qu'a l'activation. Le type de memoire
             // n'etant pas encode dans les entrees, il n'y a pas non plus
@@ -298,8 +298,8 @@ namespace riscv64 {
             return {};
         }
 
-        static kernel::memory::PageFault DecodeFault(const HAL::Interrupt::Frame& frame) {
-            using namespace kernel::memory;
+        static aura::kernel::memory::PageFault DecodeFault(const HAL::Interrupt::Frame& frame) {
+            using namespace aura::kernel::memory;
 
             PageFault fault{};
             // stval porte l'adresse fautive, transmise par le repartiteur.

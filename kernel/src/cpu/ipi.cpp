@@ -5,7 +5,7 @@
 #include "hal/cpu.hpp"
 #include "memory/sync/atomic.hpp"
 
-namespace kernel {
+namespace aura::kernel {
 
 namespace {
 
@@ -138,4 +138,4 @@ bool InitialiseIpi() {
     return arch::Smp::InitialiseIpi();
 }
 
-} /* namespace kernel */
+} /* namespace aura::kernel */

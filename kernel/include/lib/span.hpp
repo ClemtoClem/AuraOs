@@ -29,7 +29,7 @@
 
 #include "lib/contract.hpp"
 
-namespace kernel::lib {
+namespace aura::kernel::lib {
 
     template <typename T>
     class Span {
@@ -110,4 +110,4 @@ namespace kernel::lib {
                                   span.SizeBytes()};
     }
 
-} // namespace kernel::lib
+} // namespace aura::kernel::lib

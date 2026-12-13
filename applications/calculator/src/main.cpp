@@ -1,150 +1,167 @@
 /**
  * @file main.cpp
- * @brief Calculatrice entiere construite avec Ui/NodeBuilder.
+ * @brief Calculatrice entiere.
+ *
+ * Bureau : afficheur, pave numerique et historique cote a cote. Mobile :
+ * afficheur et pave plein ecran, touches plus hautes. Le clavier fonctionne
+ * partout : chiffres et operateurs arrivent comme texte, Entree/Retour
+ * arriere/Echap comme touches.
  */
 
-#include "app/application.hpp"
+#include "app/widget_application.hpp"
 
-#include <new>
-
-#include "config/settings.hpp"
-#include "core/text.hpp"
-#include "ui/factory.hpp"
-#include "ui/layout.hpp"
-#include "ui/widgets.hpp"
+#include "lib/text.hpp"
 
 namespace {
 
     namespace app = aura::app;
-    namespace config = aura::config;
-    namespace core = aura::core;
-    namespace gfx = aura::gfx;
     namespace ui = aura::ui;
 
-    class CalculatorApplication final : public app::Application {
-    public:
-        explicit CalculatorApplication(app::Context& context);
-        ~CalculatorApplication() override = default;
+    constexpr std::size_t HISTORY = 8;
+    constexpr std::size_t KEY_COUNT = 20;
 
-        void Draw(gfx::Canvas& canvas) override;
+    struct KeySpec {
+        char code;
+        const char* label;
+        bool accent;
+    };
+
+    constexpr KeySpec KEYS[KEY_COUNT] = {
+        {'C', "C", false}, {'b', "<-", false}, {'%', "mod", false}, {'/', "/", true},
+        {'7', "7", false}, {'8', "8", false},  {'9', "9", false},   {'*', "x", true},
+        {'4', "4", false}, {'5', "5", false},  {'6', "6", false},   {'-', "-", true},
+        {'1', "1", false}, {'2', "2", false},  {'3', "3", false},   {'+', "+", true},
+        {'n', "+/-", false}, {'0', "0", false}, {'z', "00", false}, {'=', "=", true},
+    };
+
+    class CalculatorApplication final : public app::WidgetApp<64 * 1024> {
+    public:
+        explicit CalculatorApplication(app::Context& context) : WidgetApp(context) {}
+
+    protected:
+        void Build(ui::NodeBuilder& root) override;
+        bool OnShortcut(const ui::Event& event) override;
         bool OnEvent(const ui::Event& event) override;
-        void OnMessage(const kernel::proc::Message& message) override;
-        void OnTick(std::uint64_t uptime_ms) override;
 
     private:
-        struct ButtonBinding {
+        struct Binding {
             CalculatorApplication* application = nullptr;
             char code = '\0';
         };
 
-        static void OnButton(void* context, ui::Widget&);
-        void Build();
-        void AddButton(ui::NodeBuilder& row, char code, const char* label);
+        static void OnKey(void* context, ui::Widget&);
         void Press(char code);
         void Apply(char operation);
         void Reset();
-        void RefreshDisplay();
-        void ApplyTheme();
+        void Remember(std::int64_t left, char operation, std::int64_t right, std::int64_t result);
+        void Refresh();
+        [[nodiscard]] static char Symbol(char operation);
 
-        app::Context& m_context;
-        ui::Theme m_theme = ui::Theme::Dark();
-        std::uint64_t m_last_theme = 0;
-
-        alignas(16) unsigned char m_arena[32 * 1024]{};
-        ui::Ui m_ui;
+        Binding m_bindings[KEY_COUNT]{};
         ui::Widget* m_display = nullptr;
-        ButtonBinding m_bindings[20]{};
-        std::size_t m_binding_count = 0;
+        ui::Widget* m_expression = nullptr;
+        ui::Widget* m_history_labels[HISTORY]{};
 
         std::int64_t m_accumulator = 0;
         std::int64_t m_current = 0;
         char m_operation = '\0';
         bool m_entering = false;
         bool m_error = false;
-        core::BasicText<28> m_text{"0"};
+        aura::kernel::lib::BasicText<48> m_history[HISTORY]{};
+        std::size_t m_history_count = 0;
     };
 
-    CalculatorApplication::CalculatorApplication(app::Context& context)
-        : m_context(context), m_ui(m_arena, sizeof(m_arena), ui::Theme::Dark()) {
-        config::SystemSettings settings;
-        (void)config::LoadSettings(settings);
-        m_theme = ui::Theme::Named(core::StringView{settings.theme});
-        m_ui.SetTheme(m_theme);
-        Build();
-    }
-
-    void CalculatorApplication::AddButton(ui::NodeBuilder& row, char code,
-                                          const char* label) {
-        if (m_binding_count >= sizeof(m_bindings) / sizeof(m_bindings[0])) {
-            return;
+    char CalculatorApplication::Symbol(char operation) {
+        switch (operation) {
+        case '*': return 'x';
+        case '%': return '%';
+        default: return operation;
         }
-        ButtonBinding& binding = m_bindings[m_binding_count++];
-        binding.application = this;
-        binding.code = code;
-        row.Add(ui::factory::Button(label)
-            .OnClick(&CalculatorApplication::OnButton, &binding)
-            .Grow(1));
     }
 
-    void CalculatorApplication::Build() {
-        ui::NodeBuilder root = ui::Box()
-            .Padding(10)
-            .Gap(6)
-            .Background(m_theme.palette.background)
-            .Add(ui::factory::Text(m_text.View())
-                .FontSize(32)
-                .Center()
-                .Ref(m_display));
+    void CalculatorApplication::Build(ui::NodeBuilder& root) {
+        root.Padding(Compact() ? 8 : 12).Gap(Compact() ? 8 : 12);
 
-        ui::NodeBuilder row1 = ui::Row().Gap(6).Grow(1);
-        AddButton(row1, 'C', "C");
-        AddButton(row1, '/', "/");
-        AddButton(row1, '*', "*");
-        AddButton(row1, '-', "-");
-        root.Add(row1);
+        ui::NodeBuilder calculator = ui::Column().Gap(8).Grow(1);
+        calculator.Add(Card()
+                           .Gap(2)
+                           .Background(m_theme.palette.background_alt)
+                           .Children({
+                               Caption("").Ref(m_expression),
+                               ui::factory::Text("0").FontSize(48).Ref(m_display),
+                           }));
+        for (std::size_t row = 0; row < 5; ++row) {
+            ui::NodeBuilder line = ui::Row().Gap(Compact() ? 6 : 8).Grow(1);
+            for (std::size_t column = 0; column < 4; ++column) {
+                const std::size_t index = row * 4 + column;
+                m_bindings[index] = Binding{this, KEYS[index].code};
+                ui::NodeBuilder key = ui::factory::Button(KEYS[index].label,
+                                                          &CalculatorApplication::OnKey,
+                                                          &m_bindings[index])
+                                          .Grow(1)
+                                          .Radius(10);
+                if (KEYS[index].accent) key.Primary();
+                line.Add(key);
+            }
+            calculator.Add(line);
+        }
 
-        ui::NodeBuilder row2 = ui::Row().Gap(6).Grow(1);
-        AddButton(row2, '7', "7");
-        AddButton(row2, '8', "8");
-        AddButton(row2, '9', "9");
-        AddButton(row2, '+', "+");
-        root.Add(row2);
-
-        ui::NodeBuilder row3 = ui::Row().Gap(6).Grow(1);
-        AddButton(row3, '4', "4");
-        AddButton(row3, '5', "5");
-        AddButton(row3, '6', "6");
-        AddButton(row3, '=', "=");
-        root.Add(row3);
-
-        ui::NodeBuilder row4 = ui::Row().Gap(6).Grow(1);
-        AddButton(row4, '1', "1");
-        AddButton(row4, '2', "2");
-        AddButton(row4, '3', "3");
-        AddButton(row4, '%', "%");
-        root.Add(row4);
-
-        ui::NodeBuilder row5 = ui::Row().Gap(6).Grow(1);
-        AddButton(row5, '0', "0");
-        AddButton(row5, 'b', "<-");
-        AddButton(row5, '=', "=");
-        root.Add(row5);
-
-        m_ui.Root(root);
-    }
-
-    void CalculatorApplication::RefreshDisplay() {
-        m_text.Clear();
-        if (m_error) {
-            m_text.Append("erreur");
+        if (Compact()) {
+            root.Add(calculator);
         } else {
-            m_text.AppendSigned(m_entering ? m_current : m_accumulator);
+            ui::NodeBuilder history = Card().Width(240).Children({Title("Historique")});
+            for (std::size_t index = 0; index < HISTORY; ++index) {
+                history.Add(Caption("").Ref(m_history_labels[index]));
+            }
+            history.Add(Fill());
+            root.Add(ui::Row().Gap(12).Grow(1).Children({calculator, history}));
         }
-        if (m_display != nullptr) {
-            static_cast<ui::Label*>(m_display)->SetText(m_text.View());
-            static_cast<ui::Label*>(m_display)->InvalidateLayout();
+        Refresh();
+    }
+
+    void CalculatorApplication::Refresh() {
+        aura::kernel::lib::BasicText<48> text;
+        if (m_error) {
+            text.Append("Erreur");
+        } else {
+            text.AppendSigned(m_entering ? m_current : m_accumulator);
         }
-        m_context.Damage();
+        SetLabel(m_display, text.View());
+
+        aura::kernel::lib::BasicText<48> expression;
+        if (m_operation != '\0') {
+            expression.AppendSigned(m_accumulator);
+            expression.Append(' ');
+            expression.Append(Symbol(m_operation));
+        }
+        SetLabel(m_expression, expression.View());
+
+        for (std::size_t index = 0; index < HISTORY; ++index) {
+            SetLabel(m_history_labels[index],
+                     index < m_history_count ? m_history[index].View() : aura::kernel::lib::StringView{});
+        }
+        Damage();
+    }
+
+    void CalculatorApplication::Remember(std::int64_t left, char operation, std::int64_t right,
+                                         std::int64_t result) {
+        for (std::size_t index = HISTORY - 1; index > 0; --index) {
+            m_history[index].Assign(m_history[index - 1].View());
+        }
+        aura::kernel::lib::BasicText<48>& line = m_history[0];
+        line.Clear();
+        line.AppendSigned(left);
+        line.Append(' ');
+        line.Append(Symbol(operation));
+        line.Append(' ');
+        line.AppendSigned(right);
+        line.Append(" = ");
+        if (m_error) {
+            line.Append("erreur");
+        } else {
+            line.AppendSigned(result);
+        }
+        if (m_history_count < HISTORY) ++m_history_count;
     }
 
     void CalculatorApplication::Reset() {
@@ -153,174 +170,130 @@ namespace {
         m_operation = '\0';
         m_entering = false;
         m_error = false;
-        m_text.Assign("0");
-        RefreshDisplay();
     }
 
     void CalculatorApplication::Apply(char operation) {
-        if (m_error) {
-            return;
-        }
+        if (m_error) return;
+        const std::int64_t left = m_accumulator;
+        const std::int64_t right = m_current;
         switch (operation) {
         case '+': m_accumulator += m_current; break;
         case '-': m_accumulator -= m_current; break;
         case '*': m_accumulator *= m_current; break;
         case '/':
-            if (m_current == 0) {
-                m_error = true;
-                m_accumulator = 0;
-                break;
-            }
-            m_accumulator /= m_current;
-            break;
         case '%':
             if (m_current == 0) {
                 m_error = true;
                 m_accumulator = 0;
                 break;
             }
-            m_accumulator %= m_current;
+            m_accumulator = operation == '/' ? m_accumulator / m_current
+                                             : m_accumulator % m_current;
             break;
         default:
             m_accumulator = m_current;
             break;
         }
+        if (operation != '\0') Remember(left, operation, right, m_accumulator);
         m_current = 0;
         m_entering = false;
     }
 
     void CalculatorApplication::Press(char code) {
         if (code >= '0' && code <= '9') {
-            if (m_error) {
-                Reset();
-            }
+            if (m_error) Reset();
             if (!m_entering) {
                 m_current = 0;
                 m_entering = true;
             }
-            m_current = m_current * 10 + (code - '0');
-            RefreshDisplay();
-            return;
-        }
-        switch (code) {
-        case 'C':
-            Reset();
-            return;
-        case 'b':
-            if (m_entering) {
-                m_current /= 10;
-                if (m_current == 0) {
+            if (m_current < 100000000000000000) m_current = m_current * 10 + (code - '0');
+        } else {
+            switch (code) {
+            case 'z':
+                Press('0');
+                Press('0');
+                return;
+            case 'C':
+                Reset();
+                break;
+            case 'b':
+                if (m_entering) {
+                    m_current /= 10;
+                    if (m_current == 0) m_entering = false;
+                }
+                break;
+            case 'n':
+                if (m_entering) {
+                    m_current = -m_current;
+                } else {
+                    m_accumulator = -m_accumulator;
+                }
+                break;
+            case '=':
+                if (m_operation != '\0') {
+                    if (!m_entering) m_current = m_accumulator;
+                    Apply(m_operation);
+                    m_operation = '\0';
+                } else if (m_entering) {
+                    m_accumulator = m_current;
                     m_entering = false;
                 }
-                RefreshDisplay();
+                break;
+            case '+':
+            case '-':
+            case '*':
+            case '/':
+            case '%':
+                if (m_operation != '\0' && m_entering) {
+                    Apply(m_operation);
+                } else if (m_operation == '\0' && m_entering) {
+                    m_accumulator = m_current;
+                }
+                m_operation = code;
+                m_entering = false;
+                break;
+            default:
+                return;
             }
-            return;
-        case '=':
-            if (m_operation != '\0') {
-                Apply(m_operation);
-                m_operation = '\0';
-            } else {
-                m_accumulator = m_entering ? m_current : m_accumulator;
-            }
-            RefreshDisplay();
-            return;
-        case '+':
-        case '-':
-        case '*':
-        case '/':
-        case '%':
-            if (m_operation != '\0' && m_entering) {
-                Apply(m_operation);
-            } else if (m_operation == '\0') {
-                m_accumulator = m_entering ? m_current : m_accumulator;
-            }
-            m_operation = code;
-            m_entering = false;
-            RefreshDisplay();
-            return;
-        default:
-            return;
         }
+        Refresh();
     }
 
-    void CalculatorApplication::OnButton(void* context, ui::Widget&) {
-        auto* binding = static_cast<ButtonBinding*>(context);
+    void CalculatorApplication::OnKey(void* context, ui::Widget&) {
+        auto* binding = static_cast<Binding*>(context);
         if (binding != nullptr && binding->application != nullptr) {
             binding->application->Press(binding->code);
         }
     }
 
-    void CalculatorApplication::Draw(gfx::Canvas& canvas) {
-        canvas.Clear(m_theme.palette.background);
-        m_ui.Render(canvas);
+    bool CalculatorApplication::OnShortcut(const ui::Event& event) {
+        switch (static_cast<ui::Key>(event.key)) {
+        case ui::Key::Enter: Press('='); return true;
+        case ui::Key::Backspace: Press('b'); return true;
+        case ui::Key::Escape:
+        case ui::Key::Delete: Press('C'); return true;
+        default: return false;
+        }
     }
 
     bool CalculatorApplication::OnEvent(const ui::Event& event) {
-        if (event.type == ui::EventType::KeyDown) {
-            char code = static_cast<char>(event.codepoint);
-            if (code == '\r' || code == '\n') code = '=';
-            if (code == 8) code = 'b';
-            if ((code >= '0' && code <= '9') || code == '+' || code == '-' ||
-                code == '*' || code == '/' || code == '%' || code == '=' ||
-                (code >= 'A' && code <= 'Z')) {
+        if (event.type == ui::EventType::Text) {
+            const auto code = static_cast<char>(event.codepoint);
+            if ((code >= '0' && code <= '9') || code == '+' || code == '-' || code == '*' ||
+                code == '/' || code == '%' || code == '=') {
                 Press(code);
                 return true;
             }
+            if (code == 'x' || code == 'X') {
+                Press('*');
+                return true;
+            }
+            return false;
         }
-        const bool handled = m_ui.Handle(event);
-        if (handled) {
-            m_context.Damage();
-        }
-        return handled;
-    }
-
-    void CalculatorApplication::OnMessage(const kernel::proc::Message& message) {
-        if (message.kind == kernel::proc::MessageKind::AppEvent) {
-            m_context.Resize(static_cast<std::int32_t>(message.a),
-                             static_cast<std::int32_t>(message.b));
-            m_context.Damage();
-        } else if (message.kind == kernel::proc::MessageKind::AppClose) {
-            m_context.RequestClose();
-        }
-    }
-
-    void CalculatorApplication::ApplyTheme() {
-        config::SystemSettings settings;
-        if (!config::LoadSettings(settings)) {
-            return;
-        }
-        const ui::Theme theme = ui::Theme::Named(core::StringView{settings.theme});
-        if (theme.palette.background != m_theme.palette.background) {
-            m_theme = theme;
-            m_ui.SetTheme(m_theme);
-            m_ui.RootWidget().SetBackground(m_theme.palette.background);
-            m_ui.RootWidget().InvalidateLayout();
-            m_context.Damage();
-        }
-    }
-
-    void CalculatorApplication::OnTick(std::uint64_t uptime_ms) {
-        if (uptime_ms - m_last_theme < 1000) {
-            return;
-        }
-        m_last_theme = uptime_ms;
-        ApplyTheme();
-    }
-
-    void CalculatorMain(app::Context& context) {
-        alignas(CalculatorApplication) static unsigned char storage[
-            sizeof(CalculatorApplication)]{};
-        auto* application = new (static_cast<void*>(storage))
-            CalculatorApplication(context);
-        app::Run(context, *application);
+        return WidgetApplication::OnEvent(event);
     }
 
 } /* namespace */
 
-APP_REGISTER(calculator) = {
-    "calculator",
-    "Calculatrice",
-    "Calculatrice entiere avec les quatre operations et le modulo",
-    "",
-    &CalculatorMain,
-};
+AURA_APPLICATION(calculator, "Calculatrice",
+                 "Calculatrice entiere avec historique et modulo", "", CalculatorApplication);

@@ -23,7 +23,7 @@
 #include "dev/driver.hpp"
 #include "fs/devfs.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     /// Longueur de `AAAA-MM-JJTHH:MM:SS\n`.
     inline constexpr std::size_t RTC_TEXT_LENGTH = 20;
@@ -52,4 +52,4 @@ namespace kernel::dev {
 
     using RtcDriver = InstanceDriver<RtcClock>;
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

@@ -70,26 +70,26 @@ namespace x86_64 {
             return level == 1 || level == 2;
         }
 
-        static constexpr kernel::memory::PhysicalAddress AddressOf(Entry entry, unsigned) {
-            return kernel::memory::PhysicalAddress{entry & ADDRESS_MASK};
+        static constexpr aura::kernel::memory::PhysicalAddress AddressOf(Entry entry, unsigned) {
+            return aura::kernel::memory::PhysicalAddress{entry & ADDRESS_MASK};
         }
 
-        static constexpr Entry MakeTable(kernel::memory::PhysicalAddress physical) {
+        static constexpr Entry MakeTable(aura::kernel::memory::PhysicalAddress physical) {
             // Une table intermediaire reste permissive : les restrictions se
             // posent sur la feuille, et le processeur intersecte les deux.
             return (physical.Value() & ADDRESS_MASK) | PRESENT | WRITABLE | USER;
         }
 
-        static constexpr bool Accepts(kernel::memory::MemoryAttributes attributes) {
+        static constexpr bool Accepts(aura::kernel::memory::MemoryAttributes attributes) {
             // Toute combinaison exprimable par MemoryPermissions l'est ici.
             (void)attributes;
             return true;
         }
 
-        static Entry MakeLeaf(kernel::memory::PhysicalAddress physical,
-                              kernel::memory::MemoryAttributes attributes,
+        static Entry MakeLeaf(aura::kernel::memory::PhysicalAddress physical,
+                              aura::kernel::memory::MemoryAttributes attributes,
                               unsigned level) {
-            using namespace kernel::memory;
+            using namespace aura::kernel::memory;
 
             Entry entry = (physical.Value() & ADDRESS_MASK) | PRESENT;
 
@@ -137,8 +137,8 @@ namespace x86_64 {
             return entry;
         }
 
-        static kernel::memory::MemoryAttributes AttributesOf(Entry entry, unsigned level) {
-            using namespace kernel::memory;
+        static aura::kernel::memory::MemoryAttributes AttributesOf(Entry entry, unsigned level) {
+            using namespace aura::kernel::memory;
 
             MemoryAttributes attributes{};
 
@@ -175,7 +175,7 @@ namespace x86_64 {
             return attributes;
         }
 
-        static void InvalidatePage(kernel::memory::VirtualAddress address) {
+        static void InvalidatePage(aura::kernel::memory::VirtualAddress address) {
             asm volatile("invlpg (%0)" : : "r"(address.Value()) : "memory");
         }
 
@@ -191,11 +191,11 @@ namespace x86_64 {
      * @brief Backend x86_64 satisfaisant le concept HardwarePaging.
      */
     struct Paging {
-        using Walker = kernel::memory::PageTableWalker<PagingFormat>;
+        using Walker = aura::kernel::memory::PageTableWalker<PagingFormat>;
 
         static constexpr unsigned LEVELS = PagingFormat::LEVELS;
 
-        static bool Supports(kernel::memory::PageSize size) {
+        static bool Supports(aura::kernel::memory::PageSize size) {
             return Walker::LevelFor(size).Match(
                 [](unsigned level) {
                     return PagingFormat::SupportsLeafAt(level) || level + 1 == LEVELS;
@@ -203,62 +203,62 @@ namespace x86_64 {
                 [] { return false; });
         }
 
-        static kernel::memory::MemoryResult<kernel::memory::PageTableRoot> CreateRoot(
-            kernel::memory::PhysicalMemoryManager& frames) {
+        static aura::kernel::memory::MemoryResult<aura::kernel::memory::PageTableRoot> CreateRoot(
+            aura::kernel::memory::PhysicalMemoryManager& frames) {
             return Walker::CreateRoot(frames);
         }
 
-        static void DestroyRoot(kernel::memory::PageTableRoot root,
-                                kernel::memory::PhysicalMemoryManager& frames) {
+        static void DestroyRoot(aura::kernel::memory::PageTableRoot root,
+                                aura::kernel::memory::PhysicalMemoryManager& frames) {
             Walker::DestroyRoot(root, frames);
         }
 
-        static kernel::memory::PageTableRoot CurrentRoot() {
-            return kernel::memory::PageTableRoot{
-                kernel::memory::PhysicalAddress{ReadCr3() & PagingFormat::ADDRESS_MASK}, 0};
+        static aura::kernel::memory::PageTableRoot CurrentRoot() {
+            return aura::kernel::memory::PageTableRoot{
+                aura::kernel::memory::PhysicalAddress{ReadCr3() & PagingFormat::ADDRESS_MASK}, 0};
         }
 
-        static void Activate(kernel::memory::PageTableRoot root) {
+        static void Activate(aura::kernel::memory::PageTableRoot root) {
             // Ecrire CR3 vide integralement le TLB des entrees non globales :
             // aucune invalidation supplementaire n'est necessaire.
             WriteCr3(root.physical.Value());
         }
 
-        static kernel::memory::MemoryStatus Map(
-            kernel::memory::PageTableRoot root, kernel::memory::VirtualAddress virtual_address,
-            kernel::memory::PhysicalAddress physical_address, std::uint64_t length,
-            kernel::memory::MemoryAttributes attributes,
-            kernel::memory::PhysicalMemoryManager& frames) {
+        static aura::kernel::memory::MemoryStatus Map(
+            aura::kernel::memory::PageTableRoot root, aura::kernel::memory::VirtualAddress virtual_address,
+            aura::kernel::memory::PhysicalAddress physical_address, std::uint64_t length,
+            aura::kernel::memory::MemoryAttributes attributes,
+            aura::kernel::memory::PhysicalMemoryManager& frames) {
             return Walker::Map(root, virtual_address, physical_address, length,
                                attributes, frames);
         }
 
-        static kernel::memory::MemoryStatus Unmap(
-            kernel::memory::PageTableRoot root,
-            kernel::memory::VirtualAddress virtual_address, std::uint64_t length) {
+        static aura::kernel::memory::MemoryStatus Unmap(
+            aura::kernel::memory::PageTableRoot root,
+            aura::kernel::memory::VirtualAddress virtual_address, std::uint64_t length) {
             return Walker::Unmap(root, virtual_address, length);
         }
 
-        static kernel::memory::MemoryStatus Protect(
-            kernel::memory::PageTableRoot root,
-            kernel::memory::VirtualAddress virtual_address, std::uint64_t length,
-            kernel::memory::MemoryAttributes attributes) {
+        static aura::kernel::memory::MemoryStatus Protect(
+            aura::kernel::memory::PageTableRoot root,
+            aura::kernel::memory::VirtualAddress virtual_address, std::uint64_t length,
+            aura::kernel::memory::MemoryAttributes attributes) {
             return Walker::Protect(root, virtual_address, length, attributes);
         }
 
-        static kernel::lib::Option<kernel::memory::PhysicalAddress> Translate(
-            kernel::memory::PageTableRoot root,
-            kernel::memory::VirtualAddress virtual_address) {
+        static aura::kernel::lib::Option<aura::kernel::memory::PhysicalAddress> Translate(
+            aura::kernel::memory::PageTableRoot root,
+            aura::kernel::memory::VirtualAddress virtual_address) {
             return Walker::Translate(root, virtual_address);
         }
 
-        static kernel::lib::Option<kernel::memory::MemoryAttributes> Query(
-            kernel::memory::PageTableRoot root,
-            kernel::memory::VirtualAddress virtual_address) {
+        static aura::kernel::lib::Option<aura::kernel::memory::MemoryAttributes> Query(
+            aura::kernel::memory::PageTableRoot root,
+            aura::kernel::memory::VirtualAddress virtual_address) {
             return Walker::Query(root, virtual_address);
         }
 
-        static void InvalidatePage(kernel::memory::VirtualAddress address) {
+        static void InvalidatePage(aura::kernel::memory::VirtualAddress address) {
             PagingFormat::InvalidatePage(address);
         }
 
@@ -271,7 +271,7 @@ namespace x86_64 {
 
         static void Barrier() { PagingFormat::Barrier(); }
 
-        static kernel::memory::MemoryStatus PrepareTranslation() {
+        static aura::kernel::memory::MemoryStatus PrepareTranslation() {
             // CR4.PGE autorise les pages globales, qui survivent aux
             // rechargements de CR3 et rendent peu couteux un futur changement
             // d'espace utilisateur.
@@ -298,8 +298,8 @@ namespace x86_64 {
         static constexpr std::uint64_t ERROR_RESERVED    = 1ull << 3;
         static constexpr std::uint64_t ERROR_INSTRUCTION = 1ull << 4;
 
-        static kernel::memory::PageFault DecodeFault(const HAL::Interrupt::Frame& frame) {
-            using namespace kernel::memory;
+        static aura::kernel::memory::PageFault DecodeFault(const HAL::Interrupt::Frame& frame) {
+            using namespace aura::kernel::memory;
 
             PageFault fault{};
             // CR2 a ete lu par le repartiteur : le relire ici donnerait l'adresse

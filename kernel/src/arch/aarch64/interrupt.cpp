@@ -137,7 +137,7 @@ void EndOfInterrupt(std::uint32_t irq) {
 
 extern "C" void aarch64_ExceptionDispatch(aarch64::Registers* registers) {
     using namespace HAL::Interrupt;
-    ::kernel::cpu::NoteInterrupt();
+    ::aura::kernel::cpu::NoteInterrupt();
 
     const auto kind = static_cast<aarch64::ExceptionKind>(registers->kind);
 
@@ -165,7 +165,7 @@ extern "C" void aarch64_ExceptionDispatch(aarch64::Registers* registers) {
         }
 
         // File du GIC vidée : point de bascule sûr si un tick l'a demandé.
-        kernel::sched::OnInterruptReturn();
+        aura::kernel::sched::OnInterruptReturn();
         return;
     }
 
@@ -175,7 +175,7 @@ extern "C" void aarch64_ExceptionDispatch(aarch64::Registers* registers) {
         kind == aarch64::ExceptionKind::CurrentSpxFiq ||
         kind == aarch64::ExceptionKind::LowerA64Fiq ||
         kind == aarch64::ExceptionKind::LowerA32Fiq) {
-        kernel::PanicFrame("FIQ inattendue", BuildFrame(registers, registers->kind));
+        aura::kernel::PanicFrame("FIQ inattendue", BuildFrame(registers, registers->kind));
     }
 
     // --- Exceptions synchrones et SError ---
@@ -193,6 +193,6 @@ extern "C" void aarch64_ExceptionDispatch(aarch64::Registers* registers) {
         }
     }
 
-    kernel::PanicFrame(ExceptionClassName(exception_class),
+    aura::kernel::PanicFrame(ExceptionClassName(exception_class),
                        BuildFrame(registers, vector));
 }

@@ -207,13 +207,13 @@ Le framebuffer matériel est enregistré comme support `fb0` de nature
 write-combining, et non en mémoire de périphérique ordinaire.
 
 ```cpp
-auto& media = kernel::memory::MemoryMedia();
+auto& media = aura::kernel::memory::MemoryMedia();
 media.InitialiseFrom(HAL::GetBootInfo());
 
-auto rom = media.FindByKind(kernel::memory::MemoryMediumKind::Firmware);
+auto rom = media.FindByKind(aura::kernel::memory::MemoryMediumKind::Firmware);
 if (rom.IsSome()) {
     std::uint8_t header[16];
-    (void)rom.Unwrap()->Read(0, kernel::lib::Span<std::uint8_t>{header});
+    (void)rom.Unwrap()->Read(0, aura::kernel::lib::Span<std::uint8_t>{header});
 }
 ```
 
@@ -300,7 +300,7 @@ public:
 };
 
 Travail travail;
-auto fil = kernel::sched::Spawn(travail);
+auto fil = aura::kernel::sched::Spawn(travail);
 ```
 
 La tâche doit survivre au fil : le noyau ne la possède pas. C'est la même règle
@@ -337,7 +337,7 @@ la main.
   l'alimentation ne disparaisse.
 
 ```cpp
-if (auto disque = kernel::dev::Devices().FindByClass(DeviceClass::Block);
+if (auto disque = aura::kernel::dev::Devices().FindByClass(DeviceClass::Block);
     disque.IsSome()) {
     auto* support = static_cast<BlockDevice*>(disque.Unwrap()->DriverData());
     // ...
@@ -395,6 +395,37 @@ apparaît donc sans modifier le shell.
 3. Un pilote peut hériter à la fois de `DriverInstance` et de cette interface.
 4. `DevFs` n'a pas à connaître la classe : il expose le nœud publié.
 
+## 4 bis. Espaces de noms et chaînes
+
+Depuis la centralisation des chaînes, tout le noyau vit sous
+`aura::kernel` :
+
+| Ancien nom | Nom canonique |
+| --- | --- |
+| `kernel::sched` | `aura::kernel::sched` |
+| `kernel::lib` | `aura::kernel::lib` |
+| `kernel::sys` | `aura::kernel::sys` |
+| `kernel::test` | `aura::kernel::test` |
+
+Il n'existe plus de namespace global `kernel` dans les sources. Les anciens
+alias locaux `namespace kernel = ::kernel;` des applications pointent maintenant
+vers `::aura::kernel`.
+
+Les chaînes sont dans `kernel/include/lib/text.hpp`, partagées par le noyau et
+le userland :
+
+- `aura::kernel::lib::StringView` : vue non propriétaire, avec les deux jeux de
+  méthodes historiques (`Data`/`GetData`, `Size`/`GetLength`, `Empty`/`IsEmpty`)
+  et `Sub`/`StartsWith` ;
+- `aura::kernel::lib::BasicString<N>` : tampon borné, troncature observable par
+  `IsTruncated()`, méthodes d'écriture des deux anciennes API ;
+- `FixedString<N>` et `BasicText<N>` sont des alias de `BasicString<N>` ;
+- `Text` et `SmallText` désignent les capacités usuelles (4096 et 256).
+
+`userland/include/core/text.hpp` a été supprimé : les includes historiques
+`#include "core/text.hpp"` sont remplacés par `#include "lib/text.hpp"`. Aucun
+code n'a besoin de deux implémentations de chaînes.
+
 ## 5. Limites assumées
 
 - **Allocateur physique runtime** : `PhysicalMemoryManager` utilise encore le
@@ -424,9 +455,9 @@ apparaît donc sans modifier le shell.
 
 Après ces ajouts :
 
-- `make ARCH=x86_64 test` : **387/387** tests ;
-- `make ARCH=aarch64 test` : **361/361** tests ;
-- `make ARCH=riscv64 test` : **361/361** tests.
+- `make ARCH=x86_64 test` : **420/420** tests ;
+- `make ARCH=aarch64 test` : **394/394** tests ;
+- `make ARCH=riscv64 test` : **394/394** tests.
 
 Les nouveaux tests couvrent les supports mémoire, la mémoire partagée entre
 deux espaces, les classes de périphériques, l'exécution d'une `Task` et le banc

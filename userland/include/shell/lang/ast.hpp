@@ -28,6 +28,7 @@ namespace aura::shell::lang {
     enum class NodeKind : std::uint8_t {
         Invalid,
         NilLiteral,
+        Answer,
         BoolLiteral,
         IntLiteral,
         TextLiteral,
@@ -63,7 +64,39 @@ namespace aura::shell::lang {
         Parameter,
         Argument,
         ListItem,
+        // --- Pointeurs RAII ---
+        PointerNew,   // own / share expr : a = valeur, c = PointerKind
+        PointerWeak,  // weak p : a = pointeur
+        PointerRef,   // ref p : a = pointeur
+        Move,         // move cible : a = Variable ou Member
+        Deref,        // *p : a = pointeur
+        Drop,         // drop cible (instruction) : a = Variable ou Member
+        // --- Types (typage graduel, docs/COMPILER.md) ---
+        TypeRef,      // name = nom du type, a = 1er argument (TypeRef, chaine next),
+                      // c = 0 ou PointerKind + 1 (own/share/weak/ref T)
+        TypeParam,    // name = parametre de template, d = contrainte (NameId) ou INVALID_NAME
+        FloatLiteral, // number = motif float64 ; a, b = noeuds IntLiteral portant les
+                      // 64 bits bas et hauts du motif float128 (arrondi exact)
     };
+
+    /*
+     * Champs portant un type (INVALID_NODE : non annote) :
+     * - Let / Parameter : b = TypeRef. Let : d = 1 pour `var`.
+     * - FunctionDecl / Lambda : c = TypeRef du retour ; FunctionDecl : d = 1er TypeParam.
+     * - ClassDecl : c = 1er TypeParam.
+     * - NewClass : c = 1er TypeRef des arguments de template.
+     * - IntLiteral au-dela d'int64 : count = 1, a = noeud IntLiteral des 64 bits hauts.
+     */
+
+    /**
+     * Attributs de declaration (`@nom` ou `@nom(arguments)` devant la
+     * declaration), ranges en masque dans `number` du noeud declare.
+     * EnumDecl : ENUM_TEXT (`@text`) associe chaque valeur a son nom.
+     */
+    inline constexpr std::int64_t ENUM_TEXT = 1;
+
+    /// NilLiteral.number : valeur implicite d'un `let x` sans initialiseur.
+    inline constexpr std::int64_t UNINITIALIZED = 1;
 
     struct Node {
         NodeKind kind = NodeKind::Invalid;
@@ -90,6 +123,10 @@ namespace aura::shell::lang {
         [[nodiscard]] std::size_t Count() const { return m_count; }
         [[nodiscard]] bool Full() const { return m_count >= CAPACITY; }
         void Reset() { m_count = 0; }
+        /// Rend les noeuds alloues au-dela de `count`.
+        void Rewind(std::size_t count) {
+            if (count < m_count) m_count = static_cast<std::uint16_t>(count);
+        }
 
     private:
         Node m_nodes[CAPACITY]{};

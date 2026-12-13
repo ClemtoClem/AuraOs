@@ -2,7 +2,7 @@
 
 #include "dev/manager.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 namespace {
 
@@ -42,4 +42,4 @@ DeviceStatus VirtualBus::Scan(DriverManager& manager, Device& root) {
     return status;
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

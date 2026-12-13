@@ -3,7 +3,7 @@
 #include "fs/tmpfs.hpp"
 #include "fs/vfs.hpp"
 
-namespace kernel::fs {
+namespace aura::kernel::fs {
 
 namespace {
 
@@ -38,4 +38,4 @@ Tmpfs& RootFileSystem() {
     return *g_root;
 }
 
-} /* namespace kernel::fs */
+} /* namespace aura::kernel::fs */

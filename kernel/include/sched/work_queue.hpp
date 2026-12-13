@@ -35,7 +35,7 @@
 #include "memory/sync/spinlock.hpp"
 #include "sched/task.hpp"
 
-namespace kernel::sched {
+namespace aura::kernel::sched {
 
     class WorkQueue {
     public:
@@ -120,4 +120,4 @@ namespace kernel::sched {
         mutable memory::IrqSpinlock m_lock;
     };
 
-} // namespace kernel::sched
+} // namespace aura::kernel::sched

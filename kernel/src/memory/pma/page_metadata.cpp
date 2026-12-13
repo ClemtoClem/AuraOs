@@ -2,7 +2,7 @@
 
 #include <new>
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 MemoryStatus PageMetadataTable::Initialise(PhysicalRange covered,
                                            BootstrapAllocator& source) {
@@ -81,4 +81,4 @@ PhysicalRange UsableFrameSpan(const HAL::BootInfo& info) {
     return PhysicalRange::FromBounds(lowest, highest).AlignedOutward(Page::SIZE);
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

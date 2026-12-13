@@ -18,7 +18,7 @@
 #include "memory/core/address.hpp"
 #include "memory/core/page.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     template <typename Address>
     class Range {
@@ -132,4 +132,4 @@ namespace kernel::memory {
     using DeviceRange = Range<DeviceAddress>;
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

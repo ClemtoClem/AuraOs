@@ -1,11 +1,11 @@
 #include "memory/core/memory_medium.hpp"
 
 #include "kernel/memory.hpp"
-#include "lib/fixed_string.hpp"
+#include "lib/text.hpp"
 #include "memory/sync/lock_guard.hpp"
 #include "memory/vmm/page_table.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 namespace {
 
@@ -192,7 +192,7 @@ MemoryStatus BootRegionMedium::ConfigureBoot(std::size_t index,
         return lib::Err(MemoryError::InvalidRange);
     }
 
-    lib::FixedString<MAX_MEDIUM_NAME> name;
+    lib::BasicString<MAX_MEDIUM_NAME> name;
     name.Append("boot").AppendDecimal(index);
     if (name.IsTruncated()) {
         return lib::Err(MemoryError::NoSpace);
@@ -441,4 +441,4 @@ MemoryAttributes AttributesForMedium(const MemoryMedium& medium, Privilege privi
     return attributes;
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

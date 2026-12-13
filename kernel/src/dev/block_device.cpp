@@ -1,6 +1,6 @@
 #include "dev/block_device.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 DeviceResult<std::uint64_t> BlockDevice::Validate(std::uint64_t first, std::size_t bytes) const {
     const std::uint32_t block_size = BlockSize();
@@ -42,4 +42,4 @@ DeviceStatus BlockDevice::WriteBlocks(std::uint64_t first, lib::Span<const std::
     return DoWrite(first, count.Value(), source);
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

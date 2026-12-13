@@ -32,7 +32,7 @@
 #include "memory/pma/zone.hpp"
 #include "memory/vmm/page_provider.hpp"
 
-namespace kernel::fs {
+namespace aura::kernel::fs {
 
     /// Entrées maximales dans un répertoire tmpfs.
     inline constexpr std::size_t TMPFS_MAX_ENTRIES = 32;
@@ -73,9 +73,10 @@ namespace kernel::fs {
         [[nodiscard]] FsResult<Inode*> Create(lib::StringView name, NodeKind kind) override;
         [[nodiscard]] FsResult<Inode*> CreateSymlink(lib::StringView name,
                                                      lib::StringView target) override;
-        [[nodiscard]] FsStatus
-         Unlink(lib::StringView name) override;
+        [[nodiscard]] FsStatus Unlink(lib::StringView name) override;
         [[nodiscard]] lib::Option<DirectoryEntry> ReadDir(std::size_t index) override;
+        [[nodiscard]] FsStatus Rename(lib::StringView name, Inode& target,
+                                      lib::StringView new_name) override;
 
         // --- Lien symbolique ---
 
@@ -104,8 +105,7 @@ namespace kernel::fs {
         /// Nom d'une entrée, copié dans le nœud parent : un tmpfs ne peut pas
         /// retenir une vue sur une chaîne dont il ne contrôle pas la durée.
         struct Entry {
-            char
-        name[MAX_NAME + 1]{};
+            char name[MAX_NAME + 1]{};
             std::size_t length = 0;
             TmpfsNode*  node   = nullptr;
 
@@ -140,22 +140,18 @@ namespace kernel::fs {
         /// NodeKind::File — une trame par page, jamais contiguës.
         struct FileStorage {
             memory::PhysicalPage pages[TMPFS_MAX_PAGES];
-            std::size_t
-          count;
+            std::size_t count;
         };
 
         /// NodeKind::SymLink — la cible, copiée et terminée par un zéro.
         struct LinkStorage {
-            char
-        text[MAX_PATH];
+            char text[MAX_PATH];
             std::size_t length;
         };
 
         union {
             FileStorage m_file;
-            Entry
-       m_entries[TMPFS_MAX_ENTRIES];
- ///< NodeKind::Directory
+            Entry m_entries[TMPFS_MAX_ENTRIES]; ///< NodeKind::Directory
             LinkStorage m_link;
         };
 
@@ -182,10 +178,8 @@ namespace kernel::fs {
         ~Tmpfs() override;
 
         [[nodiscard]] const char* Name() const override { return "tmpfs"; }
-        [[nodiscard]] Inode&
-      Root() override { return *m_root; }
-        void
-                      Destroy(Inode& node) override;
+        [[nodiscard]] Inode& Root() override { return *m_root; }
+        void Destroy(Inode& node) override;
 
         [[nodiscard]] std::uint64_t UsedPages() const override { return m_used; }
         [[nodiscard]] std::uint64_t PageQuota() const override { return m_quota; }
@@ -196,24 +190,18 @@ namespace kernel::fs {
 
         /// Prend une trame au gestionnaire, en respectant le quota.
         [[nodiscard]] FsResult<memory::PhysicalPage> AcquirePage();
-        void
-                                         ReleasePage(memory::PhysicalPage page);
+        void ReleasePage(memory::PhysicalPage page);
 
         [[nodiscard]] TmpfsNode* CreateNode(NodeKind kind);
-        void
-                     DestroyNode(TmpfsNode& node);
+        void DestroyNode(TmpfsNode& node);
 
     private:
         memory::PhysicalMemoryManager* m_frames = nullptr;
-        TmpfsNode*
-                     m_root   = nullptr;
-        std::uint64_t
-                  m_quota  = 0;
-        std::uint64_t
-                  m_used   = 0;
-        std::uint64_t
-                  m_nodes  = 0;
+        TmpfsNode*    m_root   = nullptr;
+        std::uint64_t m_quota  = 0;
+        std::uint64_t m_used   = 0;
+        std::uint64_t m_nodes  = 0;
     };
 
 }
- // namespace kernel::fs
+ // namespace aura::kernel::fs

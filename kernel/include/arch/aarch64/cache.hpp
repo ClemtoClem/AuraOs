@@ -49,7 +49,7 @@ namespace aarch64 {
         }
 
         /// Écrit les lignes modifiées vers la mémoire, sans les abandonner.
-        static void CleanRange(kernel::memory::VirtualAddress address, std::size_t size) {
+        static void CleanRange(aura::kernel::memory::VirtualAddress address, std::size_t size) {
             ForEachLine(address, size,
                         [](std::uint64_t line) { asm volatile("dc cvac, %0" : : "r"(line) : "memory"); });
             asm volatile("dsb sy" : : : "memory");
@@ -61,7 +61,7 @@ namespace aarch64 {
          * À n'employer qu'après un transfert du périphérique vers la mémoire :
          * toute donnée modifiée et non encore écrite serait perdue.
          */
-        static void InvalidateRange(kernel::memory::VirtualAddress address,
+        static void InvalidateRange(aura::kernel::memory::VirtualAddress address,
                                     std::size_t size) {
             ForEachLine(address, size,
                         [](std::uint64_t line) { asm volatile("dc ivac, %0" : : "r"(line) : "memory"); });
@@ -69,7 +69,7 @@ namespace aarch64 {
         }
 
         /// Écrit puis abandonne : sûr pour les deux sens de transfert.
-        static void FlushRange(kernel::memory::VirtualAddress address, std::size_t size) {
+        static void FlushRange(aura::kernel::memory::VirtualAddress address, std::size_t size) {
             ForEachLine(address, size,
                         [](std::uint64_t line) { asm volatile("dc civac, %0" : : "r"(line) : "memory"); });
             asm volatile("dsb sy" : : : "memory");
@@ -93,7 +93,7 @@ namespace aarch64 {
     private:
         /// Applique `operation` à chaque ligne couvrant la plage.
         template <typename Operation>
-        static void ForEachLine(kernel::memory::VirtualAddress address, std::size_t size,
+        static void ForEachLine(aura::kernel::memory::VirtualAddress address, std::size_t size,
                                 Operation operation) {
             if (size == 0) {
                 return;

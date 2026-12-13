@@ -35,7 +35,7 @@
 #include "memory/core/address.hpp"
 #include "memory/sync/atomic.hpp"
 
-namespace kernel {
+namespace aura::kernel {
 
     namespace sched {
         class Thread;
@@ -181,4 +181,4 @@ namespace kernel {
         CpuStatistics m_statistics{};
     };
 
-} /* namespace kernel */
+} /* namespace aura::kernel */

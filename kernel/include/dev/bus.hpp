@@ -16,7 +16,7 @@
 #include "dev/device.hpp"
 #include "dev/error.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     class DriverManager;
 
@@ -45,4 +45,4 @@ namespace kernel::dev {
         [[nodiscard]] virtual DeviceStatus Scan(DriverManager& manager, Device& root) = 0;
     };
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

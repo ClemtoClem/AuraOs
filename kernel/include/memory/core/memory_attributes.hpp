@@ -17,7 +17,7 @@
 
 #include <cstdint>
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Droits d'accès à une page.
@@ -195,4 +195,4 @@ namespace kernel::memory {
     const char* Describe(Privilege privilege);
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

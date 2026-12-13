@@ -1,5 +1,7 @@
 #include "shell/lang/lexer.hpp"
 
+#include "shell/lang/numeric.hpp"
+
 namespace aura::shell::lang {
 
 namespace {
@@ -32,6 +34,13 @@ namespace {
         {"true", TokenType::True},
         {"false", TokenType::False},
         {"nil", TokenType::Nil},
+        {"answer", TokenType::Answer},
+        {"own", TokenType::Own},
+        {"share", TokenType::Share},
+        {"weak", TokenType::Weak},
+        {"ref", TokenType::Ref},
+        {"move", TokenType::Move},
+        {"drop", TokenType::Drop},
         {"this", TokenType::This},
         {"super", TokenType::Super},
         {"static", TokenType::Static},
@@ -51,10 +60,10 @@ namespace {
 
 } /* namespace */
 
-Lexer::Lexer(core::StringView source, NamePool& names)
+Lexer::Lexer(aura::kernel::lib::StringView source, NamePool& names)
     : m_source(source), m_names(names) {}
 
-void Lexer::Reset(core::StringView source) {
+void Lexer::Reset(aura::kernel::lib::StringView source) {
     m_source = source;
     m_count = 0;
     m_index = 0;
@@ -83,9 +92,9 @@ bool Lexer::IsIdentifier(char character) {
            character == '-';
 }
 
-TokenType Lexer::Keyword(core::StringView text) {
+TokenType Lexer::Keyword(aura::kernel::lib::StringView text) {
     for (const KeywordEntry& entry : KEYWORDS) {
-        if (text == core::StringView{entry.text}) {
+        if (text == aura::kernel::lib::StringView{entry.text}) {
             return entry.type;
         }
     }
@@ -156,7 +165,7 @@ bool Lexer::Scan() {
             while (m_index < m_source.Size() && IsIdentifier(m_source[m_index])) {
                 ++m_index;
             }
-            const core::StringView text = m_source.Sub(start, m_index - start);
+            const aura::kernel::lib::StringView text = m_source.Sub(start, m_index - start);
             Emit(Keyword(text), start, m_index - start);
             continue;
         }
@@ -172,35 +181,58 @@ bool Lexer::Scan() {
             Emit(TokenType::Variable, start, m_index - start);
             continue;
         }
-        if (character == '0' && m_index + 1 < m_source.Size() &&
-            (m_source[m_index + 1] == 'x' || m_source[m_index + 1] == 'X')) {
-            const std::size_t start = m_index;
-            m_index += 2;
-            std::int64_t value = 0;
-            while (m_index < m_source.Size()) {
-                const char digit = m_source[m_index];
-                std::int64_t part = -1;
-                if (digit >= '0' && digit <= '9') part = digit - '0';
-                else if (digit >= 'a' && digit <= 'f') part = digit - 'a' + 10;
-                else if (digit >= 'A' && digit <= 'F') part = digit - 'A' + 10;
-                if (part < 0) break;
-                value = value * 16 + part;
-                ++m_index;
-            }
-            Emit(TokenType::Integer, start, m_index - start);
-            m_tokens[m_count - 1].number = value;
-            continue;
-        }
         if (character >= '0' && character <= '9') {
+            // Entiers : decimal, 0x hexadecimal, 0b binaire, separateurs `_`
+            // (1_000_000) ; jusqu'a 128 bits. Decimaux : 1.5, 2e10, 6.02e+23.
             const std::size_t start = m_index;
-            std::int64_t value = 0;
-            while (m_index < m_source.Size() && m_source[m_index] >= '0' &&
-                   m_source[m_index] <= '9') {
-                value = value * 10 + (m_source[m_index] - '0');
-                ++m_index;
+            const std::size_t size = m_source.Size();
+            const auto digit = [this, size](std::size_t at) {
+                return at < size && m_source[at] >= '0' && m_source[at] <= '9';
+            };
+            bool is_float = false;
+            const char prefix = m_index + 1 < size ? m_source[m_index + 1] : '\0';
+            if (character == '0' && (prefix == 'x' || prefix == 'X' || prefix == 'b' || prefix == 'B')) {
+                m_index += 2;
+                while (m_index < size) {
+                    const char next = m_source[m_index];
+                    const bool hex = (next >= '0' && next <= '9') || (next >= 'a' && next <= 'f') ||
+                                     (next >= 'A' && next <= 'F');
+                    if (!hex && next != '_') break;
+                    ++m_index;
+                }
+            } else {
+                while (digit(m_index) || (m_index < size && m_source[m_index] == '_')) ++m_index;
+                // `1..2` reste une concatenation : le point doit preceder un chiffre.
+                if (m_index < size && m_source[m_index] == '.' && digit(m_index + 1)) {
+                    is_float = true;
+                    ++m_index;
+                    while (digit(m_index) || (m_index < size && m_source[m_index] == '_')) ++m_index;
+                }
+                if (m_index < size && (m_source[m_index] == 'e' || m_source[m_index] == 'E')) {
+                    std::size_t at = m_index + 1;
+                    if (at < size && (m_source[at] == '+' || m_source[at] == '-')) ++at;
+                    if (digit(at)) {
+                        is_float = true;
+                        m_index = at;
+                        while (digit(m_index)) ++m_index;
+                    }
+                }
+            }
+            if (m_index < size && IsIdentifierStart(m_source[m_index])) {
+                return Fail("nombre invalide");
+            }
+            const aura::kernel::lib::StringView text = m_source.Sub(start, m_index - start);
+            if (is_float) {
+                Emit(TokenType::Float, start, m_index - start);
+                continue;
+            }
+            num::Uint128 value = 0;
+            if (!num::ParseUnsigned(text.Data(), text.Size(), value)) {
+                return Fail("entier invalide ou trop grand (128 bits au plus)");
             }
             Emit(TokenType::Integer, start, m_index - start);
-            m_tokens[m_count - 1].number = value;
+            // Au-dela d'int64, l'analyseur relit le texte (entier large).
+            m_tokens[m_count - 1].number = static_cast<std::int64_t>(static_cast<std::uint64_t>(value));
             continue;
         }
         if (character == '"' || character == '\'') {
@@ -243,6 +275,7 @@ bool Lexer::Scan() {
             return true;
         };
 
+        if (match("->", 2)) { Emit(TokenType::Arrow, m_index, 2); m_index += 2; continue; }
         if (match("==", 2)) { Emit(TokenType::Equal, m_index, 2); m_index += 2; continue; }
         if (match("!=", 2)) { Emit(TokenType::NotEqual, m_index, 2); m_index += 2; continue; }
         if (match("<=", 2)) { Emit(TokenType::LessEqual, m_index, 2); m_index += 2; continue; }
@@ -279,6 +312,7 @@ bool Lexer::Scan() {
         case '<': single = TokenType::Less; break;
         case '>': single = TokenType::Greater; break;
         case '!': single = TokenType::Not; break;
+        case '@': single = TokenType::At; break;
         default: break;
         }
         if (single == TokenType::End) {
@@ -299,7 +333,7 @@ const Token& Lexer::At(std::size_t index) const {
     return m_tokens[index];
 }
 
-bool DecodeString(core::StringView raw, core::BasicText<256>& output) {
+bool DecodeString(aura::kernel::lib::StringView raw, aura::kernel::lib::BasicText<256>& output) {
     output.Clear();
     for (std::size_t index = 0; index < raw.Size(); ++index) {
         const char character = raw[index];

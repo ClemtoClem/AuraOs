@@ -2,7 +2,7 @@
 
 #include "memory/sync/lock_guard.hpp"
 
-namespace kernel::fs {
+namespace aura::kernel::fs {
 
 namespace {
 
@@ -84,6 +84,13 @@ FsResult<std::uint64_t> File::Read(void* destination, std::uint64_t length) {
 
     m_offset += read.Value();
     return read;
+}
+
+FsStatus File::Sync() {
+    if (!IsOpen()) {
+        return lib::Err(FsError::InvalidState);
+    }
+    return m_node->Sync();
 }
 
 FsResult<std::uint64_t> File::Write(const void* source, std::uint64_t length) {
@@ -426,6 +433,25 @@ FsStatus Vfs::Remove(lib::StringView path) {
     return parent.Value()->Unlink(name);
 }
 
+FsStatus Vfs::Rename(lib::StringView from, lib::StringView to) {
+    lib::StringView from_name;
+    const auto from_parent = ResolveParent(from, from_name);
+    if (from_parent.IsError()) {
+        return lib::Err(from_parent.Error());
+    }
+    lib::StringView to_name;
+    const auto to_parent = ResolveParent(to, to_name);
+    if (to_parent.IsError()) {
+        return lib::Err(to_parent.Error());
+    }
+    if (&from_parent.Value()->Owner() != &to_parent.Value()->Owner()) {
+        return lib::Err(FsError::NotSupported);
+    }
+
+    const memory::LockGuard guard(m_lock);
+    return from_parent.Value()->Rename(from_name, *to_parent.Value(), to_name);
+}
+
 FsResult<NodeAttributes> Vfs::Stat(lib::StringView path, bool follow) {
     const auto node = Resolve(path, follow);
     if (node.IsError()) {
@@ -475,4 +501,4 @@ Vfs& VirtualFileSystem() {
     return g_vfs;
 }
 
-} /* namespace kernel::fs */
+} /* namespace aura::kernel::fs */

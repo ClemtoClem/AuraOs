@@ -2,7 +2,7 @@
 
 #include "kernel/string.hpp"
 
-namespace kernel::DeviceTree {
+namespace aura::kernel::DeviceTree {
 
 namespace {
 
@@ -395,4 +395,4 @@ bool Parse(std::uintptr_t address, Visitor visitor, void* user) {
     return true;
 }
 
-} /* namespace kernel::DeviceTree */
+} /* namespace aura::kernel::DeviceTree */

@@ -9,7 +9,7 @@
 #include "memory/sync/lock_guard.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::pci {
+namespace aura::kernel::pci {
 
 namespace {
 
@@ -234,4 +234,4 @@ memory::MemoryStatus ConfigSpace::Write8(const PciAddress& address,
     return {};
 }
 
-} /* namespace kernel::pci */
+} /* namespace aura::kernel::pci */

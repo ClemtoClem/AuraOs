@@ -32,7 +32,7 @@
 #include "memory/vmm/page_fault.hpp"
 #include "memory/vmm/page_table.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     template <typename T>
     concept HardwarePaging = requires(PageTableRoot root, VirtualAddress virtual_address,
@@ -89,4 +89,4 @@ namespace kernel::memory {
         { T::Barrier() } -> std::same_as<void>;
     };
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

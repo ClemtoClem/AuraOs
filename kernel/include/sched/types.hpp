@@ -11,7 +11,7 @@
 
 #include <cstdint>
 
-namespace kernel::sched {
+namespace aura::kernel::sched {
 
     /**
      * @brief État d'un fil d'exécution.
@@ -141,4 +141,4 @@ namespace kernel::sched {
     };
 
 }
- // namespace kernel::sched
+ // namespace aura::kernel::sched

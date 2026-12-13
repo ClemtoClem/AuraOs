@@ -1,10 +1,10 @@
 #include "dev/drivers/ram_disk.hpp"
 
 #include "kernel/memory.hpp"
-#include "lib/fixed_string.hpp"
+#include "lib/text.hpp"
 #include "memory/vmm/page_table.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 namespace {
 
@@ -122,7 +122,7 @@ DeviceResult<lib::Box<RamDisk>> RamDisk::Create(Device& device) {
     // Le nom convivial est le premier `diskN` libre. Son absence n'est pas un
     // échec : le nœud brut suffit à servir le disque.
     for (unsigned number = 0; number < MAX_DISK_ALIASES; ++number) {
-        lib::FixedString<15> alias;
+        lib::BasicString<15> alias;
         alias.Append("disk").AppendDecimal(number);
 
         auto link = devfs.Alias(alias.View(), device.Name());
@@ -135,4 +135,4 @@ DeviceResult<lib::Box<RamDisk>> RamDisk::Create(Device& device) {
     return lib::Ok(std::move(disk.Value()));
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

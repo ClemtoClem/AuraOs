@@ -9,15 +9,15 @@ namespace {
                character == '\n';
     }
 
-    void SkipSpace(core::StringView source, std::size_t& index) {
+    void SkipSpace(aura::kernel::lib::StringView source, std::size_t& index) {
         while (index < source.Size() && IsSpace(source[index])) ++index;
     }
 
-    bool ParseString(core::StringView source, std::size_t& index,
-                     core::BasicText<192>& output);
+    bool ParseString(aura::kernel::lib::StringView source, std::size_t& index,
+                     aura::kernel::lib::BasicText<192>& output);
 
-    bool ParseArray(core::StringView source, std::size_t& index,
-                    core::BasicText<192>& output) {
+    bool ParseArray(aura::kernel::lib::StringView source, std::size_t& index,
+                    aura::kernel::lib::BasicText<192>& output) {
         output.Clear();
         if (index >= source.Size() || source[index] != '[') return false;
         ++index;
@@ -27,7 +27,7 @@ namespace {
             if (!first) output.Append(',');
             first = false;
             if (source[index] == '"') {
-                core::BasicText<192> item;
+                aura::kernel::lib::BasicText<192> item;
                 if (!ParseString(source, index, item)) return false;
                 output.Append(item.View());
             } else {
@@ -36,7 +36,7 @@ namespace {
                        source[index] != ']') {
                     ++index;
                 }
-                core::BasicText<32> item;
+                aura::kernel::lib::BasicText<32> item;
                 item.Assign(source.Sub(start, index - start));
                 item.Trim();
                 output.Append(item.View());
@@ -52,8 +52,8 @@ namespace {
         return true;
     }
 
-    bool ParseString(core::StringView source, std::size_t& index,
-                     core::BasicText<192>& output) {
+    bool ParseString(aura::kernel::lib::StringView source, std::size_t& index,
+                     aura::kernel::lib::BasicText<192>& output) {
         output.Clear();
         if (index >= source.Size() || source[index] != '"') return false;
         ++index;
@@ -78,7 +78,7 @@ namespace {
         return false;
     }
 
-    void AppendEscaped(core::BasicText<2048>& output, core::StringView text) {
+    void AppendEscaped(aura::kernel::lib::BasicText<2048>& output, aura::kernel::lib::StringView text) {
         output.Append('"');
         for (std::size_t index = 0; index < text.Size(); ++index) {
             const char character = text[index];
@@ -95,9 +95,9 @@ void FlatJson::SetError(const char* message) {
     m_error.Append(message);
 }
 
-Entry* FlatJson::FindOrAdd(core::StringView key) {
+Entry* FlatJson::FindOrAdd(aura::kernel::lib::StringView key) {
     for (std::size_t index = 0; index < m_count; ++index) {
-        if (core::StringView{m_entries[index].key} == key) {
+        if (aura::kernel::lib::StringView{m_entries[index].key} == key) {
             return &m_entries[index];
         }
     }
@@ -112,7 +112,7 @@ Entry* FlatJson::FindOrAdd(core::StringView key) {
     return &entry;
 }
 
-bool FlatJson::Parse(core::StringView source) {
+bool FlatJson::Parse(aura::kernel::lib::StringView source) {
     Clear();
     m_error.Clear();
     std::size_t index = 0;
@@ -124,7 +124,7 @@ bool FlatJson::Parse(core::StringView source) {
     ++index;
     SkipSpace(source, index);
     while (index < source.Size() && source[index] != '}') {
-        core::BasicText<192> key;
+        aura::kernel::lib::BasicText<192> key;
         if (!ParseString(source, index, key)) {
             SetError("cle JSON invalide");
             return false;
@@ -142,7 +142,7 @@ bool FlatJson::Parse(core::StringView source) {
             return false;
         }
         if (index < source.Size() && source[index] == '"') {
-            core::BasicText<192> value;
+            aura::kernel::lib::BasicText<192> value;
             if (!ParseString(source, index, value)) {
                 SetError("chaine JSON invalide");
                 return false;
@@ -151,7 +151,7 @@ bool FlatJson::Parse(core::StringView source) {
             for (std::size_t i = 0; i < value.Size(); ++i) entry->text[i] = value[i];
             entry->text[value.Size()] = '\0';
         } else if (index < source.Size() && source[index] == '[') {
-            core::BasicText<192> value;
+            aura::kernel::lib::BasicText<192> value;
             if (!ParseArray(source, index, value)) {
                 SetError("tableau JSON invalide");
                 return false;
@@ -172,17 +172,17 @@ bool FlatJson::Parse(core::StringView source) {
             entry->kind = ValueKind::Integer;
             entry->number = negative ? -value : value;
         } else if (index + 4 <= source.Size() &&
-                   source.Sub(index, 4) == core::StringView{"true"}) {
+                   source.Sub(index, 4) == aura::kernel::lib::StringView{"true"}) {
             entry->kind = ValueKind::Boolean;
             entry->number = 1;
             index += 4;
         } else if (index + 5 <= source.Size() &&
-                   source.Sub(index, 5) == core::StringView{"false"}) {
+                   source.Sub(index, 5) == aura::kernel::lib::StringView{"false"}) {
             entry->kind = ValueKind::Boolean;
             entry->number = 0;
             index += 5;
         } else if (index + 4 <= source.Size() &&
-                   source.Sub(index, 4) == core::StringView{"null"}) {
+                   source.Sub(index, 4) == aura::kernel::lib::StringView{"null"}) {
             entry->kind = ValueKind::Null;
             index += 4;
         } else {
@@ -202,20 +202,20 @@ bool FlatJson::Parse(core::StringView source) {
     return true;
 }
 
-const Entry* FlatJson::Find(core::StringView key) const {
+const Entry* FlatJson::Find(aura::kernel::lib::StringView key) const {
     for (std::size_t index = 0; index < m_count; ++index) {
-        if (core::StringView{m_entries[index].key} == key) return &m_entries[index];
+        if (aura::kernel::lib::StringView{m_entries[index].key} == key) return &m_entries[index];
     }
     return nullptr;
 }
 
-core::StringView FlatJson::String(core::StringView key, core::StringView fallback) const {
+aura::kernel::lib::StringView FlatJson::String(aura::kernel::lib::StringView key, aura::kernel::lib::StringView fallback) const {
     const Entry* entry = Find(key);
     if (entry == nullptr || entry->kind != ValueKind::String) return fallback;
-    return core::StringView{entry->text};
+    return aura::kernel::lib::StringView{entry->text};
 }
 
-std::int64_t FlatJson::Integer(core::StringView key, std::int64_t fallback) const {
+std::int64_t FlatJson::Integer(aura::kernel::lib::StringView key, std::int64_t fallback) const {
     const Entry* entry = Find(key);
     if (entry == nullptr) return fallback;
     if (entry->kind == ValueKind::Integer) return entry->number;
@@ -223,14 +223,14 @@ std::int64_t FlatJson::Integer(core::StringView key, std::int64_t fallback) cons
     return fallback;
 }
 
-bool FlatJson::Boolean(core::StringView key, bool fallback) const {
+bool FlatJson::Boolean(aura::kernel::lib::StringView key, bool fallback) const {
     const Entry* entry = Find(key);
     if (entry == nullptr) return fallback;
     if (entry->kind == ValueKind::Boolean) return entry->number != 0;
     return fallback;
 }
 
-bool FlatJson::SetString(core::StringView key, core::StringView value) {
+bool FlatJson::SetString(aura::kernel::lib::StringView key, aura::kernel::lib::StringView value) {
     Entry* entry = FindOrAdd(key);
     if (entry == nullptr) return false;
     entry->kind = ValueKind::String;
@@ -242,7 +242,7 @@ bool FlatJson::SetString(core::StringView key, core::StringView value) {
     return true;
 }
 
-bool FlatJson::SetInteger(core::StringView key, std::int64_t value) {
+bool FlatJson::SetInteger(aura::kernel::lib::StringView key, std::int64_t value) {
     Entry* entry = FindOrAdd(key);
     if (entry == nullptr) return false;
     entry->kind = ValueKind::Integer;
@@ -250,7 +250,7 @@ bool FlatJson::SetInteger(core::StringView key, std::int64_t value) {
     return true;
 }
 
-bool FlatJson::SetBoolean(core::StringView key, bool value) {
+bool FlatJson::SetBoolean(aura::kernel::lib::StringView key, bool value) {
     Entry* entry = FindOrAdd(key);
     if (entry == nullptr) return false;
     entry->kind = ValueKind::Boolean;
@@ -258,17 +258,17 @@ bool FlatJson::SetBoolean(core::StringView key, bool value) {
     return true;
 }
 
-bool FlatJson::Save(core::BasicText<2048>& output) const {
+bool FlatJson::Save(aura::kernel::lib::BasicText<2048>& output) const {
     output.Clear();
     output.Append("{\n");
     for (std::size_t index = 0; index < m_count; ++index) {
         const Entry& entry = m_entries[index];
         output.Append("  ");
-        AppendEscaped(output, core::StringView{entry.key});
+        AppendEscaped(output, aura::kernel::lib::StringView{entry.key});
         output.Append(": ");
         switch (entry.kind) {
         case ValueKind::String:
-            AppendEscaped(output, core::StringView{entry.text});
+            AppendEscaped(output, aura::kernel::lib::StringView{entry.text});
             break;
         case ValueKind::Integer:
             output.AppendSigned(entry.number);
@@ -287,12 +287,12 @@ bool FlatJson::Save(core::BasicText<2048>& output) const {
     return true;
 }
 
-bool ListContains(core::StringView list, core::StringView item) {
+bool ListContains(aura::kernel::lib::StringView list, aura::kernel::lib::StringView item) {
     std::size_t start = 0;
     while (start <= list.Size()) {
         std::size_t end = start;
         while (end < list.Size() && list[end] != ',') ++end;
-        core::BasicText<96> part;
+        aura::kernel::lib::BasicText<96> part;
         part.Assign(list.Sub(start, end - start));
         part.Trim();
         if (part.View() == item) return true;

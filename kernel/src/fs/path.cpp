@@ -1,6 +1,6 @@
 #include "fs/path.hpp"
 
-namespace kernel::fs {
+namespace aura::kernel::fs {
 
 const char* Describe(FsError error) {
     switch (error) {
@@ -52,4 +52,4 @@ FsStatus Normalise(PathView path, NormalisedPath& result) {
     return {};
 }
 
-} /* namespace kernel::fs */
+} /* namespace aura::kernel::fs */

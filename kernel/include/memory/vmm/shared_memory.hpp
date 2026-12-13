@@ -36,7 +36,7 @@
 #include "memory/core/memory_error.hpp"
 #include "memory/core/page.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     class MemoryArena;
 
@@ -90,4 +90,4 @@ namespace kernel::memory {
         std::uint64_t m_capacity = 0;
     };
 
-} // namespace kernel::memory
+} // namespace aura::kernel::memory

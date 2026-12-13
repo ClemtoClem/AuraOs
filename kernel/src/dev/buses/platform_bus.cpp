@@ -6,11 +6,11 @@
 #include "kernel/string.hpp"
 #include "memory/vmm/page_table.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 namespace {
 
-    namespace DT = kernel::DeviceTree;
+    namespace DT = aura::kernel::DeviceTree;
 
     /**
      * @brief Ce qui s'accumule pendant la visite d'un nœud.
@@ -242,4 +242,4 @@ DeviceStatus PlatformBus::Scan(DriverManager& manager, Device& root) {
     return collected.status;
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

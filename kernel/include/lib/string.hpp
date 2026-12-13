@@ -1,7 +1,7 @@
 #pragma once
 
 /**
- * @brief Chaines du noyau : une vue non proprietaire, et une chaine possedante.
+ * @brief Chaines du noyau : vue dans lib/text.hpp, chaine possedante ici.
  *
  * ## Contrat : infaillible
  *
@@ -28,67 +28,9 @@
 
 #include "lib/contract.hpp"
 #include "lib/storage.hpp"
+#include "lib/text.hpp"
 
-namespace kernel::lib {
-
-/**
- * @brief Reference non proprietaire sur une suite de caracteres.
- *
- * Ne copie rien, n'alloue rien, ne possede rien. La chaine visee doit vivre
- * plus longtemps que la vue — comme pour Ref<T>, c'est l'appelant qui le
- * garantit.
- */
-class StringView {
-public:
-    constexpr StringView() = default;
-
-    /// Depuis une chaine C. Un pointeur nul donne une vue vide, pas un plantage.
-    constexpr StringView(const char* text)
-        : m_data(text), m_length(Measure(text)) {}
-
-    constexpr StringView(const char* text, std::size_t length)
-        : m_data(text), m_length(length) {}
-
-    [[nodiscard]] constexpr const char* GetData() const { return m_data; }
-    [[nodiscard]] constexpr std::size_t GetLength() const { return m_length; }
-    [[nodiscard]] constexpr bool        IsEmpty() const { return m_length == 0; }
-
-    [[nodiscard]] constexpr char operator[](std::size_t index) const {
-        KERNEL_REQUIRE(index < m_length, "StringView : index hors bornes");
-        return m_data[index];
-    }
-
-    [[nodiscard]] constexpr const char* begin() const { return m_data; }
-    [[nodiscard]] constexpr const char* end() const { return m_data + m_length; }
-
-    friend constexpr bool operator==(StringView left, StringView right) {
-        if (left.m_length != right.m_length) {
-            return false;
-        }
-        for (std::size_t index = 0; index < left.m_length; ++index) {
-            if (left.m_data[index] != right.m_data[index]) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    friend constexpr bool operator!=(StringView left, StringView right) {
-        return !(left == right);
-    }
-
-private:
-    static constexpr std::size_t Measure(const char* text) {
-        std::size_t length = 0;
-        while (text != nullptr && text[length] != '\0') {
-            ++length;
-        }
-        return length;
-    }
-
-    const char* m_data   = nullptr;
-    std::size_t m_length = 0;
-};
+namespace aura::kernel::lib {
 
 /**
  * @brief Chaine possedante, terminee par un zero.
@@ -254,6 +196,66 @@ public:
         m_capacity = capacity;
     }
 
+    /**
+     * @brief Insere `text` avant l'octet `position` (bornee a la longueur).
+     *
+     * `text` ne doit pas designer le tampon de la chaine elle-meme : une
+     * reallocation le ferait disparaitre.
+     */
+    void Insert(std::size_t position, StringView text) {
+        if (text.IsEmpty()) {
+            return;
+        }
+        if (position > m_length) {
+            position = m_length;
+        }
+        const std::size_t added = text.GetLength();
+        Reserve(m_length + added);
+        storage::Move(m_data + position + added, m_data + position, m_length - position);
+        storage::Copy(m_data + position, text.GetData(), added);
+        m_length += added;
+        m_data[m_length] = '\0';
+    }
+
+    /**
+     * @brief Retire `count` octets a partir de `position`.
+     *
+     * Les octets liberes en fin de tampon sont mis a zero : une saisie
+     * masquee effacee ne laisse pas de copie au-dela de la longueur.
+     */
+    void Erase(std::size_t position, std::size_t count) {
+        if (position >= m_length || count == 0) {
+            return;
+        }
+        if (count > m_length - position) {
+            count = m_length - position;
+        }
+        storage::Move(m_data + position, m_data + position + count, m_length - position - count);
+        for (std::size_t index = m_length - count; index < m_length; ++index) {
+            m_data[index] = '\0';
+        }
+        m_length -= count;
+        m_data[m_length] = '\0';
+    }
+
+    /// Ramene la longueur a `length` (sans effet si elle est deja plus courte).
+    void Truncate(std::size_t length) {
+        if (length < m_length) {
+            Erase(length, m_length - length);
+        }
+    }
+
+    /// Ecrit des zeros sur tout le tampon, puis vide la chaine.
+    void Wipe() {
+        if (m_data != nullptr) {
+            volatile char* data = m_data;
+            for (std::size_t index = 0; index < m_capacity; ++index) {
+                data[index] = '\0';
+            }
+        }
+        m_length = 0;
+    }
+
     /// Vide la chaine sans rendre son tampon : le prochain remplissage n'aura
     /// rien a reallouer.
     void Clear() {
@@ -320,4 +322,4 @@ private:
     std::size_t m_capacity = 0;
 };
 
-} /* namespace kernel::lib */
+} /* namespace aura::kernel::lib */

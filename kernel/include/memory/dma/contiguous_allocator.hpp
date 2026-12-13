@@ -30,7 +30,7 @@
 #include "memory/pma/buddy.hpp"
 #include "memory/pma/zone.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Plage physiquement contiguë, avec ce qu'il faut pour la rendre.
@@ -108,4 +108,4 @@ namespace kernel::memory {
     };
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

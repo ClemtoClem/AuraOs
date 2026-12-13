@@ -28,7 +28,7 @@
 #include "dev/error.hpp"
 #include "lib/span.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     class BlockDevice {
     public:
@@ -84,4 +84,4 @@ namespace kernel::dev {
         [[nodiscard]] DeviceResult<std::uint64_t> Validate(std::uint64_t first, std::size_t bytes) const;
     };
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

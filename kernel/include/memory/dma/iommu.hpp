@@ -45,7 +45,7 @@
 #include "memory/dma/iommu_domain.hpp"
 #include "memory/dma/iommu_types.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     // ========================================================================
     // Ce qu'une unité annonce d'elle-même
@@ -348,4 +348,4 @@ namespace kernel::memory {
     MemoryStatus InitialiseIommu();
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

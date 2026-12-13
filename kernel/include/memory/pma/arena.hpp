@@ -29,7 +29,7 @@
 #include "memory/core/page.hpp"
 #include "memory/pma/zone.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     class MemoryArena {
     public:
@@ -116,4 +116,4 @@ namespace kernel::memory {
         MemoryMediumTraits     m_traits{};
     };
 
-} // namespace kernel::memory
+} // namespace aura::kernel::memory

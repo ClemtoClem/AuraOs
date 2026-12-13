@@ -14,7 +14,7 @@
 
 #include "lib/result.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     enum class DeviceError : std::uint8_t {
         NotFound,         ///< Aucun périphérique, pilote ou nœud de ce nom.
@@ -50,4 +50,4 @@ namespace kernel::dev {
 
     using DeviceStatus = lib::Result<void, DeviceError>;
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

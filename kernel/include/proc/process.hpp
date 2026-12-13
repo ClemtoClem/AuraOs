@@ -27,11 +27,11 @@
 #include "proc/message.hpp"
 #include "sched/thread.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
     class SharedMemory;
 }
 
-namespace kernel::proc {
+namespace aura::kernel::proc {
 
     class Process;
 
@@ -83,7 +83,10 @@ namespace kernel::proc {
         void RequestStop() { m_stop = true; }
         void ClearStop() { m_stop = false; }
 
-        [[nodiscard]] sched::Thread* Thread() const { return m_thread; }
+        /// Rôle du fil qui porte le processus. Stocké à part de l'identité du
+        /// fil : un pointeur `Thread*` deviendrait faux dès que l'ordonnanceur
+        /// recycle l'emplacement d'un fil terminé.
+        [[nodiscard]] sched::TaskClass TaskClass() const { return m_task_class; }
 
         // --- Mémoire partagée référencée ---
         //
@@ -127,6 +130,16 @@ namespace kernel::proc {
         friend class ProcessManager;
         friend void RunProcessTrampoline(void*);
 
+        /// `true` quand le fil qui portait le processus s'est définitivement
+        /// arrêté. L'emplacement peut alors être rendu à la table : plus
+        /// aucun code ne s'exécute sur sa pile, et son identifiant ne
+        /// désignera plus un travail vivant.
+        [[nodiscard]] bool IsReapable() const;
+
+        /// Remet l'emplacement au repos pour une réutilisation ultérieure.
+        /// Ne doit être appelé que lorsque `IsReapable` est vrai.
+        void Reclaim();
+
         Pid m_id{};
         char m_name[PROCESS_NAME + 1]{};
         ProcessState m_state = ProcessState::Free;
@@ -134,7 +147,8 @@ namespace kernel::proc {
         std::int32_t m_exit_code = 0;
         Entry m_entry = nullptr;
         void* m_argument = nullptr;
-        sched::Thread* m_thread = nullptr;
+        sched::ThreadId m_thread_id{};
+        sched::TaskClass m_task_class = sched::TaskClass::Other;
         Mailbox m_mailbox{};
 
         mutable memory::IrqSpinlock m_shared_lock;
@@ -179,13 +193,28 @@ namespace kernel::proc {
         /// Attend la fin d'un processus. @returns `true` s'il s'est termine.
         [[nodiscard]] bool WaitForExit(Pid id, std::uint64_t timeout_ms = 0);
 
+        /// Emplacements occupés, y compris les processus terminés pas encore
+        /// recyclés. Pour les processus vivants visibles par le userland,
+        /// utiliser `At`/`ProcessList`.
         [[nodiscard]] std::size_t Count() const;
         [[nodiscard]] std::size_t Capacity() const { return MAX_PROCESSES; }
+        /// Processus **vivant** numéro `index` (les états terminés sont
+        /// masqués). Sert à l'énumération stable de `ProcessList` : une
+        /// application fermée quitte donc la liste sans attendre que son
+        /// emplacement soit recyclé.
         [[nodiscard]] Process* At(std::size_t index);
         [[nodiscard]] const Process* At(std::size_t index) const;
 
-        /// Marque comme libres les emplacements dont le fil est terminé.
-        void Reap();
+        /**
+         * @brief Rend à la table les emplacements dont le fil est terminé.
+         *
+         * Appelé par `init` après avoir observé la fin des unités, et par
+         * `Start` quand la table est pleine. Un processus n'est jamais repris
+         * pendant qu'un fil s'exécute encore sur sa pile.
+         *
+         * @returns le nombre d'emplacements recyclés.
+         */
+        [[nodiscard]] std::size_t Reap();
 
         constexpr ProcessManager() = default;
 
@@ -205,4 +234,4 @@ namespace kernel::proc {
     /// Raccourci : le processus courant, ou nullptr sur le fil d'amorçage.
     [[nodiscard]] Process* CurrentProcess();
 
-} /* namespace kernel::proc */
+} /* namespace aura::kernel::proc */

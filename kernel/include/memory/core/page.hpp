@@ -15,7 +15,7 @@
 #include "arch/current.hpp"
 #include "memory/core/address.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Taille d'une page, exprimée par son logarithme en base deux.
@@ -187,4 +187,4 @@ namespace kernel::memory {
     }
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

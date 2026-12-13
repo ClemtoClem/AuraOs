@@ -1,4 +1,5 @@
 #include "sched/runtime.hpp"
+#include "hal/timer.hpp"
 
 #include "cpu/ipi.hpp"
 #include "cpu/per_cpu.hpp"
@@ -10,7 +11,7 @@
 #include "memory/sync/lock_guard.hpp"
 #include "sched/preempt.hpp"
 
-namespace kernel::sched {
+namespace aura::kernel::sched {
 
 namespace {
 
@@ -249,6 +250,28 @@ bool Yield() {
     return CurrentScheduler().Yield();
 }
 
+void SleepMs(std::uint64_t milliseconds) {
+    if (milliseconds == 0) {
+        (void)Yield();
+        return;
+    }
+    const std::uint64_t target = HAL::Timer::UptimeMs() + milliseconds;
+    // Une section non préemptible tient peut-être un verrou : y dormir le
+    // garderait pendant toute l'attente.
+    if (!Topology().IsInitialised() || !CurrentScheduler().IsReady() ||
+        !HAL::CPU::AreInterruptsEnabled() || !Topology().Current().IsPreemptible()) {
+        HAL::Timer::SleepMs(milliseconds);
+        return;
+    }
+    while (HAL::Timer::UptimeMs() < target) {
+        if (!CurrentScheduler().SleepUntil(target)) {
+            const std::uint64_t now = HAL::Timer::UptimeMs();
+            if (now < target) HAL::Timer::SleepMs(target - now);
+            return;
+        }
+    }
+}
+
 void Exit() {
     CurrentScheduler().Exit();
 }
@@ -271,6 +294,22 @@ std::size_t Reap() {
     return repris;
 }
 
+bool IsThreadFinished(ThreadId id) {
+    if (!id.IsValid()) {
+        return true;
+    }
+
+    const memory::LockGuard guard(g_pool_lock);
+    for (std::size_t index = 0; index < MAX_THREADS; ++index) {
+        if (!g_used[index] || g_threads[index].Id() != id) {
+            continue;
+        }
+        return g_threads[index].State() == ThreadState::Terminated;
+    }
+    // L'emplacement a déjà été repris : son fil s'était donc arrêté.
+    return true;
+}
+
 std::size_t ThreadCount() {
     const memory::LockGuard guard(g_pool_lock);
 
@@ -285,4 +324,4 @@ Thread* CurrentThread() {
     return CurrentScheduler().Current();
 }
 
-} /* namespace kernel::sched */
+} /* namespace aura::kernel::sched */

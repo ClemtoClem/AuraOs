@@ -12,7 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace kernel::DeviceTree {
+namespace aura::kernel::DeviceTree {
 
     /// Nombre magique en tête de tout blob DTB valide.
     constexpr std::uint32_t MAGIC = 0xD00DFEED;
@@ -205,4 +205,4 @@ namespace kernel::DeviceTree {
 
     /// Publier le dernier pont accumule. A appeler apres Parse.
     void FlushEcam(EcamCollector& collector, EcamSink sink);
-} /* namespace kernel::DeviceTree */
+} /* namespace aura::kernel::DeviceTree */

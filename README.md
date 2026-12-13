@@ -7,7 +7,23 @@
 L'analyse comparée avec BoltOS et hhuOS, les patterns retenus et le guide
 d'extension sont dans [`docs/ARCHITECTURE_PATTERNS.md`](docs/ARCHITECTURE_PATTERNS.md).
 Le banc d'essai et les campagnes de charge sont décrits dans
-[`docs/STRESS_BENCH.md`](docs/STRESS_BENCH.md).---
+[`docs/STRESS_BENCH.md`](docs/STRESS_BENCH.md). Les entrées clavier/souris et
+l'affichage adaptatif sont détaillés dans
+[`docs/INPUT_DISPLAY.md`](docs/INPUT_DISPLAY.md). Le bureau (barre des tâches,
+menu Démarrer, fenêtres, fonds d'écran), la composition par zones et le cadre
+des applications bureau/mobile sont décrits dans
+[`docs/DESKTOP.md`](docs/DESKTOP.md). Les sorties d'affichage (HDMI, DP, eDP,
+VGA, virtio-gpu), leurs modes et la configuration du serveur d'affichage
+(résolution, échelle, rotation, multi-écran) sont dans
+[`docs/DISPLAY.md`](docs/DISPLAY.md). L'état réel de la pile audio
+et multimédia, avec sa matrice de formats, est dans
+[`docs/MEDIA.md`](docs/MEDIA.md). L'écran de démarrage, l'assistant de premier démarrage,
+la connexion, les comptes et rôles, et l'authentification dans le shell sont
+décrits dans [`docs/ACCOUNTS.md`](docs/ACCOUNTS.md). Les polices (Terminus
+intégrée en trois tailles, fichiers TrueType, OpenType et PSF) et leur
+changement à chaud sont dans [`docs/FONTS.md`](docs/FONTS.md). L'Editeur
+(code, documents `.docdb`, export PDF, terminal intégré) est décrit dans
+[`docs/EDITOR.md`](docs/EDITOR.md).---
 
 ## Sommaire
 
@@ -625,7 +641,7 @@ Architecture modulaire, extensible et sûre entre cœurs de l'ordonnanceur sous 
   AArch64 et RISC-V, timer du Local APIC — calibré sur l'horloge murale — sur
   x86_64. `HAL::Timer::SetLocalHandler` porte le rappel commun à tous les cœurs.
   Voir [§3.4.0.9](#smp-timer-livre).
-- [x] **9.** Point de bascule unique — `kernel::sched::OnInterruptReturn()`,
+- [x] **9.** Point de bascule unique — `aura::kernel::sched::OnInterruptReturn()`,
   appelé en **sortie** d'interruption matérielle par les trois répartiteurs,
   consulte le drapeau et commute si la préemption est permise. Jamais au milieu :
   commuter depuis le gestionnaire de tick lui-même laisserait une pile
@@ -684,8 +700,9 @@ immédiatement, et il débloque à lui seul le support persistant et les command
 - [x] **7.** `PciBus` (`dev/buses/pci_bus.hpp`) — traduit l'énumération
   existante sans la refaire ; l'arbre suit les ponts ; un BAR mémoire non placé
   (base nulle) n'est pas déclaré.
-- [x] **8.** `lib::Span<T>` (`lib/span.hpp`), et `lib::FixedString<N>`
-  (`lib/fixed_string.hpp`) pour fabriquer des noms sans allouer.
+- [x] **8.** `lib::Span<T>` (`lib/span.hpp`), et `lib::BasicString<N>`
+  (`lib/text.hpp`) pour fabriquer des noms sans allouer. `FixedString<N>` et
+  `BasicText<N>` sont des alias de cette classe unique.
 - [x] **9.** `DeviceError` (`dev/error.hpp`), traduit vers `FsError` par le seul
   devfs — qui gagne `NoDevice`, `IoError` et `InvalidArgument`.
 - [x] **10.** `BlockDevice` (`dev/block_device.hpp`) — interface non virtuelle :
@@ -709,7 +726,7 @@ immédiatement, et il débloque à lui seul le support persistant et les command
   consoles passent sous le modèle **sauf** ce dont l'amorçage a besoin avant
   lui : voir la note du [§3.7.5](#dev-noyau-minimal). *(partiel)* : la console
   est **exposée** en `/dev/console` sans être reprise.
-- [x] **17.** Tests — 18 : `Span` et `FixedString` en phase `Core` ; 16 dans la
+- [x] **17.** Tests — 18 : `Span` et `BasicString` en phase `Core` ; 16 dans la
   nouvelle phase `Device` (appariement sur un gestionnaire isolé, liaison
   reportée, retrait en cascade, contrôles de bloc, `/dev` traversé par le VFS,
   retrait sous un fichier ouvert, traduction PCI et Device Tree). 284 au total
@@ -918,13 +935,13 @@ kernel/                     le noyau : seul à connaître le matériel
                             <new>, <concepts>, <bit>, <functional> — freestanding (§3.3.16)
     hal/                    l'interface que le userland voit : la seule API stable
     cpu/                    identité des processeurs et registre de topologie
-    lib/                    Option, Result, Ref, conteneurs, chaînes
+    lib/                    Option, Result, Ref, conteneurs, chaînes (text.hpp)
     memory/                 core, sync, pma, vmm, heap, dma, mmio
     kernel/                 services du noyau indépendants du matériel
     test/                   framework de tests exécutés au démarrage
     arch/<arch>/            descriptions de registres, publiques mais spécifiques
   src/
-    core/                   console formatée, panic, mémoire, chaînes, BootInfo,
+    core/                   console formatée, panic, mémoire, BootInfo,
                             lecteur de Device Tree partagé par ARM et RISC-V
     cpu/                    construction de la table de topologie
     lib/                    implémentations non modélisées
@@ -942,7 +959,9 @@ userland/                   la couche au-dessus, sans accès direct au matériel
     shell/                  enregistrement des commandes (encore vide)
     std/                    trois en-têtes aujourd'hui inatteignables (§4)
   src/shell/commands/       43 commandes, à l'état de catalogue
+  assets/fonts/             polices TrueType/OpenType embarquées dans l'image
 
+tools/fonts/                générateur de la police intégrée (docs/FONTS.md)
 Makefile                    construction et test des trois architectures
 grub.cfg                    configuration GRUB2 de l'image ISO x86_64
 ```
@@ -1999,7 +2018,7 @@ Chaque composant livré embarque ses tests, exécutés **au démarrage du noyau*
 | `Bootstrap`, `Pma`, `Vmm`, `Heap`, `Dma`, `Smp`, `Late` | après le sous-système correspondant |
 
 **Écrire un test.**```cpp
-REGISTER_TEST(bitmap, allocation_simple, kernel::test::Phase::Pma, 10) {
+REGISTER_TEST(bitmap, allocation_simple, aura::kernel::test::Phase::Pma, 10) {
     KTEST_ASSERT(bitmap.Initialise());          // interrompt le test si faux    KTEST_EXPECT_EQ(bitmap.FreeCount(), 128u);  // signale et poursuit}```
 
 `KTEST_ASSERT_*` interrompt le test dès que la suite n'aurait plus de sens ;
@@ -4141,7 +4160,7 @@ Armer la minuterie ne suffit pas : le gestionnaire de tick ne commute rien, il
 lève un drapeau. Tant que ce drapeau n'était consulté que par `Yield()`, un fil
 qui ne cédait jamais la main n'était jamais délogé.
 
-`kernel::sched::OnInterruptReturn()` est le point de bascule. Chaque répartiteur d'interruption l'appelle en **fin** de traitement d'une interruption matérielle, la pile prête à être déroulée. Il ne fait quelque chose que si un tick a réellement demandé un réordonnancement, et seulement si la préemption est permise sur ce cœur. La commutation elle-même a lieu les interruptions masquées, sur la pile du fil interrompu ; au prochain retour vers ce fil, l'exécution reprend au
+`aura::kernel::sched::OnInterruptReturn()` est le point de bascule. Chaque répartiteur d'interruption l'appelle en **fin** de traitement d'une interruption matérielle, la pile prête à être déroulée. Il ne fait quelque chose que si un tick a réellement demandé un réordonnancement, et seulement si la préemption est permise sur ce cœur. La commutation elle-même a lieu les interruptions masquées, sur la pile du fil interrompu ; au prochain retour vers ce fil, l'exécution reprend au
 même point et la séquence de retour d'interruption se déroule normalement.
 
 ##### Trois défauts, encore du même genre
@@ -5328,7 +5347,7 @@ Une fois les CPU secondaires opérationnels :
 Ajouter des tests dans la phase :
 
 ```cpp
-kernel::test::Phase::Smp
+aura::kernel::test::Phase::Smp
 ```
 
 Le framework possède déjà une phase `Smp`, ce qui permet de conserver la même stratégie de tests embarqués que pour `Core`, `Pma`, `Vmm` et `Heap`.
@@ -5858,7 +5877,7 @@ Six pilotes, aucune abstraction partagée. Ce n'est pas un défaut de conception
 
 **Ce qui, en revanche, existe déjà et sert directement :**| Brique | Ce qu'elle apporte au modèle |
 | --- | --- |
-| `kernel::DeviceTree` | l'énumération des périphériques de plateforme sur ARM et RISC-V — le « scan » du bus, déjà écrit |
+| `aura::kernel::DeviceTree` | l'énumération des périphériques de plateforme sur ARM et RISC-V — le « scan » du bus, déjà écrit |
 | `arch/x86_64/acpi.cpp` | la même chose sur x86_64, le lecteur de tables étant en place |
 | `HAL::IO` | ports contre MMIO, ce que l'espace de configuration PCI exige sur x86 |
 | `MmioRegion`, `Register<T>` | l'accès typé aux registres d'un périphérique |
@@ -6212,12 +6231,13 @@ $ make CPUS=4 QEMU_SMP="-smp 2" ARCH=x86_64 test
 | --- | --- | --- |
 | Framebuffer | Projection MMIO du framebuffer Multiboot2, présentation XRGB8888 bornée | `gfx.surface_lineaire` |
 | Clavier / souris | PS/2, file d'événements SMP, événements normalisés | `input.file_bornee`, `input.souris_et_modificateurs`, test manuel QEMU |
-| Processus | Table de 24 processus, identifiants, états, arrêt coopératif | `process.boite_aux_lettres`, `process.cycle_de_vie_et_ipc` |
+| Processus | Table de 24 processus, identifiants, états, arrêt coopératif, recyclage des emplacements terminés | `process.boite_aux_lettres`, `process.cycle_de_vie_et_ipc`, `process.recyclage_des_processus_termines`, `process.arret_cooperatif_d_un_processus` |
 | IPC | Boîtes aux lettres bornées, messages fixes de 256 octets | tests processus + shell graphique |
 | Appels système | 21 primitives numérotées, validation explicite des arguments | phase `Userland` (fichiers, mémoire, temps) |
-| Compositeur | Bureau adaptatif 800×600 → 4K, top bar, fenêtres, taskbar, statut, curseur | captures ci-dessous, tests `ui.*`, `gfx.present_scaled` |
-| Splash | Écran de démarrage AuraOS, progression et étapes noyau | capture ci-dessous, `gfx.splash_4k` |
-| Terminal | Grille de 256 lignes, saisie, historique, réponse asynchrone | `ui.terminal_saisie` + test manuel |
+| Compositeur | Bureau adaptatif 800×600 → 4K, barre des tâches centrée, menu Démarrer, fenêtres redimensionnables, fonds d'écran, composition par zones | captures ci-dessous, tests `ui.*`, `gfx.present_scaled` |
+| Écran de démarrage | Un seul écran du premier pixel à la connexion : noyau puis service d'affichage, même rendu | capture ci-dessous, `gfx.ecran_de_demarrage`, `ui.ecran_de_demarrage_meme_espace_que_le_compositeur` |
+| Polices | Terminus intégrée (658 glyphes, 8×16, 12×24, 16×32) ; TrueType, OpenType (CFF) et PSF chargés tels quels, anticrénelés, changeables à chaud | `gfx.table_unicode_de_la_police`, 11 tests `font.*` |
+| Terminal | Lignes dynamiques, saisie multiligne colorée, complétion, aide, historique, réponse asynchrone | `ui.terminal_saisie`, `terminal.*` + test manuel |
 | Shell | Lexer, AST, parseur, interpréteur objet, tubes, classes | 9 tests `language.*` |
 | Services | `display`, `shell`, `input`, `device` comme processus séparés | journal série + test graphique |
 | Tests noyau | 314 cas au total, tous verts sur les trois architectures (le compte varie avec les tests spécifiques à l'architecture) | `make test-all` |
@@ -6243,7 +6263,7 @@ l'agrandit exactement deux fois.
   └──────┬──────┴──────┬──────┴──────┬──────┴──────┬──────┘
          │ mailboxes   │ mailboxes   │ mailboxes   │ mailboxes
   ┌──────▼─────────────▼─────────────▼─────────────▼──────┐
-  │              kernel::sys — table d'appels              │
+  │              aura::kernel::sys — table d'appels              │
   └──────┬─────────────┬─────────────┬─────────────┬──────┘
          │             │             │             │
      framebuffer    processus      VFS          devices
@@ -6258,12 +6278,15 @@ Les décisions structurantes :
   aucun widget n'écrit dans une zone MMIO.
 - **`input::EventQueue`** est une file bornée producteur unique (IRQ PS/2) /
   consommateur unique (service d'entrée). Une perte est comptée, jamais
-  silencieuse. Les événements sont normalisés : le reste du système ignore
-  totalement PS/2.
+  silencieuse. Elle ne transporte que des événements **bruts** (touche physique,
+  déplacement relatif) : modificateurs, disposition, texte et curseur sont
+  construits en userland par `aura::input::Manager`.
 - **`proc::Process`** ajoute à un fil une identité stable, un nom, un état, un
   code de sortie et une boîte aux lettres. `ProcessManager` possède la table ;
   l'ordonnanceur ne connaît que les fils. C'est la séparation qui permettra de
-  remplacer un jour les fils noyau par de vrais processus Ring 3.
+  remplacer un jour les fils noyau par de vrais processus Ring 3. Quand un fil
+  s'est arrêté, `init` recycle son emplacement : l'application fermée quitte la
+  liste des tâches au lieu d'y rester comme un fantôme.
 - **`sys::Invoke`** est la seule porte du userland vers le noyau. Les numéros
   sont stables, les pointeurs sont validés, les tailles sont plafonnées et toute
   erreur est une valeur de retour. Le jour où `syscall`/`svc`/`ecall` est
@@ -6299,7 +6322,7 @@ UserlandMain()
   └── retourne au noyau, qui imprime son bilan puis [BOOT]
 
 UserlandStart()
-  └── init : gestionnaire d'unités de type systemd
+  └── init : gestionnaire d'unités de type supervisor
         ├── default.target
         ├── input.service   : lecture PS/2 → messages d'entrée
         ├── device.service  : surveillance de l'inventaire matériel
@@ -6313,9 +6336,9 @@ lorsque les processus de fond prennent la main. Un service est un processus de
 la table noyau, avec sa boîte aux lettres ; `display` reste réactif même quand
 `shell` exécute une commande lente.
 
-#### Init de type systemd
+#### Init de type supervisor
 
-`init` charge `/etc/aura/systemd/*.json` ou `*.service`, résout les dépendances
+`init` charge `/etc/aura/supervisor/*.json` ou `*.service`, résout les dépendances
 `requires`/`wants`/`after`, démarre `default.target`, surveille les processus et
 applique la politique `restart` (`never`, `on-failure`, `always`). Les fichiers
 sont créés au premier démarrage ; une configuration utilisateur n'est jamais
@@ -6328,10 +6351,10 @@ service.start("display.service")
 service.stop("display.service")
 service.restart("display.service")
 service.journal()              # 12 dernieres entrees
-service.reload()               # relit /etc/aura/systemd
+service.reload()               # relit /etc/aura/supervisor
 ```
 
-Exemple JSON (`/etc/aura/systemd/display.service.json`) :
+Exemple JSON (`/etc/aura/supervisor/display.service.json`) :
 
 ```json
 {
@@ -6384,13 +6407,28 @@ libère la fenêtre et la session. Le compositeur annonce ensuite la zone client
 réelle par `AppEvent` ; l'application appelle `Context::Resize` et redessine à
 la résolution native de la fenêtre, sans mise à l'échelle floue.
 
-L'application Terminal reprend le shell Aura et ajoute :
+L'application Terminal est un interpréteur interactif d'Aura Shell, à la
+manière de l'invite de Python (détails : [`docs/TERMINAL.md`](docs/TERMINAL.md)) :
 
-- défilement vertical et horizontal avec barres et molette ;
-- retour à la ligne activable depuis le menu **Parametres** ;
-- copie intégrale du tampon (`Ctrl+Maj+C`) et collage (`Ctrl+Maj+V`) via le
-  presse-papiers commun du userland ;
-- redimensionnement de la surface avec la fenêtre et fermeture coopérative.
+- texte dynamique (`lib::String`) : lignes sans largeur fixe, commandes et
+  sorties longues transmises par morceaux ;
+- coloration syntaxique pendant la frappe et dans l'écho, erreurs en rouge ;
+- blocs sur plusieurs lignes avec indentation automatique (invite `....>`) ;
+- complétion par Tab : commandes, méthodes de namespace, variables de la
+  session, chemins ;
+- édition complète : flèches, `Début`/`Fin`, `Ctrl+flèches`, sélection à la
+  souris ou avec `Maj` dans le journal comme dans la saisie, `Ctrl+C` qui copie
+  ou annule ;
+- `help()` ou `F1` : aide interactive en TUI (liste, recherche, fiche avec
+  paramètres et exemple) ;
+- `run("script.aura")` : exécution d'un script ; `history.list/search/remove/
+  clear/export` : gestion de l'historique partagé ;
+- défilement vertical et horizontal avec barres et molette, retour à la ligne
+  activable, copie (`Ctrl+Maj+C`) et collage (`Ctrl+Maj+V`).
+
+Les champs de saisie (`TextInput`) et l'éditeur de code (`CodeEdit`) partagent
+le même moteur d'édition (`ui::EditBuffer`) : curseur, sélection,
+presse-papiers.
 
 Le shell expose en plus `app.list()/launch()`, `display.info()`,
 `system.cpu()`, `system.poweroff()` et `system.reboot()` ; ces commandes
@@ -6399,13 +6437,32 @@ appellent les namespaces noyau sans accéder directement au matériel.
 Le Moniteur système (`applications/monitor`) ouvre deux vues : **Ressources**
 affiche l'uptime, les graphes d'interruptions et de commutations par cœur, la
 mémoire libre/utilisée, le GPU/affichage, les disques et les périphériques ;
-**Processus** liste PID, état, boîte aux lettres et nom. Les deux applications
-sont accessibles par le bouton lanceur de la barre des tâches.
+**Processus** liste PID, état, boîte aux lettres et nom. Un clic (ou les
+flèches haut/bas) sélectionne une ligne ; le bouton **Arreter** ou la touche
+`Suppr` demande l'arrêt coopératif du processus. Une application fermée ou
+arrêtée disparaît de la liste dès que son fil s'est terminé. Les deux
+applications sont accessibles depuis la barre des tâches et le menu Démarrer.
 
-L'Editeur (`applications/editor`) ouvre un fichier par son argument ou
-`/tmp/note.txt`, edite un tampon fixe de 16 Kio et enregistre par `Ctrl+S` ou
-le bouton **Enregistrer**. Il declare les extensions texte et code au registre
-d'associations.
+L'Editeur (`applications/editor`, détails :
+[`docs/EDITOR.md`](docs/EDITOR.md)) travaille par onglets :
+
+- texte brut et code Aura Shell, C et C++ avec coloration syntaxique,
+  annulation, indentation et mise en commentaire de blocs ;
+- documents mis en page (styles de caractères et de paragraphes, tableaux,
+  images PNG/BMP/PPM, table des matières, sauts de page, format A4/A3/A5/
+  Letter/Legal en portrait ou paysage), enregistrés en `.docdb` (la base de
+  données en un fichier de Scribe, dans apps-lib) et exportés en PDF ;
+- menus **File**, **Edit**, **View**, **Run**, **Help** et barre d'outils ;
+- arborescence de fichiers à droite (ouvrir un dossier comme projet) ;
+- terminal Aura intégré en bas : `F5` exécute le script ouvert, `Maj+F5` la
+  sélection.
+
+Le moteur de documents (`userland/include/doc/` : modèle, métriques des
+polices standard, mise en page, `.docdb`, PDF, images) ne dépend pas de
+l'Editeur et calcule sans virgule flottante.
+
+Le shell reprend le dernier résultat avec le mot-clé `answer` (`6 * 7` puis
+`answer + 1` donne `43`, voir [`docs/TERMINAL.md`](docs/TERMINAL.md#answer)).
 
 Les Parametres (`applications/settings`) ecrivent `/etc/aura/settings.json` :
 
@@ -6488,11 +6545,13 @@ volontairement réduite à un canevas logiciel déterministe.
   somme FNV pour les tests.
 - `ui::Widget` : contrat `Arrange / Draw / OnEvent` ; `Container` distribue ses
   enfants ; `Window` ajoute titre, fermeture et déplacement.
-- `ui::TerminalView` : modèle de lignes indépendant du rendu, historique,
-  saisie, curseur, rappel de commande.
-- `ui::Desktop` : fond dégradé, carte système, top bar, fenêtres, taskbar,
-  curseur. Le bouton de fermeture masque la fenêtre ; le lanceur de la taskbar
-  la restaure.
+- `ui::TerminalView` : journal de lignes dynamiques colorées, saisie éditable
+  sur plusieurs lignes, sélection, complétion, aide interactive (voir
+  [`docs/TERMINAL.md`](docs/TERMINAL.md)).
+- `ui::Desktop` : gestionnaire de fenêtres — fond d'écran mis en cache, barre
+  des tâches centrée, menu Démarrer, fenêtres redimensionnables et ancrables,
+  raccourcis clavier, mode tablette, composition par zones (voir
+  [`docs/DESKTOP.md`](docs/DESKTOP.md)).
 
 #### Bibliotheque de widgets C++ et factories
 
@@ -6565,20 +6624,56 @@ logique, et la présentation adapte cet espace à la résolution physique.
   dans le fichier binaire). Il évite un tampon 4K de 33 Mio et une allocation
   contiguë impossible avec le buddy allocator limité à l'ordre 10.
 
-GRUB reçoit une liste de modes — 4K, 1080p, 720p, 800×600, auto — et le noyau
-s'adapte à celui que le firmware fournit réellement. Le tag Multiboot2 reste
-sans préférence (`0,0,0`) pour ne pas bloquer le démarrage sur une carte VBE
-ancienne. QEMU/VBE plafonne souvent à 800×600 ou 1080p ; les métriques 4K sont
-testées séparément (`ui.adaptation_4k`, `gfx.splash_4k`).
+Le tag Multiboot2 du noyau demande 3840×2160. Le chargeur Multiboot de GRUB
+remplace `gfxpayload` par ce mode (le réglage de `grub.cfg` n'a donc pas
+d'effet) et retombe sur « auto » s'il n'existe pas : le mode natif annoncé par
+l'EDID, ou 640×480 quand le BIOS vidéo n'expose pas d'EDID (virtio-vga sous
+QEMU). Le noyau s'adapte au mode réellement fourni ; les métriques 4K sont
+testées séparément (`ui.adaptation_4k`, `gfx.ecran_de_demarrage`).
 
 #### Écran de démarrage
 
-`kernel/src/gfx/splash.cpp` dessine l'écran initial avant que le userland ne
-soit prêt : nom **AuraOS**, sous-titre **NOVA 0.2**, marque, barre de
-progression, étape courante et architectures supportées. Les proportions
-suivent la résolution physique : 800×600, 1080p et 4K ont chacun une échelle
-adaptée. Le splash est remplacé par le bureau dès le premier `DisplayPresent`
-du compositeur.
+Il n'y a qu'un écran de démarrage, du premier pixel à la connexion. Sa
+disposition, ses couleurs, ses étapes et son rendu sont dans
+`kernel/include/gfx/boot_screen.hpp`, partagé par le noyau et le userland :
+
+- le noyau (`kernel/src/gfx/splash.cpp`) le dessine ligne par ligne
+  (`boot::RenderRow`), sans tampon d'image ni scintillement. La première
+  étape, « Noyau et pilotes », avance avec l'amorçage ; la ligne de détail
+  nomme la sous-étape (mémoire, périphériques, ordonnanceur, autotests) ;
+- la première image attend que les pilotes soient liés : sous QEMU, elle
+  apparaît directement sur la surface virtio-gpu à la taille de la fenêtre, et
+  non dans le 640×480 provisoire de GRUB. Le splash se redessine quand un
+  pilote adopte l'écran ou qu'un mode change, jusqu'au passage de relais ;
+- le service d'affichage (`ui::Greeter`, mode Boot) reprend exactement la même
+  image, avec la même fonction, et poursuit avec ses propres étapes : aucun
+  pixel ne change au relais. Le curseur n'apparaît qu'avec la connexion ;
+- virtio-gpu bascule ses sorties sur une nouvelle ressource seulement à son
+  premier vidage (échange de pages) : le passage à la résolution enregistrée
+  ne fait plus apparaître d'image noire.
+
+L'espace logique suit celui du compositeur (1920×1080 au plus, agrandi deux
+fois en 4K).
+
+#### Polices
+
+Le texte du système utilise deux polices, une par rôle : **Interface** (widgets,
+fenêtres, barre des tâches) et **Monospace** (terminal, éditeur). Chacune est
+soit la police intégrée (Terminus, compilée dans le noyau en 8×16, 12×24 et
+16×32, avec une table Unicode de 932 points de code), soit un fichier :
+
+- TrueType (`.ttf`) ;
+- OpenType (`.otf`, contours TrueType ou CFF) ;
+- PSF1 ou PSF2, compressé en gzip ou non.
+
+Le fichier peut être embarqué dans l'image (`userland/assets/fonts/`), copié
+dans `/etc/aura/fonts/`, ou désigné par un chemin absolu.
+
+Les contours sont remplis en virgule fixe avec anticrénelage, sans hinting.
+Le choix se fait dans Paramètres → Personnalisation → Polices et s'applique
+sans redémarrer : le compositeur et les applications refont leur mise en page
+avec les nouvelles métriques. Détails, formats, limites et régénération de la
+police intégrée : [`docs/FONTS.md`](docs/FONTS.md).
 
 ### 6.5. Le langage Aura Shell
 
@@ -6625,9 +6720,19 @@ aura> switch total { case 5 { "cinq" } case 6 { "six" } }
 ```
 
 Namespaces disponibles : `system`, `memory`, `file`, `directory`, `device`,
-`driver`, `disk`, `task`, `user`, `shell`, `mouse`, `date`, `app`, `display`.
-Fonctions natives : `echo`, `print`, `count`, `len`, `str`, `int`, `type`,
-`range`, `help`, `assert`.
+`driver`, `disk`, `task`, `user`, `shell`, `mouse`, `date`, `app`, `display`,
+`history`. Fonctions natives : `echo`, `print`, `count`, `len`, `str`, `int`,
+`type`, `range`, `help`, `run`, `assert`, `keys`, `values`, `has`, `join`,
+`format`.
+
+`help()` ouvre l'aide interactive du terminal (`help("file")` la filtre) ;
+hors terminal, elle s'écrit en texte. `run("script.aura")` exécute un fichier
+dans la portée courante. `history.list()`, `history.search(texte)`,
+`history.remove(n)`, `history.clear()` et `history.export(chemin)` gèrent
+l'historique. Après un point, un mot-clé redevient un nom de méthode
+(`history.export`). L'interpréteur récupère sa mémoire entre deux commandes
+(valeurs, fonctions et nœuds inatteignables), ce qui permet une session
+interactive sans fin.
 
 Contrôle de flux : `var` (mutable), `const` (immuable), `for nom in liste`,
 `do { } while condition`, `break`, `continue`, `switch`/`case` sans
@@ -6685,8 +6790,8 @@ création.
 | 5 | `DisplayInfo` | dimensions et format |
 | 6 | `DisplayPresent` | copie XRGB8888 bornée |
 | 7 | `InputPoll` | un événement ou zéro |
-| 8 | `ProcessList` | instantané d'un processus |
-| 9 | `ProcessStop` | arrêt coopératif |
+| 8 | `ProcessList` | instantané d'un processus vivant |
+| 9 | `ProcessStop` | arrêt coopératif (refusé pour le PID 0 et `init`) |
 | 10 | `ProcessSelf` | PID courant |
 | 11 | `SleepMs` | attente bornée |
 | 12 | `Yield` | point de coopération |

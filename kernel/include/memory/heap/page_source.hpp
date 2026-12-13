@@ -24,7 +24,7 @@
 #include "memory/pma/zone.hpp"
 #include "memory/vmm/page_table.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Ce que tout fournisseur de pages doit savoir faire.
@@ -49,10 +49,10 @@ namespace kernel::memory {
     public:
         constexpr PhysicalPageSource() = default;
 
-        explicit PhysicalPageSource(kernel::memory::PhysicalMemoryManager& frames)
+        explicit PhysicalPageSource(aura::kernel::memory::PhysicalMemoryManager& frames)
             : m_frames(&frames) {}
 
-        void Bind(kernel::memory::PhysicalMemoryManager& frames) { m_frames = &frames; }
+        void Bind(aura::kernel::memory::PhysicalMemoryManager& frames) { m_frames = &frames; }
         [[nodiscard]] bool IsReady() const { return m_frames != nullptr; }
 
         [[nodiscard]] lib::Option<void*> AllocatePages(std::size_t pages) {
@@ -81,14 +81,14 @@ namespace kernel::memory {
                 PhysicalAddress{address - arch::Memory::DIRECT_MAP_BASE});
         }
 
-        [[nodiscard]] kernel::memory::PhysicalMemoryManager& Frames() { return *m_frames; }
+        [[nodiscard]] aura::kernel::memory::PhysicalMemoryManager& Frames() { return *m_frames; }
 
     private:
-        kernel::memory::PhysicalMemoryManager* m_frames = nullptr;
+        aura::kernel::memory::PhysicalMemoryManager* m_frames = nullptr;
     };
 
     static_assert(PageSource<PhysicalPageSource>,
                   "PhysicalPageSource doit satisfaire le contrat PageSource");
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

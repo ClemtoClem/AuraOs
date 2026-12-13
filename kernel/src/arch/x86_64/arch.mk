@@ -50,6 +50,8 @@ ARCH_QEMU       := qemu-system-x86_64
 ARCH_QEMU_MACHINE := -m 128 #  -cpu qemu64,+sse4.2
 # Options propres à la session interactive.
 ARCH_QEMU_DISPLAY := -display sdl
+ARCH_QEMU_AUDIO   = -audiodev $(AUDIO_BACKEND),id=auraaudio -device AC97,audiodev=auraaudio
+ARCH_QEMU_AUDIO_TEST := -audiodev none,id=auraaudio -device AC97,audiodev=auraaudio
 ARCH_QEMU_I2C     := -device i2c-echo,address=0x48
 # Options propres au démarrage automatise : sans -no-reboot, une triple faute
 # relancerait la machine en boucle au lieu de faire échouer le test.
@@ -77,3 +79,13 @@ define ARCH_POSTLINK
 	    exit 1; \
 	}
 endef
+
+# --- Affichage et entrees virtio ---
+# GPU=virtio : sorties Virtual-N qui suivent la fenetre de l'hote (taille,
+# redimensionnement, EDID). GPU=vga : carte VGA standard, sortie VGA-1.
+# OUTPUTS=n ouvre n sorties (une fenetre chacune) pour le multi-ecran.
+# La tablette virtio donne un pointeur absolu : le curseur suit exactement la
+# souris de l'hote, sans capture ni acceleration.
+ARCH_GPU_virtio = -vga virtio -global virtio-vga.max_outputs=$(OUTPUTS)
+ARCH_GPU_vga    = -vga std
+ARCH_INPUT      := -device virtio-tablet-pci

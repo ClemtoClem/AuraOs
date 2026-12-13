@@ -13,7 +13,7 @@
 
 #include "lib/result.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     enum class MemoryError : std::uint8_t {
         // Plus aucune trame disponible dans la zone demandée.
@@ -95,4 +95,4 @@ namespace kernel::memory {
     using MemoryStatus = lib::Result<void, MemoryError>;
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

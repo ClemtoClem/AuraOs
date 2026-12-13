@@ -8,7 +8,7 @@
  * La console est l'un des trois pilotes qui ne peuvent pas passer sous le
  * modèle : une panique doit s'afficher avant qu'il n'existe, et après qu'il a
  * cessé de répondre. Ce pilote-ci ne la reprend donc pas — il l'**expose**, en
- * déléguant à `kernel::Console`, qui reste seule maîtresse du matériel.
+ * déléguant à `aura::kernel::Console`, qui reste seule maîtresse du matériel.
  *
  * ## Lire rend la fin du flux
  * Aucun pilote de clavier ni de réception série n'existe encore. Rendre zéro
@@ -19,7 +19,7 @@
 #include "dev/driver.hpp"
 #include "fs/devfs.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     class ConsoleStream final : public DriverInstance, public CharDevice {
     public:
@@ -41,4 +41,4 @@ namespace kernel::dev {
 
     using ConsoleDriver = InstanceDriver<ConsoleStream>;
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

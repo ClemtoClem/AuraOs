@@ -3,7 +3,7 @@
 #include "hal/hal.hpp"
 #include "kernel/console.hpp"
 
-namespace kernel {
+namespace aura::kernel {
 
 namespace {
 
@@ -68,4 +68,4 @@ void PanicFrame(const char* reason, const HAL::Interrupt::Frame& frame) {
     HAL::CPU::HaltForever();
 }
 
-} /* namespace kernel */
+} /* namespace aura::kernel */

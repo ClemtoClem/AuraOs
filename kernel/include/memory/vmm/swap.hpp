@@ -26,7 +26,7 @@
 #include "memory/core/memory_error.hpp"
 #include "memory/core/page.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Jeton désignant une page rangée sur le périphérique d'échange.
@@ -93,4 +93,4 @@ namespace kernel::memory {
 
     static_assert(SwapBackend<NoSwap>, "NoSwap doit satisfaire le contrat qu'il incarne");
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

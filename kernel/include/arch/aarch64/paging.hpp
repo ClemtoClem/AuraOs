@@ -75,25 +75,25 @@ namespace aarch64 {
             return level == 1 || level == 2;
         }
 
-        static constexpr kernel::memory::PhysicalAddress AddressOf(Entry entry, unsigned) {
-            return kernel::memory::PhysicalAddress{entry & ADDRESS_MASK};
+        static constexpr aura::kernel::memory::PhysicalAddress AddressOf(Entry entry, unsigned) {
+            return aura::kernel::memory::PhysicalAddress{entry & ADDRESS_MASK};
         }
 
-        static constexpr Entry MakeTable(kernel::memory::PhysicalAddress physical) {
+        static constexpr Entry MakeTable(aura::kernel::memory::PhysicalAddress physical) {
             // Un descripteur de table ne porte aucune permission : les
             // restrictions sont entièrement décidées par la feuille.
             return (physical.Value() & ADDRESS_MASK) | VALID | TABLE_OR_PAGE;
         }
 
-        static constexpr bool Accepts(kernel::memory::MemoryAttributes attributes) {
+        static constexpr bool Accepts(aura::kernel::memory::MemoryAttributes attributes) {
             (void)attributes;
             return true;
         }
 
-        static Entry MakeLeaf(kernel::memory::PhysicalAddress physical,
-                              kernel::memory::MemoryAttributes attributes,
+        static Entry MakeLeaf(aura::kernel::memory::PhysicalAddress physical,
+                              aura::kernel::memory::MemoryAttributes attributes,
                               unsigned level) {
-            using namespace kernel::memory;
+            using namespace aura::kernel::memory;
 
             Entry entry = (physical.Value() & ADDRESS_MASK) | VALID | ACCESS_FLAG;
 
@@ -141,8 +141,8 @@ namespace aarch64 {
             return entry;
         }
 
-        static kernel::memory::MemoryAttributes AttributesOf(Entry entry, unsigned) {
-            using namespace kernel::memory;
+        static aura::kernel::memory::MemoryAttributes AttributesOf(Entry entry, unsigned) {
+            using namespace aura::kernel::memory;
 
             MemoryAttributes attributes{};
 
@@ -178,9 +178,9 @@ namespace aarch64 {
             return attributes;
         }
 
-        static void InvalidatePage(kernel::memory::VirtualAddress address) {
+        static void InvalidatePage(aura::kernel::memory::VirtualAddress address) {
             // TLBI prend un numéro de page, non une adresse.
-            const std::uint64_t page = address.Value() >> kernel::memory::Page::SHIFT;
+            const std::uint64_t page = address.Value() >> aura::kernel::memory::Page::SHIFT;
             asm volatile(
                 "dsb ishst        \n"
                 "tlbi vaae1is, %0 \n"
@@ -197,11 +197,11 @@ namespace aarch64 {
     };
 
     struct Paging {
-        using Walker = kernel::memory::PageTableWalker<PagingFormat>;
+        using Walker = aura::kernel::memory::PageTableWalker<PagingFormat>;
 
         static constexpr unsigned LEVELS = PagingFormat::LEVELS;
 
-        static bool Supports(kernel::memory::PageSize size) {
+        static bool Supports(aura::kernel::memory::PageSize size) {
             return Walker::LevelFor(size).Match(
                 [](unsigned level) {
                     return PagingFormat::SupportsLeafAt(level) || level + 1 == LEVELS;
@@ -209,24 +209,24 @@ namespace aarch64 {
                 [] { return false; });
         }
 
-        static kernel::memory::MemoryResult<kernel::memory::PageTableRoot> CreateRoot(
-            kernel::memory::PhysicalMemoryManager& frames) {
+        static aura::kernel::memory::MemoryResult<aura::kernel::memory::PageTableRoot> CreateRoot(
+            aura::kernel::memory::PhysicalMemoryManager& frames) {
             return Walker::CreateRoot(frames);
         }
 
-        static void DestroyRoot(kernel::memory::PageTableRoot root,
-                                kernel::memory::PhysicalMemoryManager& frames) {
+        static void DestroyRoot(aura::kernel::memory::PageTableRoot root,
+                                aura::kernel::memory::PhysicalMemoryManager& frames) {
             Walker::DestroyRoot(root, frames);
         }
 
-        static kernel::memory::PageTableRoot CurrentRoot() {
-            return kernel::memory::PageTableRoot{
-                kernel::memory::PhysicalAddress{AARCH64_READ_SYSREG("ttbr0_el1") &
+        static aura::kernel::memory::PageTableRoot CurrentRoot() {
+            return aura::kernel::memory::PageTableRoot{
+                aura::kernel::memory::PhysicalAddress{AARCH64_READ_SYSREG("ttbr0_el1") &
                                                 PagingFormat::ADDRESS_MASK},
                 0};
         }
 
-        static void Activate(kernel::memory::PageTableRoot root) {
+        static void Activate(aura::kernel::memory::PageTableRoot root) {
             // Les deux registres reçoivent la même racine : TTBR0 couvre la
             // moitié basse, TTBR1 la moitié haute. Tant que le noyau vit dans la
             // moitié basse, laisser TTBR1 pendant ferait fauter le moindre accès
@@ -245,41 +245,41 @@ namespace aarch64 {
             InvalidateAll();
         }
 
-        static kernel::memory::MemoryStatus Map(
-            kernel::memory::PageTableRoot root, kernel::memory::VirtualAddress virtual_address,
-            kernel::memory::PhysicalAddress physical_address, std::uint64_t length,
-            kernel::memory::MemoryAttributes attributes,
-            kernel::memory::PhysicalMemoryManager& frames) {
+        static aura::kernel::memory::MemoryStatus Map(
+            aura::kernel::memory::PageTableRoot root, aura::kernel::memory::VirtualAddress virtual_address,
+            aura::kernel::memory::PhysicalAddress physical_address, std::uint64_t length,
+            aura::kernel::memory::MemoryAttributes attributes,
+            aura::kernel::memory::PhysicalMemoryManager& frames) {
             return Walker::Map(root, virtual_address, physical_address, length,
                                attributes, frames);
         }
 
-        static kernel::memory::MemoryStatus Unmap(
-            kernel::memory::PageTableRoot root,
-            kernel::memory::VirtualAddress virtual_address, std::uint64_t length) {
+        static aura::kernel::memory::MemoryStatus Unmap(
+            aura::kernel::memory::PageTableRoot root,
+            aura::kernel::memory::VirtualAddress virtual_address, std::uint64_t length) {
             return Walker::Unmap(root, virtual_address, length);
         }
 
-        static kernel::memory::MemoryStatus Protect(
-            kernel::memory::PageTableRoot root,
-            kernel::memory::VirtualAddress virtual_address, std::uint64_t length,
-            kernel::memory::MemoryAttributes attributes) {
+        static aura::kernel::memory::MemoryStatus Protect(
+            aura::kernel::memory::PageTableRoot root,
+            aura::kernel::memory::VirtualAddress virtual_address, std::uint64_t length,
+            aura::kernel::memory::MemoryAttributes attributes) {
             return Walker::Protect(root, virtual_address, length, attributes);
         }
 
-        static kernel::lib::Option<kernel::memory::PhysicalAddress> Translate(
-            kernel::memory::PageTableRoot root,
-            kernel::memory::VirtualAddress virtual_address) {
+        static aura::kernel::lib::Option<aura::kernel::memory::PhysicalAddress> Translate(
+            aura::kernel::memory::PageTableRoot root,
+            aura::kernel::memory::VirtualAddress virtual_address) {
             return Walker::Translate(root, virtual_address);
         }
 
-        static kernel::lib::Option<kernel::memory::MemoryAttributes> Query(
-            kernel::memory::PageTableRoot root,
-            kernel::memory::VirtualAddress virtual_address) {
+        static aura::kernel::lib::Option<aura::kernel::memory::MemoryAttributes> Query(
+            aura::kernel::memory::PageTableRoot root,
+            aura::kernel::memory::VirtualAddress virtual_address) {
             return Walker::Query(root, virtual_address);
         }
 
-        static void InvalidatePage(kernel::memory::VirtualAddress address) {
+        static void InvalidatePage(aura::kernel::memory::VirtualAddress address) {
             PagingFormat::InvalidatePage(address);
         }
 
@@ -330,8 +330,8 @@ namespace aarch64 {
             return (range > MAXIMUM_SUPPORTED) ? MAXIMUM_SUPPORTED : range;
         }
 
-        static kernel::memory::MemoryStatus PrepareTranslation() {
-            using namespace kernel::memory;
+        static aura::kernel::memory::MemoryStatus PrepareTranslation() {
+            using namespace aura::kernel::memory;
 
             // MAIR décrit les types de mémoire ; les entrées de table n'en
             // portent qu'un index de trois bits. Sans lui, cet index désignerait
@@ -358,8 +358,8 @@ namespace aarch64 {
         static constexpr std::uint64_t EC_DATA_LOWER        = 0x24;
         static constexpr std::uint64_t EC_DATA_SAME         = 0x25;
 
-        static kernel::memory::PageFault DecodeFault(const HAL::Interrupt::Frame& frame) {
-            using namespace kernel::memory;
+        static aura::kernel::memory::PageFault DecodeFault(const HAL::Interrupt::Frame& frame) {
+            using namespace aura::kernel::memory;
 
             PageFault fault{};
             fault.address     = VirtualAddress{frame.fault_address};

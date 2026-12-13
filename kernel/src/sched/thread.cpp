@@ -4,7 +4,7 @@
 #include "lib/contract.hpp"
 #include "memory/vmm/page_table.hpp"
 
-namespace kernel::sched {
+namespace aura::kernel::sched {
 
 const char* Describe(ThreadState state) {
     switch (state) {
@@ -24,7 +24,7 @@ const char* Describe(TaskClass task_class) {
     case TaskClass::User:    return "utilisateur";
     case TaskClass::Service: return "service";
     case TaskClass::Driver:  return "pilote";
-    case TaskClass::Worker:  return "travailleur";
+    case TaskClass::Worker:  return "worker";
     case TaskClass::Idle:    return "repos";
     case TaskClass::Other:   return "autre";
     }
@@ -115,4 +115,4 @@ void Thread::Release() {
     m_state       = ThreadState::Terminated;
 }
 
-} /* namespace kernel::sched */
+} /* namespace aura::kernel::sched */

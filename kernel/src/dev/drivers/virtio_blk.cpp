@@ -1,10 +1,10 @@
 #include "dev/drivers/virtio_blk.hpp"
 
 #include "kernel/memory.hpp"
-#include "lib/fixed_string.hpp"
+#include "lib/text.hpp"
 #include "memory/sync/lock_guard.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 namespace {
 
@@ -94,7 +94,7 @@ DeviceStatus VirtioBlk::Publish() {
 
     // `vda`, `vdb`… : le nom que Linux leur donne, au premier libre.
     for (unsigned letter = 0; letter < MAX_NAMES && !m_node.IsActive(); ++letter) {
-        lib::FixedString<8> name;
+        lib::BasicString<8> name;
         name.Append("vd").Append(static_cast<char>('a' + letter));
         auto node = devfs.Publish(name.View(), *this);
         if (node.IsOk()) {
@@ -109,7 +109,7 @@ DeviceStatus VirtioBlk::Publish() {
 
     // Le nom convivial n'est pas indispensable : son absence n'est pas un échec.
     for (unsigned number = 0; number < 16; ++number) {
-        lib::FixedString<15> alias;
+        lib::BasicString<15> alias;
         alias.Append("disk").AppendDecimal(number);
         auto link = devfs.Alias(alias.View(), m_node.Name());
         if (link.IsOk()) {
@@ -204,4 +204,4 @@ DeviceStatus VirtioBlk::Flush() {
     return Request(T_FLUSH, 0, 0);
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

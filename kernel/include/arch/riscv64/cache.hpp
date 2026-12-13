@@ -34,17 +34,17 @@ namespace riscv64 {
 
         static constexpr std::size_t LINE_SIZE = 64;
 
-        static void CleanRange(kernel::memory::VirtualAddress, std::size_t) {
+        static void CleanRange(aura::kernel::memory::VirtualAddress, std::size_t) {
             // `fence w, w` suffit a rendre les ecritures visibles du
             // peripherique sur une plateforme coherente.
             asm volatile("fence w, w" : : : "memory");
         }
 
-        static void InvalidateRange(kernel::memory::VirtualAddress, std::size_t) {
+        static void InvalidateRange(aura::kernel::memory::VirtualAddress, std::size_t) {
             asm volatile("fence r, r" : : : "memory");
         }
 
-        static void FlushRange(kernel::memory::VirtualAddress, std::size_t) {
+        static void FlushRange(aura::kernel::memory::VirtualAddress, std::size_t) {
             Barrier();
         }
 

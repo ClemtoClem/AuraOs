@@ -29,7 +29,7 @@
 
 #include <cstdint>
 
-namespace kernel::sched {
+namespace aura::kernel::sched {
 
     /**
      * @brief Rôle d'une tâche dans le système.
@@ -89,4 +89,4 @@ namespace kernel::sched {
         [[nodiscard]] virtual bool IsFinished() const { return false; }
     };
 
-} // namespace kernel::sched
+} // namespace aura::kernel::sched

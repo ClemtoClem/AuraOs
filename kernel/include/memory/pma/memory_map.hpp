@@ -20,7 +20,7 @@
 #include "memory/core/page.hpp"
 #include "memory/core/range.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Ensemble borné de plages à éviter.
@@ -150,4 +150,4 @@ namespace kernel::memory {
     }
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

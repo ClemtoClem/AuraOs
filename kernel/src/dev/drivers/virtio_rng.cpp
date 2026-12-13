@@ -3,7 +3,7 @@
 #include "kernel/memory.hpp"
 #include "memory/sync/lock_guard.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 namespace {
 
@@ -114,4 +114,4 @@ DeviceResult<std::size_t> VirtioRng::Write(lib::Span<const std::uint8_t> /*sourc
     return lib::Err(DeviceError::NotSupported);
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

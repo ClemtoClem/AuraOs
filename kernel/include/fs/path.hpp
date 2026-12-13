@@ -21,7 +21,7 @@
 #include "fs/error.hpp"
 #include "lib/string.hpp"
 
-namespace kernel::fs {
+namespace aura::kernel::fs {
 
     /// Séparateur, unique et non configurable.
     inline constexpr char SEPARATOR = '/';
@@ -205,4 +205,4 @@ namespace kernel::fs {
     FsStatus Normalise(PathView path, NormalisedPath& result);
 
 }
- // namespace kernel::fs
+ // namespace aura::kernel::fs

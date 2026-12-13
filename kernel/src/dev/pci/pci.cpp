@@ -13,7 +13,7 @@
 
 #include "hal/pci.hpp"
 
-namespace kernel::pci {
+namespace aura::kernel::pci {
 
 namespace {
 
@@ -441,4 +441,4 @@ memory::MemoryStatus PciBus::Quiesce(const PciDevice& device) const {
     return config->Write16(device.address, Register::COMMAND, quiet);
 }
 
-} /* namespace kernel::pci */
+} /* namespace aura::kernel::pci */

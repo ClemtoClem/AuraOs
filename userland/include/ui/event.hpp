@@ -225,14 +225,14 @@ namespace aura::ui {
         KP_Octal             = 0x400000dbu,
         KP_Decimal           = 0x400000dcu,
         KP_Hexadecimal       = 0x400000ddu,
-        LCtrl                = 0x400000e0u,
-        LShift               = 0x400000e1u,
-        LAlt                 = 0x400000e2u,
-        LGui                 = 0x400000e3u,
-        RCtrl                = 0x400000e4u,
-        RShift               = 0x400000e5u,
-        RAlt                 = 0x400000e6u,
-        RGui                 = 0x400000e7u,
+        LeftCtrl                = 0x400000e0u,
+        LeftShift               = 0x400000e1u,
+        LeftAlt                 = 0x400000e2u,
+        LeftGui                 = 0x400000e3u,
+        RightCtrl                = 0x400000e4u,
+        RightShift               = 0x400000e5u,
+        RightAlt                 = 0x400000e6u,
+        RightGui                 = 0x400000e7u,
         Mode                 = 0x40000101u,
         Sleep                = 0x40000102u,
         Wake                 = 0x40000103u,
@@ -295,6 +295,12 @@ namespace aura::ui {
         Quit,
     };
 
+    /// Peripherique a l'origine d'un evenement de pointeur (meme ordre que
+    /// `aura::kernel::input::InputSource`).
+    enum class InputSource : std::uint8_t {
+        Unknown, Keyboard, Mouse, Touchpad, Touchscreen, Pen, Tablet, Gamepad,
+    };
+
     enum MouseButton : std::uint8_t {
         LEFT = 1u << 0,
         RIGHT = 1u << 1,
@@ -303,26 +309,39 @@ namespace aura::ui {
 
     struct Event {
         EventType type = EventType::None;
-        std::uint16_t key = 0;
+        std::uint32_t key = 0;
         std::uint32_t codepoint = 0;
         bool shift = false;
         bool control = false;
         bool alt = false;
+        bool altgr = false;
+        bool gui = false;      ///< Touche Super tenue.
+        bool repeat = false;   ///< Repetition automatique d'une touche tenue.
         gfx::Point<std::int32_t> position{};
         std::int32_t wheel = 0;
         std::uint8_t buttons = 0;
+        InputSource source = InputSource::Unknown;
+        std::uint16_t pressure = 0;  ///< Stylet / tactile : 0..65535.
     };
 
     [[nodiscard]] inline Event KeyEvent(Key key, bool down, std::uint32_t codepoint,
                                         bool shift = false, bool control = false,
-                                        bool alt = false) {
+                                        bool alt = false, bool altgr = false) {
         Event event{};
         event.type = down ? EventType::KeyDown : EventType::KeyUp;
-        event.key = static_cast<std::uint16_t>(key);
+        event.key = static_cast<std::uint32_t>(key);
         event.codepoint = codepoint;
         event.shift = shift;
         event.control = control;
         event.alt = alt;
+        event.altgr = altgr;
+        return event;
+    }
+
+    [[nodiscard]] inline Event TextEvent(std::uint32_t codepoint) {
+        Event event{};
+        event.type = EventType::Text;
+        event.codepoint = codepoint;
         return event;
     }
 

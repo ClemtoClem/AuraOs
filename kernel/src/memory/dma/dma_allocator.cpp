@@ -2,7 +2,7 @@
 
 #include "kernel/memory.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 namespace {
 
@@ -156,4 +156,4 @@ MemoryStatus InitialiseDma(PhysicalMemoryManager& frames) {
     return {};
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

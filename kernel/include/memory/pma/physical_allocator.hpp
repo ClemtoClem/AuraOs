@@ -19,7 +19,7 @@
 #include "memory/core/page.hpp"
 #include "memory/core/range.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Ordre d'un bloc : il couvre 2^ordre trames consécutives.
@@ -74,4 +74,4 @@ namespace kernel::memory {
     }
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

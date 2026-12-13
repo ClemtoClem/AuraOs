@@ -36,7 +36,7 @@
 #include "lib/option.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     /// Périphériques retenus simultanément, racines de bus comprises. La
     /// machine `virt` d'AArch64 en déclare une cinquantaine, dont trente-deux
@@ -203,4 +203,4 @@ namespace kernel::dev {
     /// Instance unique du noyau.
     [[nodiscard]] DriverManager& Devices();
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

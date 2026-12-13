@@ -32,7 +32,7 @@
 #include "dev/virtio/virtio.hpp"
 #include "fs/devfs.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     /// Un secteur virtio fait toujours 512 octets, quelle que soit la taille
     /// de bloc que le périphérique annonce par ailleurs.
@@ -92,4 +92,4 @@ namespace kernel::dev {
 
     using VirtioBlkDriver = InstanceDriver<VirtioBlk>;
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

@@ -36,7 +36,7 @@
 #include "memory/core/page.hpp"
 #include "memory/vmm/kernel_space.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Registre accessible en lecture et en écriture.
@@ -200,4 +200,4 @@ namespace kernel::memory {
         MemoryAttributes attributes = Attributes::DeviceRegisters);
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

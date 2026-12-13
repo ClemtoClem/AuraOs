@@ -11,7 +11,7 @@ namespace x86_64::Hpet {
 
 namespace {
 
-    namespace Page = kernel::memory::Page;
+    namespace Page = aura::kernel::memory::Page;
 
     // --- Registres, en décalage depuis la base du bloc ---
     constexpr std::uint64_t REG_CAPABILITIES  = 0x000; ///< Identité et période
@@ -48,8 +48,8 @@ namespace {
     std::uint64_t g_frequency = 0;
 
     /// Projection du bloc de registres, jamais détruite — voir `lapic.cpp`.
-    alignas(kernel::memory::MmioRegion)
-        std::uint8_t g_storage[sizeof(kernel::memory::MmioRegion)];
+    alignas(aura::kernel::memory::MmioRegion)
+        std::uint8_t g_storage[sizeof(aura::kernel::memory::MmioRegion)];
 
 } /* namespace */
 
@@ -64,14 +64,14 @@ bool Init(void) {
         return false;
     }
 
-    auto region = kernel::memory::MapDevice(
-        kernel::memory::PhysicalAddress{physical}, Page::SIZE, "hpet");
+    auto region = aura::kernel::memory::MapDevice(
+        aura::kernel::memory::PhysicalAddress{physical}, Page::SIZE, "hpet");
     if (region.IsError()) {
         return false;
     }
 
-    auto* mapped = new (static_cast<void*>(g_storage)) kernel::memory::MmioRegion(
-        static_cast<kernel::memory::MmioRegion&&>(region.Value()));
+    auto* mapped = new (static_cast<void*>(g_storage)) aura::kernel::memory::MmioRegion(
+        static_cast<aura::kernel::memory::MmioRegion&&>(region.Value()));
     const std::uint64_t base = mapped->Base().Value();
 
     // La période est le seul champ des capacités dont on ait l'usage : elle donne

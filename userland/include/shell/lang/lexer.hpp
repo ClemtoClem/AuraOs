@@ -14,7 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "core/text.hpp"
+#include "lib/text.hpp"
 #include "shell/lang/value.hpp"
 
 namespace aura::shell::lang {
@@ -57,6 +57,14 @@ namespace aura::shell::lang {
         True,
         False,
         Nil,
+        Answer,// answer : resultat de la commande precedente
+        // Pointeurs RAII (voir docs/COMPILER.md) :
+        Own,    // own expr   : pointeur unique, detruit avec son proprietaire
+        Share,  // share expr : pointeur partage, compte de references
+        Weak,   // weak p     : pointeur faible, ne retient pas l'objet
+        Ref,    // ref p      : emprunt, ne possede rien
+        Move,   // move p     : transfert de propriete
+        Drop,   // drop p     : liberation anticipee
         This,
         Super,
         Enum,
@@ -100,6 +108,11 @@ namespace aura::shell::lang {
         Not,
         Is,
         As,
+        // Ajoutes en fin d'enumeration : les valeurs sont stockees dans les
+        // fichiers .auc et ne doivent pas changer.
+        Arrow,  // -> type de retour
+        Float,  // litteral decimal : 1.5, 2e10, 6.02e+23
+        At,     // @attribut devant une declaration : @text enum Couleur { ... }
     };
 
     struct Token {
@@ -110,41 +123,41 @@ namespace aura::shell::lang {
         std::int64_t number = 0;
     };
 
-    inline constexpr std::size_t MAX_TOKENS = 768;
+    inline constexpr std::size_t MAX_TOKENS = 4096;
 
     class Lexer {
     public:
-        Lexer(core::StringView source, NamePool& names);
+        Lexer(aura::kernel::lib::StringView source, NamePool& names);
 
         /// Reutilise l'instance pour une nouvelle commande.
-        void Reset(core::StringView source);
+        void Reset(aura::kernel::lib::StringView source);
 
         bool Scan();
         [[nodiscard]] const Token& At(std::size_t index) const;
         [[nodiscard]] std::size_t Count() const { return m_count; }
-        [[nodiscard]] const core::BasicText<192>& Error() const { return m_error; }
+        [[nodiscard]] const aura::kernel::lib::BasicText<192>& Error() const { return m_error; }
         [[nodiscard]] std::uint16_t ErrorLine() const { return m_error_line; }
-        [[nodiscard]] core::StringView Source() const { return m_source; }
+        [[nodiscard]] aura::kernel::lib::StringView Source() const { return m_source; }
 
     private:
         void Emit(TokenType type, std::size_t offset, std::size_t length);
         bool Fail(const char* message);
         [[nodiscard]] static bool IsIdentifierStart(char character);
         [[nodiscard]] static bool IsIdentifier(char character);
-        static TokenType Keyword(core::StringView text);
+        static TokenType Keyword(aura::kernel::lib::StringView text);
 
-        core::StringView m_source;
+        aura::kernel::lib::StringView m_source;
         NamePool& m_names;
         Token m_tokens[MAX_TOKENS]{};
         std::size_t m_count = 0;
         std::size_t m_index = 0;
         std::uint16_t m_line = 1;
-        core::BasicText<192> m_error{};
+        aura::kernel::lib::BasicText<192> m_error{};
         std::uint16_t m_error_line = 1;
         bool m_failed = false;
     };
 
     /// Decode les echappements d'un litteral de chaine.
-    [[nodiscard]] bool DecodeString(core::StringView raw, core::BasicText<256>& output);
+    [[nodiscard]] bool DecodeString(aura::kernel::lib::StringView raw, aura::kernel::lib::BasicText<256>& output);
 
 } /* namespace aura::shell::lang */

@@ -38,7 +38,7 @@
 
 #include "lib/contract.hpp"
 
-namespace kernel::lib {
+namespace aura::kernel::lib {
 
     // Declarations anticipees : Option et Result se convertissent l'un en
     // l'autre, mais aucun des deux n'a besoin de la definition complete de
@@ -376,4 +376,4 @@ namespace kernel::lib {
         return Option<T>(std::in_place, std::forward<Arguments>(arguments)...);
     }
 
-} /* namespace kernel::lib */
+} /* namespace aura::kernel::lib */

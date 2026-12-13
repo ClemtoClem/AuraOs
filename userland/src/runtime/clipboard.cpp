@@ -10,7 +10,7 @@ Clipboard& Clipboard::Shared() {
     return g_clipboard;
 }
 
-void Clipboard::Set(core::StringView text) {
+void Clipboard::Set(aura::kernel::lib::StringView text) {
     m_text.Assign(text);
 }
 

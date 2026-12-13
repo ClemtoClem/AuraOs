@@ -9,7 +9,7 @@
 #include "memory/sync/spinlock.hpp"
 #include "memory/vmm/tlb.hpp"
 
-namespace kernel {
+namespace aura::kernel {
 
 namespace {
 
@@ -163,4 +163,4 @@ std::uint64_t ShootdownCount() {
     return g_served.Load();
 }
 
-} /* namespace kernel */
+} /* namespace aura::kernel */

@@ -3,7 +3,7 @@
 #include "hal/cpu.hpp"
 #include "kernel/panic.hpp"
 
-namespace kernel {
+namespace aura::kernel {
 
 namespace {
 
@@ -133,4 +133,4 @@ CpuTopology& Topology() {
     return g_topology;
 }
 
-} /* namespace kernel */
+} /* namespace aura::kernel */

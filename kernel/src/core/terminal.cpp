@@ -15,12 +15,12 @@ namespace {
  * n'exécute aucun constructeur statique — un objet global à destructeur ferait
  * réclamer `__cxa_atexit` à l'édition de liens.
  */
-kernel::Console::ConsoleError g_last_error{};
+aura::kernel::Console::ConsoleError g_last_error{};
 bool                          g_has_error = false;
 
 } /* namespace */
 
-namespace kernel::Terminal {
+namespace aura::kernel::Terminal {
 
 namespace {
 
@@ -685,9 +685,9 @@ void NoteError(ConsoleError error) {
     g_has_error  = true;
 }
 
-} /* namespace kernel::Terminal */
+} /* namespace aura::kernel::Terminal */
 
-namespace kernel::Console {
+namespace aura::kernel::Console {
 
 lib::Option<ConsoleError> LastError(void) {
     // Deux variables plutôt qu'un `Option` global : `Option` a un destructeur,
@@ -717,4 +717,4 @@ const char* Describe(ConsoleError error) {
     return "erreur inconnue";
 }
 
-} /* namespace kernel::Console */
+} /* namespace aura::kernel::Console */

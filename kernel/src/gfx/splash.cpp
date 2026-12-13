@@ -1,232 +1,192 @@
 #include "gfx/splash.hpp"
 
+#include "gfx/boot_screen.hpp"
 #include "gfx/framebuffer.hpp"
+#include "memory/sync/lock_guard.hpp"
+#include "memory/sync/spinlock.hpp"
 
-namespace kernel::gfx::Splash {
+namespace aura::kernel::gfx::Splash {
 
 namespace {
 
-    // Pixel est en B,G,R : les literaux ci-dessous viennent de couleurs RGB.
-    constexpr Pixel BACKGROUND{0x18, 0x11, 0x0D, 255};
-    constexpr Pixel TRACK{0x3A, 0x2C, 0x24, 255};
-    constexpr Pixel ACCENT{0xFF, 0x9A, 0x4C, 255};
-    constexpr Pixel ACCENT_DARK{0xA8, 0x5C, 0x2B, 255};
-    constexpr Pixel TEXT{0xF8, 0xF1, 0xEC, 255};
-    constexpr Pixel TEXT_DIM{0xAD, 0x9B, 0x8F, 255};
-    constexpr Pixel SUCCESS{0x8A, 0xC3, 0x4C, 255};
+    constexpr std::size_t DETAIL_CAPACITY = 64;
 
-    struct Geometry {
-        std::uint32_t width = 0;
-        std::uint32_t height = 0;
-        std::uint32_t unit = 1;
-        std::uint32_t title_scale = 2;
-        std::uint32_t subtitle_scale = 1;
-        std::uint32_t bar_x = 0;
-        std::uint32_t bar_y = 0;
-        std::uint32_t bar_width = 0;
-        std::uint32_t bar_height = 0;
-        std::uint32_t label_y = 0;
-        std::uint32_t footer_y = 0;
-        char label[64]{};
-        std::uint32_t percent = 0;
-    };
+    boot::State g_state{};
+    char g_detail[DETAIL_CAPACITY]{};
+    bool g_requested = false;    ///< `Show` a ete appele
+    bool g_ready = false;        ///< un pilote a pris l'ecran, ou l'inventaire est fini
+    bool g_drawn = false;        ///< une image complete est a l'ecran
+    bool g_handed_over = false;  ///< `Finish` : l'ecran appartient au userland
 
-    Geometry g_geometry{};
-    bool g_visible = false;
+    /// Une ligne logique, et une ligne noire pour les marges d'un ecran dont
+    /// le rapport differe de l'image logique.
+    std::uint32_t g_row[boot::MAX_WIDTH]{};
+    const std::uint32_t g_black[boot::MAX_WIDTH]{};
 
-    [[nodiscard]] std::uint32_t TextWidth(const char* text, std::uint32_t scale) {
-        std::uint32_t length = 0;
-        while (text[length] != '\0') {
-            ++length;
-        }
-        return length * 8u * scale;
-    }
+    /// Protege l'etat et les tampons : un pilote peut adopter une surface sur
+    /// un autre coeur pendant que l'amorcage avance. Jamais tenu pendant un
+    /// vidage (le pilote prend son verrou puis celui-ci quand il adopte).
+    memory::Spinlock g_lock;
 
-    void CopyLabel(char* destination, const char* source) {
-        if (source == nullptr) {
-            destination[0] = '\0';
-            return;
-        }
+    void CopyDetail(const char* source) {
         std::size_t index = 0;
-        while (source[index] != '\0' && index + 1 < 64) {
-            destination[index] = source[index];
+        while (source != nullptr && source[index] != '\0' && index + 1 < DETAIL_CAPACITY) {
+            g_detail[index] = source[index];
             ++index;
         }
-        destination[index] = '\0';
-    }
-
-    void DrawCentered(const char* text, std::uint32_t center_x, std::uint32_t y,
-                      std::uint32_t scale, Pixel colour) {
-        const std::uint32_t width = TextWidth(text, scale);
-        const std::uint32_t x = center_x > width / 2 ? center_x - width / 2 : 0;
-        (void)Screen().DrawText(x, y, text, colour, scale);
-    }
-
-    void DrawStatic() {
-        Geometry& geometry = g_geometry;
-
-        (void)Screen().Fill(BACKGROUND);
-
-        // Bande d'accent verticale et marque simple : un carre arrondi
-        // approximé par trois rectangles, sans allocation.
-        const std::uint32_t mark = 18u * geometry.unit;
-        const std::uint32_t center_x = geometry.width / 2;
-        const std::uint32_t mark_x = center_x - mark / 2;
-        const std::uint32_t mark_y = geometry.height / 3 - mark;
-        (void)Screen().FillRect(mark_x + mark / 6, mark_y, mark - mark / 3,
-                                mark / 6, ACCENT_DARK);
-        (void)Screen().FillRect(mark_x, mark_y + mark / 6, mark,
-                                mark - mark / 3, ACCENT);
-        (void)Screen().FillRect(mark_x + mark / 6, mark_y + mark - mark / 6,
-                                mark - mark / 3, mark / 6, ACCENT_DARK);
-        (void)Screen().DrawText(mark_x + mark / 2 - 4u * geometry.title_scale,
-                                mark_y + mark / 2 - 8u * geometry.title_scale,
-                                "A", TEXT, geometry.title_scale);
-
-        DrawCentered("AuraOS", center_x, geometry.height / 3 + geometry.unit * 8,
-                     geometry.title_scale, TEXT);
-        DrawCentered("NOVA 0.2", center_x,
-                     geometry.height / 3 + geometry.unit * 8 +
-                         geometry.title_scale * 20,
-                     geometry.subtitle_scale, ACCENT);
-        DrawCentered("bare-metal operating system", center_x,
-                     geometry.height / 3 + geometry.unit * 8 +
-                         geometry.title_scale * 20 + geometry.subtitle_scale * 22,
-                     geometry.subtitle_scale, TEXT_DIM);
-
-        // Barre de progression.
-        (void)Screen().FillRect(geometry.bar_x, geometry.bar_y, geometry.bar_width,
-                                geometry.bar_height, TRACK);
-        (void)Screen().FillRect(geometry.bar_x, geometry.bar_y, geometry.bar_width / 3,
-                                geometry.bar_height, ACCENT_DARK);
-
-        // Pied de page.
-        DrawCentered("x86_64   -   AArch64   -   RISC-V 64", center_x,
-                     geometry.footer_y, geometry.subtitle_scale, TEXT_DIM);
-    }
-
-    void DrawProgress() {
-        Geometry& geometry = g_geometry;
-
-        // Effacer le libelle et la barre avant de redessiner : un libelle plus
-        // court ne doit pas laisser de caracteres du precedent.
-        const std::uint32_t clear_y = geometry.bar_y > geometry.unit * 8
-                                          ? geometry.bar_y - geometry.unit * 8
-                                          : 0;
-        (void)Screen().FillRect(geometry.bar_x - geometry.unit * 4, clear_y,
-                                geometry.bar_width + geometry.unit * 8,
-                                geometry.bar_height + geometry.unit * 32 +
-                                    geometry.subtitle_scale * 24,
-                                BACKGROUND);
-        (void)Screen().FillRect(geometry.bar_x, geometry.bar_y, geometry.bar_width,
-                                geometry.bar_height, TRACK);
-        const std::uint32_t filled =
-            static_cast<std::uint32_t>(static_cast<std::uint64_t>(geometry.bar_width) *
-                                       geometry.percent / 100u);
-        if (filled != 0) {
-            (void)Screen().FillRect(geometry.bar_x, geometry.bar_y, filled,
-                                    geometry.bar_height,
-                                    geometry.percent >= 100 ? SUCCESS : ACCENT);
+        // Texte tronque : ne pas couper un caractere UTF-8 en deux (on recule
+        // jusqu'a son octet de tete, exclu).
+        if (source != nullptr && source[index] != '\0') {
+            while (index > 0 && (static_cast<std::uint8_t>(source[index]) & 0xC0) == 0x80) --index;
         }
+        g_detail[index] = '\0';
+        g_state.detail = g_detail;
+    }
 
-        char percent_text[8] = {' ', ' ', ' ', '0', '0', ' ', '%', '\0'};
-        percent_text[3] = static_cast<char>('0' + (geometry.percent / 10) % 10);
-        percent_text[4] = static_cast<char>('0' + geometry.percent % 10);
-        if (geometry.percent >= 100) {
-            percent_text[2] = '1';
-            percent_text[3] = '0';
-            percent_text[4] = '0';
+    void BlackSpan(Framebuffer& screen, std::uint32_t x, std::uint32_t y, std::uint32_t length) {
+        if (length == 0) return;
+        const std::uint32_t scale =
+            (length + static_cast<std::uint32_t>(boot::MAX_WIDTH) - 1) / static_cast<std::uint32_t>(boot::MAX_WIDTH);
+        (void)screen.WriteRow(x, y, g_black, (length + scale - 1) / scale, scale);
+    }
+
+    struct Band {
+        std::uint32_t y = 0;
+        std::uint32_t height = 0;
+    };
+
+    /**
+     * @brief Dessine l'ecran (ou seulement la zone qui bouge) ligne par ligne.
+     * @returns la bande physique ecrite, a vider par l'appelant.
+     */
+    Band Draw(bool progress_only) {
+        Framebuffer& screen = Screen();
+        if (!screen.IsReady()) return {};
+        const DisplayInfo info = screen.Info();
+        if (info.width < 320 || info.height < 200) return {};
+
+        const boot::Placement placement = boot::PlacementFor(info.width, info.height);
+        const boot::Layout layout =
+            boot::Compute(placement.width, placement.height, g_state.step_count);
+        const auto scale = static_cast<std::uint32_t>(placement.scale);
+        const auto left = static_cast<std::uint32_t>(placement.x);
+        const auto right = left + static_cast<std::uint32_t>(placement.width) * scale;
+
+        std::int32_t first = 0;
+        std::int32_t last = placement.height;
+        if (progress_only) {
+            first = layout.bar.y;
+            last = layout.list.Bottom();
+        } else {
+            for (std::uint32_t y = 0; y < static_cast<std::uint32_t>(placement.y); ++y) {
+                BlackSpan(screen, 0, y, info.width);
+            }
+            const std::uint32_t bottom = static_cast<std::uint32_t>(placement.y) +
+                                         static_cast<std::uint32_t>(placement.height) * scale;
+            for (std::uint32_t y = bottom; y < info.height; ++y) {
+                BlackSpan(screen, 0, y, info.width);
+            }
         }
-        DrawCentered(geometry.label, geometry.width / 2,
-                     geometry.label_y, geometry.subtitle_scale, TEXT_DIM);
-        (void)Screen().DrawText(geometry.bar_x + geometry.bar_width + geometry.unit * 4,
-                                geometry.bar_y - geometry.unit, percent_text,
-                                TEXT_DIM, geometry.subtitle_scale);
+        for (std::int32_t logical = first; logical < last; ++logical) {
+            boot::RenderRow(g_row, layout, g_state, logical);
+            for (std::uint32_t repeat = 0; repeat < scale; ++repeat) {
+                const std::uint32_t y = static_cast<std::uint32_t>(placement.y) +
+                                        static_cast<std::uint32_t>(logical) * scale + repeat;
+                (void)screen.WriteRow(left, y, g_row, static_cast<std::uint32_t>(placement.width), scale);
+                if (!progress_only) {
+                    BlackSpan(screen, 0, y, left);
+                    if (right < info.width) BlackSpan(screen, right, y, info.width - right);
+                }
+            }
+        }
+        if (!progress_only) g_drawn = true;
+        return Band{static_cast<std::uint32_t>(placement.y) + static_cast<std::uint32_t>(first) * scale,
+                    static_cast<std::uint32_t>(last - first) * scale};
+    }
+
+    void DrawAndFlush(bool progress_only) {
+        Band band;
+        {
+            const memory::LockGuard guard(g_lock);
+            if (!g_requested || !g_ready || g_handed_over) return;
+            // Une image partielle n'a de sens que sur une image complete.
+            band = Draw(progress_only && g_drawn);
+        }
+        if (band.height != 0) Screen().Flush(0, band.y, Screen().Info().width, band.height);
     }
 
 } /* namespace */
 
-Metrics MetricsFor(std::uint32_t width, std::uint32_t height) {
-    Metrics metrics{};
-    (void)height;
-    metrics.unit = width / 1280u;
-    if (metrics.unit < 1) metrics.unit = 1;
-    if (metrics.unit > 4) metrics.unit = 4;
-    metrics.title_scale = width / 960u;
-    if (metrics.title_scale < 2) metrics.title_scale = 2;
-    if (metrics.title_scale > 8) metrics.title_scale = 8;
-    metrics.subtitle_scale = metrics.title_scale / 2;
-    if (metrics.subtitle_scale < 1) metrics.subtitle_scale = 1;
-    return metrics;
+bool Show() {
+    {
+        const memory::LockGuard guard(g_lock);
+        g_state = boot::State{};
+        g_state.progress = 0;
+        CopyDetail("Initialisation du noyau");
+        g_requested = true;
+        g_ready = false;
+        g_handed_over = false;
+        g_drawn = false;
+    }
+    return Screen().IsReady();
 }
 
-bool Show() {
-    if (!Screen().IsReady()) {
-        return false;
+void DriversReady() {
+    {
+        const memory::LockGuard guard(g_lock);
+        g_ready = true;
     }
-    const DisplayInfo& info = Screen().Info();
-    if (info.width < 320 || info.height < 200) {
-        return false;
-    }
-
-    g_geometry = Geometry{};
-    g_geometry.width = info.width;
-    g_geometry.height = info.height;
-    const Metrics metrics = MetricsFor(info.width, info.height);
-    g_geometry.unit = metrics.unit;
-    g_geometry.title_scale = metrics.title_scale;
-    g_geometry.subtitle_scale = metrics.subtitle_scale;
-
-    g_geometry.bar_width = info.width / 2u;
-    if (g_geometry.bar_width > 1600) {
-        g_geometry.bar_width = 1600;
-    }
-    g_geometry.bar_height = 6u * g_geometry.unit;
-    g_geometry.bar_x = (info.width - g_geometry.bar_width) / 2u;
-    g_geometry.bar_y = info.height * 3u / 5u;
-    g_geometry.label_y = g_geometry.bar_y + g_geometry.bar_height +
-                         g_geometry.unit * 10;
-    g_geometry.footer_y = info.height - g_geometry.unit * 20;
-    CopyLabel(g_geometry.label, "Initialisation du noyau");
-    g_geometry.percent = 0;
-
-    g_visible = true;
-    DrawStatic();
-    DrawProgress();
-    return true;
+    DrawAndFlush(false);
 }
 
 void Advance(std::uint32_t percent, const char* label) {
-    if (!g_visible) {
-        return;
+    {
+        const memory::LockGuard guard(g_lock);
+        if (!g_requested || g_handed_over) return;
+        g_state.progress = boot::KernelProgress(percent);
+        if (label != nullptr) CopyDetail(label);
     }
-    if (percent > 100) {
-        percent = 100;
-    }
-    g_geometry.percent = percent;
-    if (label != nullptr) {
-        CopyLabel(g_geometry.label, label);
-    }
-    DrawProgress();
+    DrawAndFlush(true);
 }
 
 void Refresh() {
-    if (!g_visible) {
+    bool blank = false;
+    {
+        const memory::LockGuard guard(g_lock);
+        // Avant la premiere image, l'ecran est le noir laisse par le chargeur :
+        // un test graphique qui y a dessine ne doit rien laisser paraitre.
+        blank = g_requested && !g_ready && !g_handed_over;
+    }
+    if (blank) {
+        if (Screen().IsReady()) (void)Screen().Fill(Pixel{0, 0, 0, 255});
         return;
     }
-    DrawStatic();
-    DrawProgress();
+    DrawAndFlush(false);
 }
 
 void Finish() {
-    if (!g_visible) {
-        return;
-    }
-    Advance(100, "Interface graphique");
+    Advance(100, "Démarrage des services");
+    const memory::LockGuard guard(g_lock);
+    g_handed_over = true;
+}
+
+void ScreenAdopted() {
+    const memory::LockGuard guard(g_lock);
+    if (!g_requested || g_handed_over) return;
+    g_ready = true;
+    (void)Draw(false);
+}
+
+void ScreenChanged() {
+    DrawAndFlush(false);
 }
 
 bool IsVisible() {
-    return g_visible;
+    return g_drawn && !g_handed_over;
 }
 
-} /* namespace kernel::gfx::Splash */
+std::int32_t Progress() {
+    return g_state.progress;
+}
+
+} /* namespace aura::kernel::gfx::Splash */

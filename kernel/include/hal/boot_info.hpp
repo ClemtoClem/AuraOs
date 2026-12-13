@@ -51,7 +51,7 @@ namespace HAL {
      * x86_64, champs d'affinite de MPIDR_EL1 sur AArch64, numero de hart sur
      * RISC-V. Ces valeurs ne sont ni continues ni ordonnees ; elles ne servent
      * qu'a s'adresser au cœur, jamais a indexer un tableau. C'est le role de
-     * CpuId, construit par kernel::CpuTopology par-dessus cette liste.
+     * CpuId, construit par aura::kernel::CpuTopology par-dessus cette liste.
      */
     struct ProcessorInfo {
         std::uint64_t hardware_id;
@@ -73,7 +73,7 @@ namespace HAL {
      * x86_64, propriete `numa-node-id` du Device Tree ailleurs.
      *
      * `node` est l'identifiant que le firmware emploie. Comme pour les
-     * processeurs, il n'est ni continu ni ordonne : c'est kernel::NumaTopology
+     * processeurs, il n'est ni continu ni ordonne : c'est aura::kernel::NumaTopology
      * qui le traduit en identifiant logique dense.
      */
     struct MemoryAffinity {

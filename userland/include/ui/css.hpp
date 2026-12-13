@@ -11,7 +11,7 @@
 
 #include <cstdint>
 
-#include "core/text.hpp"
+#include "lib/text.hpp"
 #include "gfx/color.hpp"
 #include "gfx/geometry.hpp"
 

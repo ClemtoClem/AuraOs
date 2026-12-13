@@ -29,7 +29,7 @@ namespace {
      * @param frame Contexte d'interruption.
      */
     void OnSoftwareInterrupt(const HAL::Interrupt::Frame&) {
-        kernel::ServiceIpi();
+        aura::kernel::ServiceIpi();
     }
 
     /**
@@ -79,8 +79,8 @@ bool Smp::Prepare() {
     return g_conduit != Conduit::Unknown;
 }
 
-bool Smp::Start(kernel::HardwareCpuId hardware, kernel::memory::PhysicalAddress entry,
-                kernel::memory::VirtualAddress stack_top) {
+bool Smp::Start(aura::kernel::HardwareCpuId hardware, aura::kernel::memory::PhysicalAddress entry,
+                aura::kernel::memory::VirtualAddress stack_top) {
     // Le troisième argument, « context_id », est rendu tel quel dans x0 au
     // point d'entrée : c'est par lui que le cœur réveillé apprend où est sa
     // pile, n'ayant encore aucun moyen de la chercher.
@@ -90,10 +90,10 @@ bool Smp::Start(kernel::HardwareCpuId hardware, kernel::memory::PhysicalAddress 
     return status == PSCI_SUCCESS || status == PSCI_ALREADY_ON;
 }
 
-kernel::memory::PhysicalAddress Smp::Trampoline() {
+aura::kernel::memory::PhysicalAddress Smp::Trampoline() {
     // Le noyau est projeté à l'identique : l'adresse du symbole est aussi son
     // adresse physique, la seule que le firmware sache honorer.
-    return kernel::memory::PhysicalAddress{
+    return aura::kernel::memory::PhysicalAddress{
         reinterpret_cast<std::uint64_t>(&aarch64_secondary_entry)};
 }
 
@@ -104,15 +104,15 @@ bool Smp::InitialiseIpi() {
     return HAL::Interrupt::Register(IPI_SGI, &OnSoftwareInterrupt);
 }
 
-void Smp::SendIpi(kernel::HardwareCpuId target) {
+void Smp::SendIpi(aura::kernel::HardwareCpuId target) {
     // Le champ de destinataires du GICv2 désigne l'interface CPU, numérotée de
     // zéro à sept — soit, sur cette machine, le champ Aff0 de l'affinité.
     GIC::SendSoftwareInterrupt(static_cast<std::uint32_t>(target.Value() & 0x7),
                                IPI_SGI);
 }
 
-kernel::HardwareCpuId Smp::CurrentHardwareId() {
-    return kernel::HardwareCpuId{HAL::CPU::CoreId()};
+aura::kernel::HardwareCpuId Smp::CurrentHardwareId() {
+    return aura::kernel::HardwareCpuId{HAL::CPU::CoreId()};
 }
 
 } /* namespace aarch64 */

@@ -3,27 +3,18 @@
  * @brief Visionneuse multimedia : images BMP, diaporama, audio/video.
  */
 
-#include "app/application.hpp"
+#include "app/widget_application.hpp"
 
-#include <new>
-
-#include "config/settings.hpp"
-#include "core/text.hpp"
+#include "lib/text.hpp"
 #include "gfx/bmp.hpp"
 #include "gfx/surface.hpp"
+#include "media/wav.hpp"
 #include "sys/abi.hpp"
-#include "ui/factory.hpp"
-#include "ui/layout.hpp"
-#include "ui/theme.hpp"
-#include "ui/widgets.hpp"
 
 namespace {
 
     namespace app = aura::app;
-    namespace config = aura::config;
-    namespace core = aura::core;
     namespace gfx = aura::gfx;
-    namespace kernel = ::kernel;
     namespace ui = aura::ui;
 
     constexpr std::size_t MAX_FILE = 2u * 1024u * 1024u;
@@ -32,42 +23,45 @@ namespace {
     constexpr std::int32_t MAX_IMAGE_WIDTH = 960;
     constexpr std::int32_t MAX_IMAGE_HEIGHT = 600;
     constexpr std::uint64_t SLIDESHOW_PERIOD_MS = 3000;
-    constexpr std::int32_t TOOLBAR = 38;
 
-    class MediaApplication final : public app::Application {
+    class MediaApplication final : public app::WidgetApp<16 * 1024> {
     public:
         explicit MediaApplication(app::Context& context);
-        ~MediaApplication() override = default;
+        ~MediaApplication() override { aura::kernel::sys::AudioStop(); }
 
-        void Draw(gfx::Canvas& canvas) override;
         bool OnEvent(const ui::Event& event) override;
-        void OnMessage(const kernel::proc::Message& message) override;
         void OnTick(std::uint64_t uptime_ms) override;
 
+    protected:
+        void Build(ui::NodeBuilder& root) override;
+        bool OnShortcut(const ui::Event& event) override;
+
     private:
-        void Build();
-        void ApplyTheme();
         void UpdateStatus();
         static void DrawBody(void* context, gfx::Canvas& canvas,
                              gfx::Rect<std::int32_t> bounds, const ui::Theme& theme);
         static void Previous(void* context, ui::Widget&);
         static void ToggleSlideshow(void* context, ui::Widget&);
         static void Next(void* context, ui::Widget&);
-        void Open(core::StringView path);
-        [[nodiscard]] bool CreateSample(core::StringView path);
+        static void ToggleAudio(void* context, ui::Widget&);
+        void ToggleAudio();
+        [[nodiscard]] bool LoadWav(aura::kernel::lib::StringView path);
+        void DrawAudio(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area,
+                       const ui::Theme& theme);
+        void Open(aura::kernel::lib::StringView path);
+        [[nodiscard]] bool CreateSample(aura::kernel::lib::StringView path);
         void ScanDirectory();
         void NextImage(bool forward);
-        [[nodiscard]] bool LoadBmp(core::StringView path);
-        [[nodiscard]] core::StringView Extension(core::StringView path) const;
+        [[nodiscard]] bool LoadBmp(aura::kernel::lib::StringView path);
+        [[nodiscard]] aura::kernel::lib::StringView Extension(aura::kernel::lib::StringView path) const;
         void DrawImage(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area, const ui::Theme& theme);
         void DrawPlaceholder(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area,
                              const ui::Theme& theme);
 
-        app::Context& m_context;
-        core::BasicText<192> m_path{};
-        core::BasicText<160> m_directory{};
-        core::BasicText<80> m_message{};
-        core::BasicText<64> m_images[MAX_IMAGES]{};
+        aura::kernel::lib::BasicText<192> m_path{};
+        aura::kernel::lib::BasicText<160> m_directory{};
+        aura::kernel::lib::BasicText<80> m_message{};
+        aura::kernel::lib::BasicText<64> m_images[MAX_IMAGES]{};
         std::size_t m_image_count = 0;
         std::size_t m_image_index = 0;
         std::uint32_t* m_pixels = nullptr;
@@ -79,89 +73,63 @@ namespace {
         std::int32_t m_image_height = 0;
         bool m_is_image = false;
         bool m_slideshow = false;
+        bool m_audio = false;
+        bool m_playing = false;
+        aura::media::WavDecoder m_wav{};
+        std::int16_t m_audio_buffer[2048 * 2]{};
         std::uint64_t m_last_slide = 0;
-        std::uint64_t m_last_theme = 0;
-        ui::Theme m_theme = ui::Theme::Dark();
-        alignas(16) unsigned char m_arena[32 * 1024]{};
-        ui::Ui m_ui;
-        ui::Widget* m_root_widget = nullptr;
-        ui::Widget* m_header_widget = nullptr;
         ui::Widget* m_title_widget = nullptr;
-        ui::Widget* m_slideshow_widget = nullptr;
         ui::Widget* m_status_widget = nullptr;
     };
 
-    [[nodiscard]] bool IsImageExtension(core::StringView extension) {
-        return extension == core::StringView{"bmp"};
+    [[nodiscard]] bool IsImageExtension(aura::kernel::lib::StringView extension) {
+        return extension == aura::kernel::lib::StringView{"bmp"};
     }
 
-    [[nodiscard]] bool IsAudioVideo(core::StringView extension) {
-        return extension == core::StringView{"wav"} ||
-               extension == core::StringView{"mp3"} ||
-               extension == core::StringView{"ogg"} ||
-               extension == core::StringView{"mp4"} ||
-               extension == core::StringView{"avi"} ||
-               extension == core::StringView{"mkv"};
+    [[nodiscard]] bool IsAudioVideo(aura::kernel::lib::StringView extension) {
+        return extension == aura::kernel::lib::StringView{"wav"} ||
+               extension == aura::kernel::lib::StringView{"mp3"} ||
+               extension == aura::kernel::lib::StringView{"ogg"} ||
+               extension == aura::kernel::lib::StringView{"mp4"} ||
+               extension == aura::kernel::lib::StringView{"avi"} ||
+               extension == aura::kernel::lib::StringView{"mkv"};
     }
 
 } /* namespace */
 
-MediaApplication::MediaApplication(app::Context& context)
-    : m_context(context), m_ui(m_arena, sizeof(m_arena), ui::Theme::Dark()) {
-    static std::uint32_t pixels[
-        static_cast<std::size_t>(MAX_IMAGE_WIDTH) * MAX_IMAGE_HEIGHT]{};
+MediaApplication::MediaApplication(app::Context& context) : WidgetApp(context) {
+    // Tampons d'image et de fichier : trop grands pour le stockage de session,
+    // ils restent statiques (une seule visionneuse decode a la fois).
+    static std::uint32_t pixels[static_cast<std::size_t>(MAX_IMAGE_WIDTH) * MAX_IMAGE_HEIGHT]{};
     static std::uint8_t file[MAX_FILE]{};
     m_pixels = pixels;
     m_file = file;
     m_file_capacity = MAX_FILE;
-    core::BasicText<160> settings_path;
-    config::SystemSettings settings;
-    (void)config::LoadSettings(settings);
-    m_theme = ui::Theme::Named(core::StringView{settings.theme});
-    m_ui.SetTheme(m_theme);
-    Build();
-    Open(context.Argument().Empty() ? core::StringView{"/tmp/aura.bmp"}
-                                    : context.Argument());
+    Open(context.Argument().Empty() ? aura::kernel::lib::StringView{"/tmp/aura.bmp"} : context.Argument());
 }
 
-void MediaApplication::Build() {
-    ui::NodeBuilder root = ui::Box()
-        .Background(m_theme.palette.background)
-        .Ref(m_root_widget);
-    root.Add(ui::Row()
-        .Padding(8)
-        .Gap(8)
-        .Background(m_theme.palette.surface)
-        .Ref(m_header_widget)
-        .Children({
-            ui::factory::Text("Multimedia").Grow(1).Ref(m_title_widget),
-            ui::factory::Button("Precedent")
-                .OnClick(&MediaApplication::Previous, this),
-            ui::factory::Button("Diaporama")
-                .OnClick(&MediaApplication::ToggleSlideshow, this)
-                .Ref(m_slideshow_widget),
-            ui::factory::Button("Suivant")
-                .OnClick(&MediaApplication::Next, this),
-        }));
-    root.Add(ui::factory::Canvas(&MediaApplication::DrawBody, nullptr, this)
-                 .Grow(1));
-    root.Add(ui::factory::Text("").Margin(4).Ref(m_status_widget));
-    m_ui.Root(root);
-}
-
-void MediaApplication::ApplyTheme() {
-    m_ui.SetTheme(m_theme);
-    if (m_root_widget != nullptr) {
-        m_root_widget->SetBackground(m_theme.palette.background);
-    }
-    if (m_header_widget != nullptr) {
-        m_header_widget->SetBackground(m_theme.palette.surface);
-    }
-    if (m_root_widget != nullptr) m_root_widget->InvalidateLayout();
+void MediaApplication::Build(ui::NodeBuilder& root) {
+    ui::NodeBuilder play = Tool(m_playing ? ui::Glyph::Pause : ui::Glyph::Play,
+                                m_playing ? "Pause" : "Lecture", &MediaApplication::ToggleAudio,
+                                this);
+    if (m_playing) play.Primary();
+    ui::NodeBuilder slideshow =
+        Tool(ui::Glyph::Image, "Diaporama", &MediaApplication::ToggleSlideshow, this);
+    if (m_slideshow) slideshow.Primary();
+    root.Add(Toolbar().Children({
+        Title("").Grow(1).Ref(m_title_widget),
+        Tool(ui::Glyph::Previous, "Precedent", &MediaApplication::Previous, this),
+        play,
+        Tool(ui::Glyph::Next, "Suivant", &MediaApplication::Next, this),
+        slideshow,
+    }));
+    root.Add(ui::factory::Canvas(&MediaApplication::DrawBody, nullptr, this).Grow(1));
+    root.Add(Caption("").Margin(6).Ref(m_status_widget));
+    UpdateStatus();
 }
 
 void MediaApplication::UpdateStatus() {
-    core::BasicText<128> status;
+    aura::kernel::lib::BasicText<128> status;
     if (m_is_image) {
         status.AppendUnsigned(static_cast<std::uint64_t>(m_image_width));
         status.Append('x');
@@ -170,30 +138,42 @@ void MediaApplication::UpdateStatus() {
         status.AppendUnsigned(m_image_index + 1);
         status.Append('/');
         status.AppendUnsigned(m_image_count);
+    } else if (m_audio) {
+        status.Append(m_playing ? "lecture" : "pause");
+        status.Append("  ");
+        status.AppendUnsigned(m_wav.Info().sample_rate);
+        status.Append(" Hz  ");
+        status.AppendUnsigned(m_wav.RemainingMs() / 1000);
+        status.Append(" s");
+        if (!m_message.Empty()) {
+            status.Append("  ");
+            status.Append(m_message.View());
+        }
     } else if (!m_message.Empty()) {
         status.Append(m_message.View());
     } else {
         status.Append("aucun media");
     }
-    if (m_status_widget != nullptr) {
-        static_cast<ui::Label*>(m_status_widget)->SetText(status.View());
+    SetLabel(m_status_widget, status.View());
+    std::size_t slash = 0;
+    for (std::size_t index = 0; index < m_path.Size(); ++index) {
+        if (m_path[index] == '/') slash = index + 1;
     }
-    if (m_title_widget != nullptr) {
-        static_cast<ui::Label*>(m_title_widget)->SetText(m_path.View());
-    }
-    if (m_slideshow_widget != nullptr) {
-        static_cast<ui::Button*>(m_slideshow_widget)->SetPrimary(m_slideshow);
-    }
-    if (m_root_widget != nullptr) m_root_widget->InvalidateLayout();
+    SetLabel(m_title_widget, Compact() ? m_path.View().Sub(slash, m_path.Size() - slash)
+                                       : m_path.View());
+    Damage();
 }
 
 void MediaApplication::DrawBody(void* context, gfx::Canvas& canvas,
                                 gfx::Rect<std::int32_t> bounds,
                                 const ui::Theme& theme) {
     auto* application = static_cast<MediaApplication*>(context);
-    const gfx::Rect<std::int32_t> area = bounds.Inset(10);
+    canvas.FillRect(bounds, theme.palette.background_alt);
+    const gfx::Rect<std::int32_t> area = bounds.Inset(application->Compact() ? 6 : 14);
     if (application->m_is_image) {
         application->DrawImage(canvas, area, theme);
+    } else if (application->m_audio) {
+        application->DrawAudio(canvas, area, theme);
     } else {
         application->DrawPlaceholder(canvas, area, theme);
     }
@@ -204,16 +184,15 @@ void MediaApplication::Previous(void* context, ui::Widget&) {
     application->m_slideshow = false;
     application->NextImage(false);
     application->UpdateStatus();
-    application->m_context.Damage();
+    application->Damage();
 }
 
 void MediaApplication::ToggleSlideshow(void* context, ui::Widget&) {
     auto* application = static_cast<MediaApplication*>(context);
     application->m_slideshow = !application->m_slideshow;
     application->m_last_slide = static_cast<std::uint64_t>(
-        kernel::sys::UptimeMs().value);
-    application->UpdateStatus();
-    application->m_context.Damage();
+        aura::kernel::sys::UptimeMs().value);
+    application->RequestRebuild();
 }
 
 void MediaApplication::Next(void* context, ui::Widget&) {
@@ -221,10 +200,38 @@ void MediaApplication::Next(void* context, ui::Widget&) {
     application->m_slideshow = false;
     application->NextImage(true);
     application->UpdateStatus();
-    application->m_context.Damage();
+    application->Damage();
 }
 
-core::StringView MediaApplication::Extension(core::StringView path) const {
+void MediaApplication::ToggleAudio(void* context, ui::Widget&) {
+    static_cast<MediaApplication*>(context)->ToggleAudio();
+}
+
+void MediaApplication::ToggleAudio() {
+    if (!m_audio) {
+        m_message.Assign("aucun fichier WAV charge");
+        UpdateStatus();
+        Damage();
+        return;
+    }
+
+    if (m_playing) {
+        aura::kernel::sys::AudioStop();
+        m_playing = false;
+        m_message.Assign("lecture arretee");
+    } else {
+        aura::kernel::sys::AudioInfo info;
+        if (!aura::kernel::sys::Audio(info).IsOk() || info.ready == 0) {
+            m_message.Assign("sortie audio indisponible");
+        } else {
+            m_playing = true;
+            m_message.Assign("lecture WAV");
+        }
+    }
+    RequestRebuild();
+}
+
+aura::kernel::lib::StringView MediaApplication::Extension(aura::kernel::lib::StringView path) const {
     std::size_t dot = path.Size();
     for (std::size_t index = path.Size(); index != 0; --index) {
         if (path[index - 1] == '.') {
@@ -233,10 +240,10 @@ core::StringView MediaApplication::Extension(core::StringView path) const {
         }
     }
     return dot < path.Size() ? path.Sub(dot + 1, path.Size() - dot - 1)
-                             : core::StringView{};
+                             : aura::kernel::lib::StringView{};
 }
 
-bool MediaApplication::CreateSample(core::StringView path) {
+bool MediaApplication::CreateSample(aura::kernel::lib::StringView path) {
     constexpr std::int32_t WIDTH = 320;
     constexpr std::int32_t HEIGHT = 200;
     constexpr std::size_t ROW = ((WIDTH * 3 + 3) / 4) * 4;
@@ -270,17 +277,17 @@ bool MediaApplication::CreateSample(core::StringView path) {
             row[x * 3 + 2] = red;
         }
     }
-    (void)kernel::sys::Invoke(
-        kernel::sys::Number::FileRemove,
-        kernel::sys::Args::Of(reinterpret_cast<std::uintptr_t>(path.Data()),
+    (void)aura::kernel::sys::Invoke(
+        aura::kernel::sys::Number::FileRemove,
+        aura::kernel::sys::Args::Of(reinterpret_cast<std::uintptr_t>(path.Data()),
                               path.Size()));
     std::size_t offset = 0;
     while (offset < SIZE) {
         const std::size_t chunk =
             (SIZE - offset) < READ_CHUNK ? (SIZE - offset) : READ_CHUNK;
-        if (!kernel::sys::Invoke(
-                 kernel::sys::Number::FileWrite,
-                 kernel::sys::Args::Of(
+        if (!aura::kernel::sys::Invoke(
+                 aura::kernel::sys::Number::FileWrite,
+                 aura::kernel::sys::Args::Of(
                      reinterpret_cast<std::uintptr_t>(path.Data()), path.Size(),
                      offset, reinterpret_cast<std::uintptr_t>(m_file + offset),
                      chunk, 1))
@@ -292,14 +299,17 @@ bool MediaApplication::CreateSample(core::StringView path) {
     return true;
 }
 
-void MediaApplication::Open(core::StringView path) {
+void MediaApplication::Open(aura::kernel::lib::StringView path) {
     m_path.Assign(path);
     m_is_image = false;
+    m_audio = false;
+    m_playing = false;
+    aura::kernel::sys::AudioStop();
     m_image_width = 0;
     m_image_height = 0;
     m_message.Clear();
 
-    const core::StringView extension = Extension(path);
+    const aura::kernel::lib::StringView extension = Extension(path);
     std::size_t slash = path.Size();
     for (std::size_t index = path.Size(); index != 0; --index) {
         if (path[index - 1] == '/') {
@@ -314,15 +324,15 @@ void MediaApplication::Open(core::StringView path) {
     }
 
     if (IsImageExtension(extension)) {
-        kernel::sys::FileStat stat;
-        const bool exists = kernel::sys::Invoke(
-                                kernel::sys::Number::FileStat,
-                                kernel::sys::Args::Of(
+        aura::kernel::sys::FileStat stat;
+        const bool exists = aura::kernel::sys::Invoke(
+                                aura::kernel::sys::Number::FileStat,
+                                aura::kernel::sys::Args::Of(
                                     reinterpret_cast<std::uintptr_t>(path.Data()),
                                     path.Size(),
                                     reinterpret_cast<std::uintptr_t>(&stat)))
                                 .IsOk();
-        if (!exists && path == core::StringView{"/tmp/aura.bmp"}) {
+        if (!exists && path == aura::kernel::lib::StringView{"/tmp/aura.bmp"}) {
             (void)CreateSample(path);
         }
         if (!LoadBmp(path)) {
@@ -332,20 +342,27 @@ void MediaApplication::Open(core::StringView path) {
             m_message.Assign("image BMP");
         }
         ScanDirectory();
+    } else if (extension == aura::kernel::lib::StringView{"wav"}) {
+        if (LoadWav(path)) {
+            m_audio = true;
+            m_message.Assign("audio WAV PCM, lecture disponible");
+        } else if (m_message.Empty()) {
+            m_message.Assign("WAV illisible");
+        }
     } else if (IsAudioVideo(extension)) {
-        m_message.Assign("audio/video : backend absent");
+        m_message.Assign("format compresse non integre (decodeur absent)");
     } else {
         m_message.Assign("format non pris en charge");
     }
     UpdateStatus();
-    m_context.Damage();
+    Damage();
 }
 
-bool MediaApplication::LoadBmp(core::StringView path) {
-    kernel::sys::FileStat stat;
-    const auto stated = kernel::sys::Invoke(
-        kernel::sys::Number::FileStat,
-        kernel::sys::Args::Of(reinterpret_cast<std::uintptr_t>(path.Data()),
+bool MediaApplication::LoadBmp(aura::kernel::lib::StringView path) {
+    aura::kernel::sys::FileStat stat;
+    const auto stated = aura::kernel::sys::Invoke(
+        aura::kernel::sys::Number::FileStat,
+        aura::kernel::sys::Args::Of(reinterpret_cast<std::uintptr_t>(path.Data()),
                               path.Size(),
                               reinterpret_cast<std::uintptr_t>(&stat)));
     if (!stated.IsOk() || stat.size == 0 || stat.size > m_file_capacity) {
@@ -356,9 +373,9 @@ bool MediaApplication::LoadBmp(core::StringView path) {
     while (offset < stat.size) {
         const std::uint64_t remaining = stat.size - offset;
         const std::uint64_t chunk = remaining < READ_CHUNK ? remaining : READ_CHUNK;
-        const auto read = kernel::sys::Invoke(
-            kernel::sys::Number::FileRead,
-            kernel::sys::Args::Of(reinterpret_cast<std::uintptr_t>(path.Data()),
+        const auto read = aura::kernel::sys::Invoke(
+            aura::kernel::sys::Number::FileRead,
+            aura::kernel::sys::Args::Of(reinterpret_cast<std::uintptr_t>(path.Data()),
                                   path.Size(), offset,
                                   reinterpret_cast<std::uintptr_t>(m_file + offset),
                                   chunk));
@@ -384,27 +401,73 @@ bool MediaApplication::LoadBmp(core::StringView path) {
     return true;
 }
 
+bool MediaApplication::LoadWav(aura::kernel::lib::StringView path) {
+    aura::kernel::sys::FileStat stat;
+    const auto stated = aura::kernel::sys::Invoke(
+        aura::kernel::sys::Number::FileStat,
+        aura::kernel::sys::Args::Of(reinterpret_cast<std::uintptr_t>(path.Data()),
+                              path.Size(),
+                              reinterpret_cast<std::uintptr_t>(&stat)));
+    if (!stated.IsOk() || stat.size == 0 || stat.size > m_file_capacity) {
+        m_message.Assign("fichier absent ou trop grand");
+        return false;
+    }
+
+    std::uint64_t offset = 0;
+    while (offset < stat.size) {
+        const std::uint64_t remaining = stat.size - offset;
+        const std::uint64_t chunk = remaining < READ_CHUNK ? remaining : READ_CHUNK;
+        const auto read = aura::kernel::sys::Invoke(
+            aura::kernel::sys::Number::FileRead,
+            aura::kernel::sys::Args::Of(reinterpret_cast<std::uintptr_t>(path.Data()),
+                                  path.Size(), offset,
+                                  reinterpret_cast<std::uintptr_t>(m_file + offset),
+                                  chunk));
+        if (!read.IsOk() || read.value == 0) {
+            m_message.Assign("lecture WAV impossible");
+            return false;
+        }
+        offset += static_cast<std::uint64_t>(read.value);
+    }
+
+    if (!m_wav.Open(m_file, static_cast<std::size_t>(stat.size))) {
+        m_message.Assign(m_wav.Info().error);
+        return false;
+    }
+
+    m_message.Assign("WAV ");
+    aura::kernel::lib::BasicText<48> details;
+    details.AppendUnsigned(m_wav.Info().sample_rate);
+    details.Append(" Hz, ");
+    details.AppendUnsigned(m_wav.Info().channels);
+    details.Append(" canal(aux), ");
+    details.AppendUnsigned(m_wav.Info().bits);
+    details.Append(" bits");
+    m_message.Append(details.View());
+    return true;
+}
+
 void MediaApplication::ScanDirectory() {
     m_image_count = 0;
     m_image_index = 0;
-    const core::StringView directory = m_directory.View();
-    const core::StringView current = m_path.View();
+    const aura::kernel::lib::StringView directory = m_directory.View();
+    const aura::kernel::lib::StringView current = m_path.View();
     for (std::size_t index = 0; index < MAX_IMAGES; ++index) {
-        kernel::sys::DirectoryRecord record;
-        const auto listed = kernel::sys::Invoke(
-            kernel::sys::Number::DirectoryList,
-            kernel::sys::Args::Of(
+        aura::kernel::sys::DirectoryRecord record;
+        const auto listed = aura::kernel::sys::Invoke(
+            aura::kernel::sys::Number::DirectoryList,
+            aura::kernel::sys::Args::Of(
                 reinterpret_cast<std::uintptr_t>(directory.Data()),
                 directory.Size(), index,
                 reinterpret_cast<std::uintptr_t>(&record)));
         if (!listed.IsOk() || listed.value == 0) break;
-        const core::StringView name{record.name};
+        const aura::kernel::lib::StringView name{record.name};
         if (!IsImageExtension(Extension(name))) continue;
-        core::BasicText<64>& slot = m_images[m_image_count];
+        aura::kernel::lib::BasicText<64>& slot = m_images[m_image_count];
         slot.Assign(name);
-        core::BasicText<200> full;
-        full.Assign(directory == core::StringView{"/"}
-                        ? core::StringView{"/"}
+        aura::kernel::lib::BasicText<200> full;
+        full.Assign(directory == aura::kernel::lib::StringView{"/"}
+                        ? aura::kernel::lib::StringView{"/"}
                         : directory);
         if (full[full.Size() - 1] != '/') full.Append('/');
         full.Append(name);
@@ -420,12 +483,12 @@ void MediaApplication::NextImage(bool forward) {
     } else {
         m_image_index = (m_image_index + m_image_count - 1) % m_image_count;
     }
-    core::BasicText<200> full;
+    aura::kernel::lib::BasicText<200> full;
     full.Assign(m_directory.View());
     if (full[full.Size() - 1] != '/') full.Append('/');
     full.Append(m_images[m_image_index].View());
     Open(full.View());
-    m_last_slide = static_cast<std::uint64_t>(kernel::sys::UptimeMs().value);
+    m_last_slide = static_cast<std::uint64_t>(aura::kernel::sys::UptimeMs().value);
 }
 
 void MediaApplication::DrawImage(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area,
@@ -449,21 +512,74 @@ void MediaApplication::DrawImage(gfx::Canvas& canvas, gfx::Rect<std::int32_t> ar
     canvas.DrawTexture(m_texture, destination);
 }
 
-void MediaApplication::DrawPlaceholder(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area,
-                                       const ui::Theme& theme) {
-    canvas.FillRoundedRect(area, 10, theme.palette.surface);
-    canvas.DrawRoundedRect(area, 10, theme.palette.border);
-    canvas.DrawText(area.x + 20, area.y + 24, "Aucune image BMP chargee",
+void MediaApplication::DrawAudio(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area,
+                                 const ui::Theme& theme) {
+    canvas.FillRoundedRect(area, 12, theme.palette.surface);
+    canvas.DrawRoundedRect(area, 12, theme.palette.border);
+    // Pochette generique : une tuile en degrade avec une note.
+    const std::int32_t cover = area.height > 260 ? 120 : 72;
+    const gfx::Rect<std::int32_t> art{area.x + 20, area.y + 20, cover, cover};
+    canvas.FillRoundedRect(art, 14, gfx::Color::Rgb(0xC98BFF), gfx::Color::Rgb(0x5B21B6));
+    ui::icons::Draw(canvas, ui::Glyph::Music, art.Inset(cover / 4), gfx::Color::Rgb(0xFFFFFF));
+    area = gfx::Rect<std::int32_t>{area.x, art.Bottom() - 6, area.width, area.height - cover};
+    canvas.DrawText(area.x + 20, area.y + 24, "Lecture audio WAV",
                     theme.palette.text);
-    if (!m_message.Empty()) {
-        canvas.DrawText(area.x + 20, area.y + 48, m_message.View(),
-                        theme.palette.text_dim);
+
+    const auto& info = m_wav.Info();
+    aura::kernel::lib::BasicText<96> format;
+    format.AppendUnsigned(info.sample_rate);
+    format.Append(" Hz  ");
+    format.AppendUnsigned(info.channels);
+    format.Append(" canal(aux)  ");
+    format.AppendUnsigned(info.bits);
+    format.Append(" bits");
+    canvas.DrawText(area.x + 20, area.y + 50, format.View(),
+                    theme.palette.text_dim);
+
+    aura::kernel::lib::BasicText<96> status;
+    status.Append(m_playing ? "en lecture" : "en pause");
+    status.Append("  ");
+    status.AppendUnsigned(m_wav.RemainingMs() / 1000);
+    status.Append(" s restantes");
+    canvas.DrawText(area.x + 20, area.y + 74, status.View(),
+                    theme.palette.text_dim);
+
+    const std::int32_t bar_width = area.width - 40;
+    const gfx::Rect<std::int32_t> bar{area.x + 20, area.y + 110, bar_width, 10};
+    canvas.FillRoundedRect(bar, 5, theme.palette.surface_alt);
+    if (info.total_frames_48k > 0) {
+        const std::uint64_t remaining =
+            static_cast<std::uint64_t>(m_wav.RemainingMs()) * 48;
+        std::uint64_t played = info.total_frames_48k > remaining
+                                   ? info.total_frames_48k - remaining
+                                   : 0;
+        const std::int32_t progress = static_cast<std::int32_t>(
+            (played * static_cast<std::uint64_t>(bar_width)) /
+            info.total_frames_48k);
+        if (progress > 0) {
+            canvas.FillRoundedRect(gfx::Rect<std::int32_t>{bar.x, bar.y,
+                                                           progress, bar.height},
+                                   5, theme.palette.accent);
+        }
     }
+
+    canvas.DrawText(area.x + 20, area.y + 136, "Espace : lecture / pause",
+                    theme.palette.text_dim);
 }
 
-void MediaApplication::Draw(gfx::Canvas& canvas) {
-    canvas.Clear(m_theme.palette.background);
-    m_ui.Render(canvas);
+void MediaApplication::DrawPlaceholder(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area,
+                                       const ui::Theme& theme) {
+    const std::int32_t cx = area.x + area.width / 2;
+    const std::int32_t cy = area.y + area.height / 2;
+    canvas.FillCircle({cx, cy - 30}, 36, theme.palette.surface);
+    ui::icons::Draw(canvas, ui::Glyph::Image, gfx::Rect<std::int32_t>{cx - 18, cy - 48, 36, 36},
+                    theme.palette.text_dim);
+    const aura::kernel::lib::StringView title = "Aucun media ouvert";
+    canvas.DrawText(cx - gfx::Canvas::TextWidth(title) / 2, cy + 20, title, theme.palette.text);
+    const aura::kernel::lib::StringView hint =
+        m_message.Empty() ? aura::kernel::lib::StringView{"Ouvrez un .bmp ou un .wav depuis l'Explorateur"}
+                          : m_message.View();
+    canvas.DrawText(cx - gfx::Canvas::TextWidth(hint) / 2, cy + 44, hint, theme.palette.text_dim);
 }
 
 bool MediaApplication::OnEvent(const ui::Event& event) {
@@ -471,61 +587,55 @@ bool MediaApplication::OnEvent(const ui::Event& event) {
         m_slideshow = false;
         NextImage(event.wheel < 0);
         UpdateStatus();
-        m_context.Damage();
+        Damage();
         return true;
     }
-    const bool handled = m_ui.Handle(event);
-    if (handled) m_context.Damage();
-    return handled;
+    return WidgetApplication::OnEvent(event);
 }
 
-void MediaApplication::OnMessage(const kernel::proc::Message& message) {
-    if (message.kind == kernel::proc::MessageKind::AppEvent) {
-        m_context.Resize(static_cast<std::int32_t>(message.a),
-                         static_cast<std::int32_t>(message.b));
-        m_context.Damage();
-    } else if (message.kind == kernel::proc::MessageKind::AppClose) {
-        m_context.RequestClose();
+bool MediaApplication::OnShortcut(const ui::Event& event) {
+    switch (static_cast<ui::Key>(event.key)) {
+    case ui::Key::Space:
+        ToggleAudio();
+        return true;
+    case ui::Key::Left:
+    case ui::Key::Right:
+        m_slideshow = false;
+        NextImage(static_cast<ui::Key>(event.key) == ui::Key::Right);
+        UpdateStatus();
+        return true;
+    default:
+        return false;
     }
 }
 
 void MediaApplication::OnTick(std::uint64_t uptime_ms) {
-    if (uptime_ms - m_last_theme >= 1000) {
-        m_last_theme = uptime_ms;
-        config::SystemSettings settings;
-        if (config::LoadSettings(settings)) {
-            const ui::Theme theme =
-                ui::Theme::Named(core::StringView{settings.theme});
-            if (theme.palette.background != m_theme.palette.background) {
-                m_theme = theme;
-                ApplyTheme();
-                m_context.Damage();
-            }
-        }
-    }
     if (m_slideshow && m_image_count > 1 &&
         uptime_ms - m_last_slide >= SLIDESHOW_PERIOD_MS) {
         NextImage(true);
         UpdateStatus();
-        m_context.Damage();
+        Damage();
+    }
+
+    if (m_playing && m_audio) {
+        const std::uint32_t frames = m_wav.Read(m_audio_buffer, 2048);
+        if (frames == 0) {
+            m_playing = false;
+            aura::kernel::sys::AudioStop();
+            m_message.Assign("fin de lecture");
+            UpdateStatus();
+            Damage();
+        } else if (!aura::kernel::sys::AudioPlay(m_audio_buffer, frames).IsOk()) {
+            m_playing = false;
+            m_message.Assign("sortie audio indisponible");
+            UpdateStatus();
+            Damage();
+        } else {
+            UpdateStatus();
+            Damage();
+        }
     }
 }
 
-namespace {
-
-    void MediaMain(app::Context& context) {
-        alignas(MediaApplication) static unsigned char storage[
-            sizeof(MediaApplication)]{};
-        auto* application = new (static_cast<void*>(storage)) MediaApplication(context);
-        app::Run(context, *application);
-    }
-
-} /* namespace */
-
-APP_REGISTER(media) = {
-    "media",
-    "Multimedia",
-    "Visionneuse BMP, diaporama, audio et video",
-    "bmp,wav,mp3,ogg,mp4,avi,mkv",
-    &MediaMain,
-};
+AURA_APPLICATION(media, "Multimedia", "Visionneuse BMP, diaporama et audio WAV", "bmp,wav",
+                 MediaApplication);

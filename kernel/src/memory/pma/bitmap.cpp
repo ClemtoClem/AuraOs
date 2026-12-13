@@ -5,7 +5,7 @@
 #include "kernel/memory.hpp"
 #include "memory/sync/lock_guard.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 namespace {
 
@@ -279,4 +279,4 @@ void BitmapAllocator::FreeOrder(PhysicalPage page, Order order) {
     FreePages(page, PagesInOrder(order));
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

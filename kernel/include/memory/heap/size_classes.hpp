@@ -23,7 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Tailles servies par le tas, en octets, par ordre croissant.
@@ -80,4 +80,4 @@ namespace kernel::memory {
                   "La plus petite classe doit pouvoir contenir un chaînage");
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

@@ -33,7 +33,7 @@
 #include "dev/driver.hpp"
 #include "dev/pci/pci.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     class PciHostBridge final : public DriverInstance {
     public:
@@ -77,4 +77,4 @@ namespace kernel::dev {
     /// La fonction PCI qu'un périphérique décrit, ou `nullptr` hors du bus PCI.
     [[nodiscard]] const pci::PciDevice* PciFunction(const Device& device);
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

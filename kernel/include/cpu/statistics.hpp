@@ -9,7 +9,7 @@
  * `CpuStats`.
  */
 
-namespace kernel::cpu {
+namespace aura::kernel::cpu {
 
     /// Une interruption (materielle, IPI ou minuterie) vient d'etre livree.
     void NoteInterrupt();
@@ -20,4 +20,4 @@ namespace kernel::cpu {
     /// Un tick s'est ecoule dans le fil de repos.
     void NoteIdleTick();
 
-} /* namespace kernel::cpu */
+} /* namespace aura::kernel::cpu */

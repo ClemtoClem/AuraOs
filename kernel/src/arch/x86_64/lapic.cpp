@@ -11,7 +11,7 @@ namespace x86_64::LocalApic {
 
 namespace {
 
-    namespace Page = kernel::memory::Page;
+    namespace Page = aura::kernel::memory::Page;
 
     /// Base virtuelle des registres, nulle tant que `Map` n'a pas réussi.
     std::uint64_t g_base = 0;
@@ -24,8 +24,8 @@ namespace {
      * fournit pas — et il n'y a de toute façon rien à détruire : relâcher cette
      * projection démapperait des registres dont le noyau se sert en permanence.
      */
-    alignas(kernel::memory::MmioRegion)
-        std::uint8_t g_storage[sizeof(kernel::memory::MmioRegion)];
+    alignas(aura::kernel::memory::MmioRegion)
+        std::uint8_t g_storage[sizeof(aura::kernel::memory::MmioRegion)];
 
 } /* namespace */
 
@@ -42,14 +42,14 @@ bool Map(void) {
     // MapDevice impose MemoryType::Device. Projeter des registres en mémoire
     // normale autoriserait le processeur à fusionner deux écritures ou à les
     // réordonner, et une commande inter-processeurs se perdrait.
-    auto region = kernel::memory::MapDevice(
-        kernel::memory::PhysicalAddress{physical}, Page::SIZE, "local apic");
+    auto region = aura::kernel::memory::MapDevice(
+        aura::kernel::memory::PhysicalAddress{physical}, Page::SIZE, "local apic");
     if (region.IsError()) {
         return false;
     }
 
-    auto* mapped = new (static_cast<void*>(g_storage)) kernel::memory::MmioRegion(
-        static_cast<kernel::memory::MmioRegion&&>(region.Value()));
+    auto* mapped = new (static_cast<void*>(g_storage)) aura::kernel::memory::MmioRegion(
+        static_cast<aura::kernel::memory::MmioRegion&&>(region.Value()));
     g_base = mapped->Base().Value();
 
     return g_base != 0;

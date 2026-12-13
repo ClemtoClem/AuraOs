@@ -21,7 +21,7 @@
 #include "memory/core/range.hpp"
 #include "memory/vmm/page_table.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Invalidations, paramétrées par le backend d'architecture.
@@ -105,4 +105,4 @@ namespace kernel::memory {
         static inline RemoteShootdown s_remote = nullptr;
     };
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

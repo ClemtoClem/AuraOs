@@ -1,11 +1,15 @@
 #include "ui/factory.hpp"
 #include "ui/layout.hpp"
 
+#include "memory/sync/spinlock.hpp"
+#include "sched/runtime.hpp"
+
 namespace aura::ui {
 
 namespace {
 
     Ui* g_current = nullptr;
+    constinit aura::kernel::memory::Spinlock g_build_lock{};
 
     Ui& RequireUi() {
         if (g_current != nullptr) return *g_current;
@@ -19,6 +23,21 @@ namespace {
     }
 
 } /* namespace */
+
+BuildScope::BuildScope(Ui& ui) {
+    // Ceder le processeur plutot que tourner : la construction d'un arbre
+    // peut durer plus qu'une tranche de temps sur un seul cœur.
+    while (!g_build_lock.TryLock()) {
+        (void)aura::kernel::sched::Yield();
+    }
+    m_previous = g_current;
+    g_current = &ui;
+}
+
+BuildScope::~BuildScope() {
+    g_current = m_previous;
+    g_build_lock.Unlock();
+}
 
 Ui::Ui(void* storage, std::size_t size, const Theme& theme)
     : m_arena(storage, size), m_theme(theme) {
@@ -82,6 +101,22 @@ void Ui::Render(gfx::Canvas& canvas) {
     m_root->Draw(canvas, m_theme);
 }
 
+void Ui::Render(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area) {
+    if (m_root == nullptr || area.width <= 0 || area.height <= 0) return;
+    LayoutContext context{};
+    context.root_w = area.width;
+    context.root_h = area.height;
+    context.viewport_w = area.width;
+    context.viewport_h = area.height;
+    context.parent_w = area.width;
+    context.parent_h = area.height;
+    context.parent_font = m_theme.font_scale * 16;
+    context.root_font = context.parent_font;
+    ResolveFonts(*m_root, context.root_font);
+    m_root->ArrangeWithContext(area, context);
+    m_root->Draw(canvas, m_theme);
+}
+
 bool Ui::Handle(const Event& event) {
     return m_root != nullptr && m_root->OnEvent(event);
 }
@@ -116,17 +151,17 @@ NodeBuilder Panel() {
     return NodeBuilder(ui.Create<::aura::ui::Panel>(), ui);
 }
 
-NodeBuilder Text(core::StringView text) {
+NodeBuilder Text(aura::kernel::lib::StringView text) {
     Ui& ui = RequireUi();
     return NodeBuilder(ui.Create<Label>(text), ui);
 }
 
-NodeBuilder Button(core::StringView text) {
+NodeBuilder Button(aura::kernel::lib::StringView text) {
     Ui& ui = RequireUi();
     return NodeBuilder(ui.Create<::aura::ui::Button>(text), ui);
 }
 
-NodeBuilder Button(core::StringView text, aura::ui::Widget::Action onclick, void *context) {
+NodeBuilder Button(aura::kernel::lib::StringView text, aura::ui::Widget::Action onclick, void *context) {
     Ui& ui = RequireUi();
     auto& btn = ui.Create<::aura::ui::Button>(text);
     btn.SetOnClick(onclick, context);

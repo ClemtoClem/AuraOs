@@ -2,7 +2,7 @@
 
 #include "memory/pma/memory_map.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 namespace {
 
@@ -402,4 +402,4 @@ PhysicalMemoryManager& PhysicalMemory() {
     return g_physical_memory;
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

@@ -29,7 +29,7 @@
 #include "lib/string.hpp"
 #include "memory/core/page.hpp"
 
-namespace kernel::fs {
+namespace aura::kernel::fs {
 
     class FileSystem;
 
@@ -184,6 +184,22 @@ namespace kernel::fs {
             return lib::Err(FsError::NotADirectory);
         }
 
+        /**
+         * @brief Déplace l'entrée `name` de ce répertoire vers `target`/`new_name`.
+         *
+         * Une entrée existante sous le nouveau nom est remplacée — c'est ce
+         * qui rend `rename` atomique : à aucun moment le nom ne désigne un
+         * fichier à moitié écrit. Les deux répertoires appartiennent au même
+         * système de fichiers ; le VFS refuse les autres cas.
+         */
+        [[nodiscard]] virtual FsStatus Rename(lib::StringView /*name*/, Inode& /*target*/,
+                                              lib::StringView /*new_name*/) {
+            return lib::Err(FsError::NotSupported);
+        }
+
+        /// Pousse les écritures en attente vers le support (`fsync`).
+        [[nodiscard]] virtual FsStatus Sync() { return {}; }
+
         // --- Opérations de lien symbolique ---
 
         /**
@@ -266,4 +282,4 @@ namespace kernel::fs {
     };
 
 }
- // namespace kernel::fs
+ // namespace aura::kernel::fs

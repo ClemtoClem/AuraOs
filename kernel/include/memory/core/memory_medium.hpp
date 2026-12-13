@@ -41,7 +41,7 @@
 #include "memory/core/range.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /// Longueur maximale d'un nom de support, zéro final exclu.
     inline constexpr std::size_t MAX_MEDIUM_NAME = 31;
@@ -366,4 +366,4 @@ namespace kernel::memory {
         const MemoryMedium& medium,
         Privilege privilege = Privilege::Kernel);
 
-} // namespace kernel::memory
+} // namespace aura::kernel::memory

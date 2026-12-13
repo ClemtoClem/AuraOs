@@ -2,15 +2,15 @@
 
 #include "hal/rtc.hpp"
 #include "kernel/memory.hpp"
-#include "lib/fixed_string.hpp"
+#include "lib/text.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 namespace {
 
     /// Entier sur `width` chiffres, complété à gauche par des zéros.
     template <std::size_t N>
-    void AppendPadded(lib::FixedString<N>& text, unsigned value, unsigned width) {
+    void AppendPadded(lib::BasicString<N>& text, unsigned value, unsigned width) {
         unsigned divisor = 1;
         for (unsigned digit = 1; digit < width; ++digit) {
             divisor *= 10;
@@ -46,7 +46,7 @@ DeviceResult<std::size_t> RtcClock::Read(lib::Span<std::uint8_t> destination) {
         return lib::Err(DeviceError::HardwareError);
     }
 
-    lib::FixedString<RTC_TEXT_LENGTH> text;
+    lib::BasicString<RTC_TEXT_LENGTH> text;
     AppendPadded(text, now.year, 4);
     text.Append('-');
     AppendPadded(text, now.month, 2);
@@ -71,4 +71,4 @@ DeviceResult<std::size_t> RtcClock::Write(lib::Span<const std::uint8_t> /*source
     return lib::Err(DeviceError::NotSupported);
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

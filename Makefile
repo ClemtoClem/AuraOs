@@ -140,12 +140,12 @@ ifeq ($(CXX_IS_CLANG),0)
   CXX_BASE_FLAGS += -Wlogical-op
 endif
 
-KERNEL_PUBLIC_INCLUDES := -I$(KERNELDIR)/include -I$(KERNELDIR)/include/std
+KERNEL_PUBLIC_INCLUDES := -I$(KERNELDIR)/include -I$(KERNELDIR)/include/std -I$(KERNELDIR)/tests
 
 KERNEL_CORE_CXXFLAGS := $(CXX_BASE_FLAGS) $(ARCH_CXXFLAGS) $(KERNEL_PUBLIC_INCLUDES)
 KERNEL_ARCH_CXXFLAGS := $(KERNEL_CORE_CXXFLAGS) -I$(KERNEL_ARCH_DIR)/include
 OS_CXXFLAGS          := $(CXX_BASE_FLAGS) $(ARCH_CXXFLAGS) -I$(OSDIR)/include \
-						$(KERNEL_PUBLIC_INCLUDES)
+						-I$(OSDIR)/tests $(KERNEL_PUBLIC_INCLUDES)
 
 ASFLAGS := $(ARCH_ASFLAGS)
 
@@ -155,17 +155,34 @@ ASFLAGS := $(ARCH_ASFLAGS)
 # Seuls les fichiers de l'architecture sélectionnée sont compiles : les autres
 # arch/ ne sont jamais vus par le compilateur.
 KERNEL_ASM_SRCS := $(shell find $(KERNEL_ARCH_DIR) -name '*.$(ARCH_ASM_EXT)' 2>/dev/null)
-# Tout kernel/src/ hormis les architectures, puis la seule architecture
-# sélectionnée. Un nouveau sous-répertoire (memory/, test/, ...) est ainsi pris
-# en compte sans toucher au Makefile.
-KERNEL_CXX_SRCS := $(shell find $(KERNELDIR)/src -name '*.cpp' \
-								-not -path '$(KERNELDIR)/src/arch/*' 2>/dev/null) \
-				   $(shell find $(KERNEL_ARCH_DIR) -name '*.cpp' 2>/dev/null)
-OS_CXX_SRCS     := $(shell find $(OSDIR) -name '*.cpp' 2>/dev/null)
+# Arborescence commune aux trois couches : include/, src/ et tests/.
+# - kernel/src/ contient l'implementation du noyau, kernel/tests/ les cas de
+#   test enregistres par REGISTER_TEST ;
+# - kernel/src/arch/<arch>/ contient le code et, sous tests/, les cas propres
+#   a l'architecture selectionnee ;
+# - userland/src/ et userland/tests/ suivent la meme separation.
+KERNEL_CORE_SRCS := $(shell find $(KERNELDIR)/src -name '*.cpp' \
+								-not -path '$(KERNELDIR)/src/arch/*' 2>/dev/null)
+KERNEL_TEST_SRCS := $(shell find $(KERNELDIR)/tests -name '*.cpp' 2>/dev/null)
+KERNEL_ARCH_SRCS := $(shell find $(KERNEL_ARCH_DIR) -name '*.cpp' 2>/dev/null)
+KERNEL_CXX_SRCS  := $(KERNEL_CORE_SRCS) $(KERNEL_TEST_SRCS) $(KERNEL_ARCH_SRCS)
+OS_CORE_SRCS     := $(shell find $(OSDIR)/src -name '*.cpp' 2>/dev/null)
+OS_TEST_SRCS     := $(shell find $(OSDIR)/tests -name '*.cpp' 2>/dev/null)
+OS_CXX_SRCS      := $(OS_CORE_SRCS) $(OS_TEST_SRCS)
 
 KERNEL_ASM_OBJS := $(patsubst $(KERNELDIR)/%.$(ARCH_ASM_EXT),$(BINDIR)/$(ARCH)/kernel/%.o,$(KERNEL_ASM_SRCS))
 KERNEL_CXX_OBJS := $(patsubst $(KERNELDIR)/%.cpp,$(BINDIR)/$(ARCH)/kernel/%.o,$(KERNEL_CXX_SRCS))
 OS_CXX_OBJS     := $(patsubst $(OSDIR)/%.cpp,$(BINDIR)/$(ARCH)/userland/%.o,$(OS_CXX_SRCS))
+
+# Polices embarquees (voir userland/include/gfx/font_assets.hpp) : tout fichier
+# de police depose dans userland/assets/fonts est inclus tel quel par .incbin,
+# sans conversion. La table est regeneree des que la liste change.
+FONT_ASSET_DIR   := $(OSDIR)/assets/fonts
+FONT_ASSET_FILES := $(sort $(foreach ext,ttf otf ttc psf psf.gz psfu psfu.gz,\
+                        $(wildcard $(FONT_ASSET_DIR)/*.$(ext))))
+FONT_ASSET_SRC   := $(BINDIR)/$(ARCH)/generated/font_assets.cpp
+FONT_ASSET_OBJ   := $(BINDIR)/$(ARCH)/generated/font_assets.o
+OS_CXX_OBJS      += $(FONT_ASSET_OBJ)
 
 # Applications independantes : chaque repertoire applications/<nom>/ fournit
 # son propre Makefile et une archive statique. Le lien force l'inclusion de
@@ -176,7 +193,8 @@ APP_LIBS := $(foreach app,$(APPLICATION_NAMES),$(APP_LIB_DIR)/$(app)/lib$(app).a
 APP_CXXFLAGS := $(CXX_BASE_FLAGS) $(ARCH_CXXFLAGS) \
                 -I$(CURDIR)/$(OSDIR)/include \
                 -I$(CURDIR)/$(KERNELDIR)/include \
-                -I$(CURDIR)/$(KERNELDIR)/include/std
+                -I$(CURDIR)/$(KERNELDIR)/include/std \
+                -I$(CURDIR)/$(KERNELDIR)/tests
 
 DEPS := $(KERNEL_CXX_OBJS:.o=.d) $(OS_CXX_OBJS:.o=.d)
 
@@ -236,13 +254,23 @@ define make-disk-image
 	@printf '$(DISK_SIGNATURE)' | dd of=$(DISK_IMG) conv=notrunc status=none
 endef
 
-QEMU_VIRTIO := $(ARCH_VIRTIO_GLOBALS) \
+# Controleur graphique et nombre de sorties (voir docs/DISPLAY.md).
+GPU     ?= virtio
+OUTPUTS ?= 1
+
+QEMU_VIRTIO := $(ARCH_VIRTIO_GLOBALS) $(ARCH_GPU_$(GPU)) $(ARCH_INPUT) \
 			   -drive file=$(DISK_IMG),if=none,format=raw,id=disk0 \
 			   -device $(ARCH_VIRTIO_BLK),drive=disk0 \
 			   -device $(ARCH_VIRTIO_RNG)
 
+# Sortie audio de la session interactive. `none` rend le matériel émulé muet
+# mais permet de tester le pilote ; `sdl`, `pa` ou `pipewire` suivent la machine.
+AUDIO_BACKEND ?= sdl
+ARCH_QEMU_AUDIO ?=
+ARCH_QEMU_AUDIO_TEST ?=
+
 # QEMU_OPTS reste surchargeable en ligne de commande pour une session ponctuelle.
-QEMU_OPTS ?= $(ARCH_QEMU_MACHINE) $(ARCH_QEMU_DISPLAY) $(ARCH_QEMU_I2C) $(QEMU_VIRTIO)
+QEMU_OPTS ?= $(ARCH_QEMU_MACHINE) $(ARCH_QEMU_DISPLAY) $(ARCH_QEMU_I2C) $(QEMU_VIRTIO) $(ARCH_QEMU_AUDIO)
 
 # L'accélération matérielle n'à de sens que si la machine émulée est celle de
 # l’hôte : elle est donc réservée au x86_64 sur un hôte x86_64.
@@ -345,6 +373,16 @@ $(BINDIR)/$(ARCH)/userland/%.o: $(OSDIR)/%.cpp
 	@echo "[CXX:OS] $<"
 	@$(CXX) $(OS_CXXFLAGS) -c $< -o $@
 
+# Le source genere n'est reecrit que si son contenu change : l'objet n'est
+# recompile que pour une police ajoutee, retiree ou modifiee.
+$(FONT_ASSET_SRC): FORCE
+	@mkdir -p $(dir $@)
+	@sh $(OSDIR)/assets/embed_fonts.sh $@ $(abspath $(FONT_ASSET_FILES))
+
+$(FONT_ASSET_OBJ): $(FONT_ASSET_SRC) $(FONT_ASSET_FILES)
+	@echo "[CXX:OS] $<"
+	@$(CXX) $(OS_CXXFLAGS) -c $< -o $@
+
 # Chaque application garde son Makefile : la racine ne connait que le contrat
 # (ARCH, BUILD, compilateur et drapeaux) et recupere une archive statique.
 .PHONY: applications FORCE
@@ -355,7 +393,9 @@ define APPLICATION_RULE
 $(APP_LIB_DIR)/$(1)/lib$(1).a: FORCE
 	@$(MAKE) --no-print-directory -C applications/$(1) \
 		ARCH=$(ARCH) BUILD=$(APP_LIB_DIR)/$(1) \
-		CXX="$(CXX)" AR="ar" CXXFLAGS="$(APP_CXXFLAGS)"
+		CXX="$(CXX)" AR="ar" \
+		CXXFLAGS="$(APP_CXXFLAGS) -I$(CURDIR)/applications/$(1)/include \
+		-I$(CURDIR)/applications/$(1)/tests"
 endef
 
 $(foreach app,$(APPLICATION_NAMES),$(eval $(call APPLICATION_RULE,$(app))))
@@ -429,7 +469,7 @@ test: $(BOOT_ARTIFACT)
 	$(make-disk-image)
 	@printf '[TEST]   %-8s %s cœur(s), %s nœud(s), %ss max... ' '$(ARCH)' '$(CPUS)' '$(NODES)' '$(TEST_TIMEOUT)'
 	@timeout $(TEST_TIMEOUT) $(QEMU) $(QEMU_BOOT) $(ARCH_QEMU_MACHINE) $(QEMU_SMP) \
-		$(QEMU_NUMA) $(QEMU_VIRTIO) \
+		$(QEMU_NUMA) $(QEMU_VIRTIO) $(ARCH_QEMU_AUDIO_TEST) \
 		$(ARCH_QEMU_TEST) -display none -serial file:$(TEST_LOG) \
 		>/dev/null 2>&1 || true
 	@if ! grep -aq '$(TEST_MARKER)' $(TEST_LOG) 2>/dev/null; then \

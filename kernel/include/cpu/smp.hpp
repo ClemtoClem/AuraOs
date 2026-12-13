@@ -36,7 +36,7 @@
 #include "cpu/cpu_id.hpp"
 #include "memory/core/address.hpp"
 
-namespace kernel {
+namespace aura::kernel {
 
     /**
      * @brief Ce qu'un backend de démarrage doit savoir faire.
@@ -135,4 +135,4 @@ namespace kernel {
     /// Pile allouée à chaque cœur secondaire.
     inline constexpr std::size_t SECONDARY_STACK_SIZE = 16 * 1024;
 
-} /* namespace kernel */
+} /* namespace aura::kernel */

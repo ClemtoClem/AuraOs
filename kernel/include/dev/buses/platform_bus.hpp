@@ -31,7 +31,7 @@
 
 #include "dev/bus.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     class PlatformBus final : public Bus {
     public:
@@ -45,4 +45,4 @@ namespace kernel::dev {
         std::size_t m_skipped = 0;
     };
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

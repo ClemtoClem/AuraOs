@@ -33,7 +33,7 @@
 #include "memory/pma/page_metadata.hpp"
 #include "memory/sync/atomic.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Classe d'adressabilité d'une trame.
@@ -242,4 +242,4 @@ namespace kernel::memory {
     [[nodiscard]] PhysicalMemoryManager& PhysicalMemory();
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

@@ -57,11 +57,11 @@ namespace {
      * @return Indice du cœur courant.
      */
     [[nodiscard]] std::size_t CurrentSlot() {
-        if (!kernel::Topology().IsInitialised()) {
+        if (!aura::kernel::Topology().IsInitialised()) {
             return 0;
         }
-        const std::size_t index = kernel::Topology().Current().Id().Index();
-        return (index < kernel::MAX_CPUS) ? index : 0;
+        const std::size_t index = aura::kernel::Topology().Current().Id().Index();
+        return (index < aura::kernel::MAX_CPUS) ? index : 0;
     }
 
     // ========================================================================
@@ -191,7 +191,7 @@ namespace {
          * Le trouver demande de parcourir la chaîne en comparant les affinités :
          * c'est bon marché une fois, absurde à chaque autorisation de PPI.
          */
-        HAL::VirtAddr g_redistributor[kernel::MAX_CPUS] = {};
+        HAL::VirtAddr g_redistributor[aura::kernel::MAX_CPUS] = {};
 
         /**
          * @brief Affinité du cœur courant, recollée depuis MPIDR_EL1.
@@ -226,7 +226,7 @@ namespace {
             const std::uint32_t wanted = CurrentAffinity();
 
             HAL::VirtAddr frame = REDISTRIBUTOR_BASE;
-            for (std::size_t guard = 0; guard < kernel::MAX_CPUS; ++guard) {
+            for (std::size_t guard = 0; guard < aura::kernel::MAX_CPUS; ++guard) {
                 const std::uint64_t typer = HAL::IO::MmioRead64(frame + GICR_TYPER);
 
                 if (static_cast<std::uint32_t>(typer >> 32) == wanted) {

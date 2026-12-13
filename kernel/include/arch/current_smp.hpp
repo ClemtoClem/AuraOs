@@ -30,5 +30,5 @@ namespace arch { using Smp = ::riscv64::Smp; }
 #error "Aucun backend de démarrage multi-cœur pour cette architecture."
 #endif
 
-static_assert(kernel::SmpBackend<arch::Smp>,
+static_assert(aura::kernel::SmpBackend<arch::Smp>,
               "Le backend de démarrage doit satisfaire le contrat SmpBackend.");

@@ -46,7 +46,7 @@
 #include "memory/vmm/tlb.hpp"
 #include "memory/vmm/vma.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     // Nombre de zones qu'un espace peut décrire avant l'arrivée du tas.
     inline constexpr std::size_t DEFAULT_VMA_CAPACITY = 64;
@@ -1257,4 +1257,4 @@ namespace kernel::memory {
         mutable IrqSpinlock m_lock;
     };
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

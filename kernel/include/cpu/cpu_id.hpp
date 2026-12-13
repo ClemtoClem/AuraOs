@@ -28,7 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace kernel {
+namespace aura::kernel {
 
     /**
      * @brief Identifiant logique dense d'un processeur.
@@ -101,4 +101,4 @@ namespace kernel {
         ValueType m_value = 0;
     };
 
-} /* namespace kernel */
+} /* namespace aura::kernel */

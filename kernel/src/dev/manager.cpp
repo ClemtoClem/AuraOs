@@ -2,7 +2,7 @@
 
 #include "memory/sync/lock_guard.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 namespace {
 
@@ -629,4 +629,4 @@ DriverManager& Devices() {
     return g_manager;
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

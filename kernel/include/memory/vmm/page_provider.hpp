@@ -19,7 +19,7 @@
 #include "lib/option.hpp"
 #include "memory/core/page.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     class PageProvider {
     public:
@@ -43,4 +43,4 @@ namespace kernel::memory {
         [[nodiscard]] virtual lib::Option<PhysicalPage> PageAt(std::uint64_t offset) = 0;
     };
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

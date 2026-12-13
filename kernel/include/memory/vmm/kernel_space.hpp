@@ -38,7 +38,7 @@
 #include "memory/pma/zone.hpp"
 #include "memory/vmm/address_space.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     using KernelAddressSpace = AddressSpace<arch::Paging>;
 
@@ -71,4 +71,4 @@ namespace kernel::memory {
     // Nombre de fautes résolues silencieusement depuis le démarrage.
     [[nodiscard]] std::uint64_t ResolvedFaultCount();
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

@@ -6,7 +6,7 @@
 
 #include "arch/current_iommu.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 // ============================================================================
 // Messages
@@ -600,4 +600,4 @@ MemoryStatus InitialiseIommu() {
     return g_iommu.Initialise();
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

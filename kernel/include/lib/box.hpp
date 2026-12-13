@@ -32,7 +32,7 @@
 #include "lib/contract.hpp"
 #include "lib/option.hpp"
 
-namespace kernel::lib {
+namespace aura::kernel::lib {
 
     template <typename T>
     class Box {
@@ -111,4 +111,4 @@ namespace kernel::lib {
         T* m_object = nullptr;
     };
 
-} // namespace kernel::lib
+} // namespace aura::kernel::lib

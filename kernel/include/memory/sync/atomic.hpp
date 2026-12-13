@@ -21,7 +21,7 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Contraintes d'ordonnancement entre accès mémoire.
@@ -166,4 +166,4 @@ namespace kernel::memory {
         __atomic_thread_fence(static_cast<int>(order));
     }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

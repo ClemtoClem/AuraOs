@@ -38,7 +38,7 @@
 #include "memory/core/memory_error.hpp"
 #include "memory/mmio/mmio_mapping.hpp"
 
-namespace kernel::pci {
+namespace aura::kernel::pci {
 
     // Comment l'espace de configuration est atteint.
     enum class ConfigMechanism : std::uint8_t {
@@ -140,4 +140,4 @@ namespace kernel::pci {
     };
 
 }
- // namespace kernel::pci
+ // namespace aura::kernel::pci

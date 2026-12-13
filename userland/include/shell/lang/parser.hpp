@@ -6,11 +6,11 @@
  *
  * ```text
  * programme   := instruction*
- * instruction := let nom = expression
- *              | var nom = expression
- *              | const nom = expression
- *              | fn nom(parametres) bloc
- *              | class nom [extends nom] { membre* }
+ * instruction := let nom [: type] [= expression]
+ *              | var nom [: type] [= expression]
+ *              | const nom [: type] = expression
+ *              | fn nom [<T [: concept], ...>](nom [: type], ...) [-> type] bloc
+ *              | class nom [<T [: concept], ...>] [extends nom] { membre* }
  *              | if expression bloc [else (if | bloc)]
  *              | while expression bloc
  *              | for nom in expression bloc
@@ -18,18 +18,26 @@
  *              | switch expression { (case expression bloc)* }
  *              | break | continue
  *              | return [expression]
+ *              | drop (variable | champ)
  *              | expression
+ * unaire      := (own | share | weak | ref | move | '*') unaire
+ *              | ('-' | '+' | not) unaire | puissance
  * expression  := affectation ('|' affectation)*
  * affectation := logique [ '=' affectation ]
  * logique     := et ['||' et] ; et := xor ['&&' xor] ; xor := ...
+ * type        := (own | share | weak | ref) type | nom [<type, ...>]
  * ```
+ *
+ * Les types sont facultatifs (typage graduel) : l'interpreteur les verifie a
+ * chaque affectation, le compilateur les deduit et exige qu'ils soient tous
+ * connus (docs/COMPILER.md).
  *
  * L'affectation est a droite, la priorite classique s'applique. Le tube (`|`)
  * passe la valeur de gauche a l'appel de droite : c'est la seule concession
  * syntaxique a PowerShell, et elle suffit a composer des commandes.
  */
 
-#include "core/text.hpp"
+#include "lib/text.hpp"
 #include "shell/lang/ast.hpp"
 #include "shell/lang/lexer.hpp"
 
@@ -40,7 +48,7 @@ namespace aura::shell::lang {
         Parser(Lexer& lexer, NodeArena& nodes, NamePool& names, ValueArena& values);
 
         [[nodiscard]] bool Parse(NodeId& program);
-        [[nodiscard]] const core::BasicText<192>& Error() const { return m_error; }
+        [[nodiscard]] const aura::kernel::lib::BasicText<192>& Error() const { return m_error; }
         [[nodiscard]] std::uint16_t ErrorLine() const { return m_error_line; }
 
     private:
@@ -71,9 +79,20 @@ namespace aura::shell::lang {
         [[nodiscard]] NodeId ParseSwitch();
         [[nodiscard]] NodeId ParseNamespace();
         [[nodiscard]] NodeId ParseEnum();
+        [[nodiscard]] NodeId ParseAttributes();
         [[nodiscard]] NodeId ParseBreak(bool is_continue);
         [[nodiscard]] NodeId ParseReturn();
+        [[nodiscard]] NodeId ParseDrop();
+        [[nodiscard]] NodeId ParsePointer();
         [[nodiscard]] NodeId ParseBlock();
+
+        // --- Types ---
+        /// type := (own|share|weak|ref) type | nom ['<' type (',' type)* '>']
+        [[nodiscard]] NodeId ParseType();
+        /// `<T, U: comparable>` apres un nom de fonction ou de classe.
+        bool ParseTypeParameters(NodeId& first);
+        /// `(a: int, b)` suivi de `-> type` optionnel.
+        bool ParseParameters(NodeId& first, std::uint16_t& count, NodeId& return_type);
 
         // --- Expressions ---
         [[nodiscard]] NodeId ParseExpression();
@@ -103,7 +122,7 @@ namespace aura::shell::lang {
         ValueArena& m_values;
         std::size_t m_index = 0;
         std::uint16_t m_loop_depth = 0;
-        core::BasicText<192> m_error{};
+        aura::kernel::lib::BasicText<192> m_error{};
         std::uint16_t m_error_line = 0;
         bool m_failed = false;
     };

@@ -35,18 +35,18 @@ namespace x86_64 {
         static constexpr std::size_t LINE_SIZE = 64;
 
         /// Ecrit les lignes modifiees vers la memoire.
-        static void CleanRange(kernel::memory::VirtualAddress, std::size_t) {
+        static void CleanRange(aura::kernel::memory::VirtualAddress, std::size_t) {
             // Sans objet : les caches sont coherents. La barriere suffit a
             // garantir que les ecritures precedentes sont visibles.
             Barrier();
         }
 
         /// Abandonne les lignes, forcant une relecture depuis la memoire.
-        static void InvalidateRange(kernel::memory::VirtualAddress, std::size_t) {
+        static void InvalidateRange(aura::kernel::memory::VirtualAddress, std::size_t) {
             Barrier();
         }
 
-        static void FlushRange(kernel::memory::VirtualAddress, std::size_t) {
+        static void FlushRange(aura::kernel::memory::VirtualAddress, std::size_t) {
             Barrier();
         }
 

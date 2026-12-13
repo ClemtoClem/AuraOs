@@ -9,13 +9,16 @@
 #include "dev/drivers/ram_disk.hpp"
 #include "dev/drivers/rtc.hpp"
 #include "dev/drivers/virtio_blk.hpp"
+#include "dev/drivers/bochs_vga.hpp"
+#include "dev/drivers/virtio_gpu.hpp"
+#include "dev/drivers/virtio_input.hpp"
 #include "dev/drivers/virtio_rng.hpp"
 #include "dev/virtio/mmio_transport.hpp"
 #include "dev/virtio/pci_transport.hpp"
 #include "dev/manager.hpp"
 #include "fs/devfs.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 namespace {
 
@@ -37,6 +40,9 @@ namespace {
         virtio::PciTransportDriver  virtio_pci;
         VirtioBlkDriver             virtio_blk;
         VirtioRngDriver             virtio_rng;
+        VirtioInputDriver           virtio_input;
+        VirtioGpuDriver             virtio_gpu;
+        BochsVgaDriver              bochs_vga;
 
         VirtualBus  virtual_bus;
         PlatformBus platform_bus;
@@ -80,6 +86,9 @@ DeviceStatus InitialiseDevices() {
     Keep(first, manager.RegisterDriver(g_builtin->virtio_pci));
     Keep(first, manager.RegisterDriver(g_builtin->virtio_blk));
     Keep(first, manager.RegisterDriver(g_builtin->virtio_rng));
+    Keep(first, manager.RegisterDriver(g_builtin->virtio_input));
+    Keep(first, manager.RegisterDriver(g_builtin->virtio_gpu));
+    Keep(first, manager.RegisterDriver(g_builtin->bochs_vga));
 
     Keep(first, manager.RegisterBus(g_builtin->virtual_bus));
     Keep(first, manager.RegisterBus(g_builtin->platform_bus));
@@ -104,4 +113,4 @@ DeviceSummary Summarise() {
     return summary;
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

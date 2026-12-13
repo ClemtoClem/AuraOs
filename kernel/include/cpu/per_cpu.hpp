@@ -29,7 +29,7 @@
 #include "cpu/topology.hpp"
 #include "lib/contract.hpp"
 
-namespace kernel {
+namespace aura::kernel {
 
     /**
      * @brief Une instance de @p T par cœur, sans verrou ni allocation.
@@ -118,4 +118,4 @@ namespace kernel {
         Slot m_slots[MAX_CPUS]{};
     };
 
-} /* namespace kernel */
+} /* namespace aura::kernel */

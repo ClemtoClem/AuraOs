@@ -2,12 +2,12 @@
 
 #include "dev/manager.hpp"
 #include "hal/cpu.hpp"
-#include "lib/fixed_string.hpp"
+#include "lib/text.hpp"
 #include "kernel/memory.hpp"
 #include "memory/sync/atomic.hpp"
 #include "memory/sync/lock_guard.hpp"
 
-namespace kernel::dev::virtio {
+namespace aura::kernel::dev::virtio {
 
 namespace {
 
@@ -80,7 +80,7 @@ Transport* TransportOf(const Device& device) {
 }
 
 DeviceStatus DeclareDevice(Device& parent, Transport& transport) {
-    lib::FixedString<24> compatible;
+    lib::BasicString<24> compatible;
     compatible.Append("virtio,device").AppendHex(transport.DeviceId());
 
     DeviceDescription description{};
@@ -92,7 +92,7 @@ DeviceStatus DeclareDevice(Device& parent, Transport& transport) {
     // Le premier numéro libre : deux transports peuvent déclarer au même
     // moment, et le gestionnaire seul sait quels noms sont pris.
     for (unsigned number = 0; number < 64; ++number) {
-        lib::FixedString<MAX_DEVICE_NAME> name;
+        lib::BasicString<MAX_DEVICE_NAME> name;
         name.Append("virtio").AppendDecimal(number);
         description.name = name.View();
 
@@ -310,4 +310,52 @@ DeviceResult<std::uint32_t> Virtqueue::Submit(lib::Span<const Segment> chain) {
     return lib::Err(DeviceError::Timeout);
 }
 
-} // namespace kernel::dev::virtio
+DeviceStatus Virtqueue::Arm(std::uint16_t slot, const Segment& buffer) {
+    const memory::LockGuard guard(m_lock);
+    if (slot >= m_size) {
+        return lib::Err(DeviceError::InvalidArgument);
+    }
+    const std::uint32_t entry = static_cast<std::uint32_t>(slot) * DESCRIPTOR_SIZE;
+    At<std::uint64_t>(entry + DESC_ADDRESS) = buffer.address.Value();
+    At<std::uint32_t>(entry + DESC_LENGTH)  = buffer.length;
+    At<std::uint16_t>(entry + DESC_FLAGS)   = buffer.device_writes ? DESC_F_WRITE : 0;
+    At<std::uint16_t>(entry + DESC_NEXT)    = 0;
+    memory::Fence();
+    const std::uint16_t published = At<std::uint16_t>(m_driver_offset + RING_INDEX);
+    At<std::uint16_t>(m_driver_offset + RING_ENTRIES + 2u * (published % m_size)) = slot;
+    memory::Fence();
+    At<std::uint16_t>(m_driver_offset + RING_INDEX) = static_cast<std::uint16_t>(published + 1);
+    m_ring.PrepareForDevice();
+    return {};
+}
+
+bool Virtqueue::Reap(std::uint16_t& slot, std::uint32_t& written) {
+    const memory::LockGuard guard(m_lock);
+    m_ring.CompleteFromDevice();
+    if (At<std::uint16_t>(m_device_offset + RING_INDEX) == m_last_used) {
+        return false;
+    }
+    memory::Fence();
+    const std::uint32_t element =
+        m_device_offset + RING_ENTRIES + USED_ELEMENT_SIZE * (m_last_used % m_size);
+    slot    = static_cast<std::uint16_t>(At<std::uint32_t>(element));
+    written = At<std::uint32_t>(element + 4);
+    ++m_last_used;
+    return true;
+}
+
+void Virtqueue::Rearm(std::uint16_t slot) {
+    const memory::LockGuard guard(m_lock);
+    const std::uint16_t published = At<std::uint16_t>(m_driver_offset + RING_INDEX);
+    At<std::uint16_t>(m_driver_offset + RING_ENTRIES + 2u * (published % m_size)) = slot;
+    memory::Fence();
+    At<std::uint16_t>(m_driver_offset + RING_INDEX) = static_cast<std::uint16_t>(published + 1);
+    m_ring.PrepareForDevice();
+}
+
+void Virtqueue::Kick() {
+    memory::Fence();
+    m_transport->Notify(m_index);
+}
+
+} // namespace aura::kernel::dev::virtio

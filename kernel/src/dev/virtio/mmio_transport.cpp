@@ -2,7 +2,7 @@
 
 #include "dev/manager.hpp"
 
-namespace kernel::dev::virtio {
+namespace aura::kernel::dev::virtio {
 
 namespace {
 
@@ -158,8 +158,21 @@ std::uint32_t MmioTransport::ReadConfig32(std::uint32_t offset) {
     return Read32(CONFIG + offset);
 }
 
+std::uint8_t MmioTransport::ReadConfig8(std::uint32_t offset) {
+    return m_registers.At<std::uint8_t>(CONFIG + offset).Read();
+}
+
+void MmioTransport::WriteConfig32(std::uint32_t offset, std::uint32_t value) {
+    Write32(CONFIG + offset, value);
+}
+
+void MmioTransport::WriteConfig8(std::uint32_t offset, std::uint8_t value) {
+    m_registers.At<std::uint8_t>(CONFIG + offset).Write(value);
+    m_registers.Barrier();
+}
+
 std::uint32_t MmioTransport::ConfigGeneration() {
     return Read32(CONFIG_GENERATION);
 }
 
-} // namespace kernel::dev::virtio
+} // namespace aura::kernel::dev::virtio

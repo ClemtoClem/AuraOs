@@ -4,10 +4,10 @@
 #include "kernel/string.hpp"
 
 /// Bornes de la section `ktests`, définies par les scripts d'édition de liens.
-extern "C" const kernel::test::Case __ktests_start[];
-extern "C" const kernel::test::Case __ktests_end[];
+extern "C" const aura::kernel::test::Case __ktests_start[];
+extern "C" const aura::kernel::test::Case __ktests_end[];
 
-namespace kernel::test {
+namespace aura::kernel::test {
 
 const char* PhaseName(Phase phase) {
     switch (phase) {
@@ -279,4 +279,4 @@ void PrintSummary() {
 
 } /* namespace Runner */
 
-} /* namespace kernel::test */
+} /* namespace aura::kernel::test */

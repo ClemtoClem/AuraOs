@@ -2,7 +2,7 @@
 
 #include "memory/pma/memory_map.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 namespace {
 
@@ -158,4 +158,4 @@ NumaTopology& Numa() {
     return g_numa;
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

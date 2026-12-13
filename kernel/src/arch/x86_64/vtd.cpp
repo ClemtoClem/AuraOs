@@ -15,21 +15,21 @@
 
 namespace x86_64::Vtd {
 
-using kernel::memory::DeviceAddress;
-using kernel::memory::DeviceRange;
-using kernel::memory::DmaPermissions;
-using kernel::memory::IommuCapabilities;
-using kernel::memory::IommuDevice;
-using kernel::memory::IommuDomain;
-using kernel::memory::MemoryError;
-using kernel::memory::MemoryResult;
-using kernel::memory::MemoryStatus;
-using kernel::memory::MmioRegion;
-using kernel::memory::PageTableRoot;
-using kernel::memory::PhysicalAddress;
-using kernel::memory::PhysicalPage;
-namespace Page = kernel::memory::Page;
-namespace lib  = kernel::lib;
+using aura::kernel::memory::DeviceAddress;
+using aura::kernel::memory::DeviceRange;
+using aura::kernel::memory::DmaPermissions;
+using aura::kernel::memory::IommuCapabilities;
+using aura::kernel::memory::IommuDevice;
+using aura::kernel::memory::IommuDomain;
+using aura::kernel::memory::MemoryError;
+using aura::kernel::memory::MemoryResult;
+using aura::kernel::memory::MemoryStatus;
+using aura::kernel::memory::MmioRegion;
+using aura::kernel::memory::PageTableRoot;
+using aura::kernel::memory::PhysicalAddress;
+using aura::kernel::memory::PhysicalPage;
+namespace Page = aura::kernel::memory::Page;
+namespace lib  = aura::kernel::lib;
 
 namespace {
 
@@ -199,10 +199,10 @@ namespace {
                                         Attributes permissions, unsigned level) {
             Entry entry = physical.Value() & ADDRESS_MASK;
 
-            if (kernel::memory::IsReadable(permissions)) {
+            if (aura::kernel::memory::IsReadable(permissions)) {
                 entry |= READ;
             }
-            if (kernel::memory::IsWritable(permissions)) {
+            if (aura::kernel::memory::IsWritable(permissions)) {
                 entry |= WRITE;
             }
             if (level != LEVELS - 1) {
@@ -263,8 +263,8 @@ namespace {
         static void Barrier() { arch::Cache::Barrier(); }
     };
 
-    using Walker3 = kernel::memory::PageTableWalker<SecondLevel<3>>;
-    using Walker4 = kernel::memory::PageTableWalker<SecondLevel<4>>;
+    using Walker3 = aura::kernel::memory::PageTableWalker<SecondLevel<3>>;
+    using Walker4 = aura::kernel::memory::PageTableWalker<SecondLevel<4>>;
 
     // ========================================================================
     // État d'une unité
@@ -318,7 +318,7 @@ namespace {
      * domaines. Les tables de traduction d'un domaine sont protégées par le
      * verrou de ce domaine ; l'ordre est toujours domaine puis unité.
      */
-    kernel::memory::IrqSpinlock g_lock;
+    aura::kernel::memory::IrqSpinlock g_lock;
 
     // ========================================================================
     // Accès aux registres
@@ -482,7 +482,7 @@ namespace {
     // Tables racine et de contexte
     // ========================================================================
     [[nodiscard]] MemoryResult<PhysicalAddress> AllocateTable() {
-        auto& frames = kernel::memory::PhysicalMemory();
+        auto& frames = aura::kernel::memory::PhysicalMemory();
 
         const auto page = frames.AllocatePage();
         if (page.IsError()) {
@@ -491,14 +491,14 @@ namespace {
 
         // Une table dont les entrées ne seraient pas nulles désignerait des
         // tables inexistantes dès la première traduction.
-        memset(kernel::memory::DirectPointer<void>(page.Value().Address()), 0,
+        memset(aura::kernel::memory::DirectPointer<void>(page.Value().Address()), 0,
                Page::SIZE);
 
         return lib::Ok(page.Value().Address());
     }
 
     [[nodiscard]] TableEntry* EntriesAt(PhysicalAddress physical) {
-        return kernel::memory::DirectPointer<TableEntry>(physical);
+        return aura::kernel::memory::DirectPointer<TableEntry>(physical);
     }
 
     /// Table de contexte d'un bus, créée si elle manque.
@@ -542,7 +542,7 @@ struct Backend {
     static bool Probe(IommuCapabilities& capabilities);
 
     static MemoryStatus CreateDomain(IommuDomain& domain) {
-        auto& frames = kernel::memory::PhysicalMemory();
+        auto& frames = aura::kernel::memory::PhysicalMemory();
 
         const auto root = (g_levels == 3) ? Walker3::CreateRoot(frames)
                                           : Walker4::CreateRoot(frames);
@@ -559,7 +559,7 @@ struct Backend {
             return;
         }
 
-        auto& frames = kernel::memory::PhysicalMemory();
+        auto& frames = aura::kernel::memory::PhysicalMemory();
         if (g_levels == 3) {
             Walker3::DestroyRoot(RootOf(domain), frames);
         } else {
@@ -571,7 +571,7 @@ struct Backend {
     static MemoryStatus Map(IommuDomain& domain, DeviceAddress device,
                             PhysicalAddress physical, std::uint64_t bytes,
                             DmaPermissions permissions) {
-        auto& frames = kernel::memory::PhysicalMemory();
+        auto& frames = aura::kernel::memory::PhysicalMemory();
 
         return (g_levels == 3)
                    ? Walker3::Map(RootOf(domain), device, physical, bytes, permissions,
@@ -623,7 +623,7 @@ namespace {
 
 /// Met une unité en état de traduire : tables, racine, activation.
 [[nodiscard]] bool StartUnit(Unit& unit, const x86_64::Acpi::RemappingUnit& declared) {
-    auto window = kernel::memory::MapDevice(PhysicalAddress{declared.address},
+    auto window = aura::kernel::memory::MapDevice(PhysicalAddress{declared.address},
                                             REGISTER_WINDOW, "vt-d");
     if (window.IsError()) {
         return false;
@@ -804,7 +804,7 @@ bool Backend::Probe(IommuCapabilities& capabilities) {
 }
 
 MemoryStatus Backend::Attach(IommuDomain& domain, const IommuDevice& device) {
-    kernel::memory::LockGuard<kernel::memory::IrqSpinlock> guard(g_lock);
+    aura::kernel::memory::LockGuard<aura::kernel::memory::IrqSpinlock> guard(g_lock);
 
     Unit* unit = UnitFor(device);
     if (unit == nullptr || !unit->live) {
@@ -847,7 +847,7 @@ MemoryStatus Backend::Attach(IommuDomain& domain, const IommuDevice& device) {
 }
 
 MemoryStatus Backend::Detach(IommuDomain&, const IommuDevice& device) {
-    kernel::memory::LockGuard<kernel::memory::IrqSpinlock> guard(g_lock);
+    aura::kernel::memory::LockGuard<aura::kernel::memory::IrqSpinlock> guard(g_lock);
 
     Unit* unit = UnitFor(device);
     if (unit == nullptr || !unit->live) {
@@ -880,9 +880,9 @@ MemoryStatus Backend::Detach(IommuDomain&, const IommuDevice& device) {
 
 } /* namespace */
 
-const kernel::memory::IommuOps OPS = kernel::memory::MakeOps<Backend>();
+const aura::kernel::memory::IommuOps OPS = aura::kernel::memory::MakeOps<Backend>();
 
-static_assert(kernel::memory::IommuBackend<Backend>,
+static_assert(aura::kernel::memory::IommuBackend<Backend>,
               "Le backend VT-d doit satisfaire le contrat IommuBackend");
 
 // ============================================================================
@@ -934,18 +934,18 @@ std::size_t PollFaults(void) {
 
             const std::uint64_t low = Read64(unit, offset);
 
-            kernel::memory::DmaFault fault{};
-            fault.device = kernel::memory::DeviceStream{
+            aura::kernel::memory::DmaFault fault{};
+            fault.device = aura::kernel::memory::DeviceStream{
                 unit.segment, static_cast<std::uint32_t>(high & 0xFFFFu)};
             fault.address = DeviceAddress{low & ~std::uint64_t{0xFFF}};
 
             // Bit 62 : le type de l'accès. Zéro pour une écriture, un pour une
             // lecture — l'inverse de ce que l'intuition suggère.
-            fault.access = ((high >> 62) & 1u) != 0 ? kernel::memory::DmaAccess::Read
-                                                    : kernel::memory::DmaAccess::Write;
-            fault.reason = kernel::memory::DmaFaultReason::NotMapped;
+            fault.access = ((high >> 62) & 1u) != 0 ? aura::kernel::memory::DmaAccess::Read
+                                                    : aura::kernel::memory::DmaAccess::Write;
+            fault.reason = aura::kernel::memory::DmaFaultReason::NotMapped;
 
-            kernel::memory::Iommu().ReportFault(fault);
+            aura::kernel::memory::Iommu().ReportFault(fault);
             ++relevees;
 
             // Écrire un dans le bit de faute l'efface : sans cela, le même

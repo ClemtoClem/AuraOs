@@ -33,7 +33,7 @@
 #include "memory/core/range.hpp"
 #include "memory/vmm/page_provider.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     class SharedMemory;
 
@@ -375,4 +375,4 @@ namespace kernel::memory {
        m_count = 0;
     };
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

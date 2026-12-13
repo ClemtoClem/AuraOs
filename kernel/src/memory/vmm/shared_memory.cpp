@@ -4,7 +4,7 @@
 #include "memory/pma/arena.hpp"
 #include "memory/vmm/page_table.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 SharedMemory::SharedMemory(MemoryArena& arena, PhysicalPage* pages,
                            std::uint64_t capacity)
@@ -71,4 +71,4 @@ lib::Option<PhysicalPage> SharedMemory::PageAt(std::uint64_t offset) const {
     return lib::Some{m_pages[offset >> Page::SHIFT]};
 }
 
-} // namespace kernel::memory
+} // namespace aura::kernel::memory

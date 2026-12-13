@@ -37,7 +37,7 @@
 #include "memory/pma/bootstrap.hpp"
 #include "memory/sync/atomic.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     // Valeur signalant l'absence de trame dans un chaînage.
     inline constexpr std::uint32_t NO_FRAME = ~std::uint32_t{0};
@@ -199,4 +199,4 @@ namespace kernel::memory {
     [[nodiscard]] PhysicalRange UsableFrameSpan(const HAL::BootInfo& info);
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

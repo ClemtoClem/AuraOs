@@ -2,9 +2,9 @@
 
 #include "memory/sync/lock_guard.hpp"
 
-namespace kernel::input {
+namespace aura::kernel::input {
 
-bool EventQueue::Push(const Event& event) {
+bool EventQueue::Push(const RawEvent& event) {
     const memory::LockGuard guard(m_lock);
 
     if (m_count == EVENT_CAPACITY) {
@@ -18,7 +18,7 @@ bool EventQueue::Push(const Event& event) {
     return true;
 }
 
-bool EventQueue::Pop(Event& event) {
+bool EventQueue::Pop(RawEvent& event) {
     const memory::LockGuard guard(m_lock);
 
     if (m_count == 0) {
@@ -47,4 +47,4 @@ EventQueue& Events() {
     return g_events;
 }
 
-} /* namespace kernel::input */
+} /* namespace aura::kernel::input */

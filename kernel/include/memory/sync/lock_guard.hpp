@@ -11,7 +11,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Tient un verrou pour la durée d'une portée.
@@ -79,4 +79,4 @@ namespace kernel::memory {
     template <typename Lockable>
     TryLockGuard(Lockable&) -> TryLockGuard<Lockable>;
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

@@ -48,12 +48,12 @@ namespace {
      *
      * Tout cela vit en `.bss` — donc rien dans l'image, seulement à l'exécution.
      */
-    alignas(16) GDTEntry         g_entries[kernel::MAX_CPUS][ENTRY_COUNT];
-    alignas(16) TaskStateSegment g_tss[kernel::MAX_CPUS];
-    alignas(16) std::uint8_t     g_double_fault_stack[kernel::MAX_CPUS]
+    alignas(16) GDTEntry         g_entries[aura::kernel::MAX_CPUS][ENTRY_COUNT];
+    alignas(16) TaskStateSegment g_tss[aura::kernel::MAX_CPUS];
+    alignas(16) std::uint8_t     g_double_fault_stack[aura::kernel::MAX_CPUS]
                                                      [DOUBLE_FAULT_STACK_SIZE];
 
-    DescriptorPtr g_pointer[kernel::MAX_CPUS];
+    DescriptorPtr g_pointer[aura::kernel::MAX_CPUS];
 
     /**
      * @brief Case du cœur courant.
@@ -67,12 +67,12 @@ namespace {
      * alors, et c'est celui qui recevra `CpuId(0)` : la case 0 est la bonne.
      */
     [[nodiscard]] std::size_t CurrentSlot() {
-        if (!kernel::Topology().IsInitialised()) {
+        if (!aura::kernel::Topology().IsInitialised()) {
             return 0;
         }
 
-        const std::size_t index = kernel::Topology().Current().Id().Index();
-        return (index < kernel::MAX_CPUS) ? index : 0;
+        const std::size_t index = aura::kernel::Topology().Current().Id().Index();
+        return (index < aura::kernel::MAX_CPUS) ? index : 0;
     }
 
     void SetEntry(std::size_t slot, std::size_t index, std::uint8_t access,

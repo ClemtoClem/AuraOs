@@ -11,7 +11,7 @@
 #include "memory/core/address.hpp"
 #include "memory/dma/iommu_types.hpp"
 
-namespace kernel::pci {
+namespace aura::kernel::pci {
 
     // Ce qu'un BAR décode.
     enum class BarKind : std::uint8_t {
@@ -108,4 +108,4 @@ namespace kernel::pci {
     };
 
 }
- // namespace kernel::pci
+ // namespace aura::kernel::pci

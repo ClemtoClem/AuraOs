@@ -15,7 +15,7 @@
 #include "memory/vmm/page_table.hpp"
 #include "sched/runtime.hpp"
 
-namespace kernel {
+namespace aura::kernel {
 
 namespace {
 
@@ -314,4 +314,4 @@ std::size_t StartSecondaryCpus() {
 }
 
 }
- // namespace kernel
+ // namespace aura::kernel

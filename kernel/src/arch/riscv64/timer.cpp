@@ -30,7 +30,7 @@ namespace {
      * d'autres écritures, et il se compile vers la même instruction qu'une
      * lecture ordinaire.
      */
-    kernel::memory::Atomic<std::uint64_t> g_ticks{0};
+    aura::kernel::memory::Atomic<std::uint64_t> g_ticks{0};
     std::uint32_t g_frequency = 0;
     TickHandler   g_handler   = nullptr;
 
@@ -50,14 +50,14 @@ namespace {
      * écrase pas un autre. L'index est l'identifiant logique dense, jamais le
      * `hartid` brut, qui peut être épars.
      */
-    std::uint64_t g_deadline[kernel::MAX_CPUS] = {};
+    std::uint64_t g_deadline[aura::kernel::MAX_CPUS] = {};
 
     /**
      * @brief Retourne l'index logique dense du hart courant.
      * @return L'index du hart courant.
      */
     [[nodiscard]] std::size_t CurrentIndex() {
-        return kernel::Topology().Current().Id().Index();
+        return aura::kernel::Topology().Current().Id().Index();
     }
 
     /**
@@ -65,7 +65,7 @@ namespace {
      * @return `true` si le hart courant est le cœur d'amorçage, `false` sinon.
      */
     [[nodiscard]] bool IsBootHart() {
-        return kernel::Topology().Current().IsBootCpu();
+        return aura::kernel::Topology().Current().IsBootCpu();
     }
 
     /**
@@ -106,9 +106,9 @@ namespace {
         ScheduleNextTick();
         // L'horloge murale n'est tenue que par le hart d'amorçage.
         if (IsBootHart()) {
-            g_ticks.FetchAdd(1, kernel::memory::MemoryOrder::Relaxed);
+            g_ticks.FetchAdd(1, aura::kernel::memory::MemoryOrder::Relaxed);
             if (TickHandler handler = g_handler; handler != nullptr) {
-                handler(g_ticks.Load(kernel::memory::MemoryOrder::Relaxed));
+                handler(g_ticks.Load(aura::kernel::memory::MemoryOrder::Relaxed));
             }
         }
 
@@ -135,7 +135,7 @@ bool Init(std::uint32_t frequency_hz) {
 
     g_interval  = counter_frequency / frequency_hz;
     g_frequency = static_cast<std::uint32_t>(counter_frequency / g_interval);
-    g_ticks.Store(0, kernel::memory::MemoryOrder::Relaxed);
+    g_ticks.Store(0, aura::kernel::memory::MemoryOrder::Relaxed);
 
     const std::uint32_t vector = Interrupt::ToVector(Interrupt::IRQ_TIMER);
     if (!Interrupt::Register(vector, OnTick)) {
@@ -167,7 +167,7 @@ void SetLocalHandler(LocalTickHandler handler) {
 }
 
 std::uint64_t Ticks(void) {
-    return g_ticks.Load(kernel::memory::MemoryOrder::Relaxed);
+    return g_ticks.Load(aura::kernel::memory::MemoryOrder::Relaxed);
 }
 
 std::uint32_t Frequency(void) {
@@ -189,7 +189,7 @@ std::uint64_t UptimeMs(void) {
     if (g_frequency == 0) {
         return 0;
     }
-    return (g_ticks.Load(kernel::memory::MemoryOrder::Relaxed) * 1000ull) / g_frequency;
+    return (g_ticks.Load(aura::kernel::memory::MemoryOrder::Relaxed) * 1000ull) / g_frequency;
 }
 
 void SleepMs(std::uint64_t milliseconds) {
@@ -197,8 +197,8 @@ void SleepMs(std::uint64_t milliseconds) {
         return;
     }
 
-    const std::uint64_t target = g_ticks.Load(kernel::memory::MemoryOrder::Relaxed) + (milliseconds * g_frequency + 999) / 1000;
-    while (g_ticks.Load(kernel::memory::MemoryOrder::Relaxed) < target) {
+    const std::uint64_t target = g_ticks.Load(aura::kernel::memory::MemoryOrder::Relaxed) + (milliseconds * g_frequency + 999) / 1000;
+    while (g_ticks.Load(aura::kernel::memory::MemoryOrder::Relaxed) < target) {
         CPU::Halt();
     }
 }

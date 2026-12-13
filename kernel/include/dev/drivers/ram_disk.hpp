@@ -33,7 +33,7 @@
 #include "fs/devfs.hpp"
 #include "memory/pma/zone.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     /// Taille d'un secteur, celle de presque tous les disques.
     inline constexpr std::uint32_t RAMDISK_BLOCK_SIZE = 512;
@@ -110,4 +110,4 @@ namespace kernel::dev {
 
     using RamDiskDriver = InstanceDriver<RamDisk>;
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

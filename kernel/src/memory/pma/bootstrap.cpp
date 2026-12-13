@@ -4,7 +4,7 @@
 #include "lib/contract.hpp"
 #include "memory/pma/memory_map.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 namespace {
 
@@ -123,4 +123,4 @@ BootstrapAllocator& Bootstrap() {
     return g_bootstrap;
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

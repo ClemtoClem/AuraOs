@@ -21,7 +21,7 @@
 #include <new>
 #include <utility>
 
-#include "core/text.hpp"
+#include "lib/text.hpp"
 #include "gfx/color.hpp"
 #include "gfx/geometry.hpp"
 #include "ui/css.hpp"
@@ -86,6 +86,8 @@ namespace aura::ui {
         void Root(NodeBuilder root);
         void Update();
         void Render(gfx::Canvas& canvas);
+        /// Dispose et dessine l'arbre dans `area` (un ecran parmi plusieurs).
+        void Render(gfx::Canvas& canvas, gfx::Rect<std::int32_t> area);
         bool Handle(const Event& event);
 
         [[nodiscard]] Widget* Find(WidgetId id) const;
@@ -112,6 +114,27 @@ namespace aura::ui {
         std::size_t m_registry_count = 0;
     };
 
+    /**
+     * Designe l'interface qui recoit les widgets crees par `factory::*`.
+     *
+     * Les fonctions de fabrique n'ont pas de parametre `Ui&` : elles visent
+     * l'interface « courante ». Plusieurs applications tournent pourtant en
+     * parallele ; sans cette portee, une application qui construit son arbre
+     * pendant qu'une autre vient de creer son `Ui` allouait ses widgets dans
+     * l'arene de la seconde. La portee prend un verrou global et rend
+     * l'interface courante explicite pour toute la duree de la construction.
+     */
+    class BuildScope {
+    public:
+        explicit BuildScope(Ui& ui);
+        ~BuildScope();
+        BuildScope(const BuildScope&) = delete;
+        BuildScope& operator=(const BuildScope&) = delete;
+
+    private:
+        Ui* m_previous;
+    };
+
     class NodeBuilder {
     public:
         NodeBuilder(Widget& widget, Ui& ui) : m_widget(&widget), m_ui(&ui) {}
@@ -126,11 +149,11 @@ namespace aura::ui {
             m_widget->SetId(id);
             return *this;
         }
-        NodeBuilder& Name(core::StringView name) {
+        NodeBuilder& Name(aura::kernel::lib::StringView name) {
             m_widget->SetName(name);
             return *this;
         }
-        NodeBuilder& Class(core::StringView name) {
+        NodeBuilder& Class(aura::kernel::lib::StringView name) {
             m_widget->SetName(name);
             return *this;
         }
@@ -292,6 +315,15 @@ namespace aura::ui {
             static_cast<::aura::ui::Button*>(m_widget)->SetPrimary(primary);
             return *this;
         }
+        /// A utiliser sur un Button : pictogramme et style discret.
+        NodeBuilder& Icon(Glyph glyph) {
+            static_cast<::aura::ui::Button*>(m_widget)->SetGlyph(glyph);
+            return *this;
+        }
+        NodeBuilder& Flat(bool flat = true) {
+            static_cast<::aura::ui::Button*>(m_widget)->SetFlat(flat);
+            return *this;
+        }
         NodeBuilder& Ref(Widget*& output) {
             output = m_widget;
             return *this;
@@ -325,9 +357,9 @@ namespace aura::ui {
         NodeBuilder Row();
         NodeBuilder Column();
         NodeBuilder Panel();
-        NodeBuilder Text(core::StringView text);
-        NodeBuilder Button(core::StringView text);
-        NodeBuilder Button(core::StringView text, aura::ui::Widget::Action onclick, void *context = (void *)nullptr);
+        NodeBuilder Text(aura::kernel::lib::StringView text);
+        NodeBuilder Button(aura::kernel::lib::StringView text);
+        NodeBuilder Button(aura::kernel::lib::StringView text, aura::ui::Widget::Action onclick, void* context = nullptr);
         NodeBuilder Spacer();
         NodeBuilder Separator();
         NodeBuilder Canvas(CanvasView::DrawFn draw, CanvasView::EventFn event,
@@ -338,7 +370,7 @@ namespace aura::ui {
     inline NodeBuilder Box() { return factory::Box(); }
     inline NodeBuilder Row() { return factory::Row(); }
     inline NodeBuilder Column() { return factory::Column(); }
-    inline NodeBuilder Text(core::StringView text) { return factory::Text(text); }
+    inline NodeBuilder Text(aura::kernel::lib::StringView text) { return factory::Text(text); }
 
     namespace literals {
         [[nodiscard]] constexpr Dimension operator""_px(unsigned long long value) {

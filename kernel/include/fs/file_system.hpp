@@ -15,7 +15,7 @@
 
 #include "fs/node.hpp"
 
-namespace kernel::fs {
+namespace aura::kernel::fs {
 
     class FileSystem {
     public:
@@ -42,4 +42,4 @@ namespace kernel::fs {
     };
 
 }
- // namespace kernel::fs
+ // namespace aura::kernel::fs

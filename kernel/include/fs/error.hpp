@@ -13,7 +13,7 @@
 
 #include "lib/result.hpp"
 
-namespace kernel::fs {
+namespace aura::kernel::fs {
 
     enum class FsError : std::uint8_t {
         NotFound,           /// Aucun nœud à ce chemin.
@@ -42,4 +42,4 @@ namespace kernel::fs {
     using FsStatus = lib::Result<void, FsError>;
 
 }
- // namespace kernel::fs
+ // namespace aura::kernel::fs

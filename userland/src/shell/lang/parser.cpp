@@ -1,5 +1,7 @@
 #include "shell/lang/parser.hpp"
 
+#include "shell/lang/numeric.hpp"
+
 namespace aura::shell::lang {
 
 Parser::Parser(Lexer& lexer, NodeArena& nodes, NamePool& names, ValueArena& values)
@@ -71,7 +73,7 @@ bool Parser::IsAssignmentTarget(NodeId node) const {
     }
     const NodeKind kind = m_nodes.At(node).kind;
     return kind == NodeKind::Variable || kind == NodeKind::Member ||
-           kind == NodeKind::Index;
+           kind == NodeKind::Index || kind == NodeKind::Deref;
 }
 
 // ============================================================================
@@ -165,9 +167,11 @@ NodeId Parser::ParseStatement() {
     case TokenType::Switch: return ParseSwitch();
     case TokenType::Namespace: return ParseNamespace();
     case TokenType::Enum: return ParseEnum();
+    case TokenType::At: return ParseAttributes();
     case TokenType::Break: return ParseBreak(false);
     case TokenType::Continue: return ParseBreak(true);
     case TokenType::Return: return ParseReturn();
+    case TokenType::Drop: return ParseDrop();
     case TokenType::RightBrace:
         (void)Fail("instruction attendue");
         return INVALID_NODE;
@@ -184,9 +188,9 @@ NodeId Parser::ParseStatement() {
     // appel. La forme parenthee reste disponible — et obligatoire pour un
     // appel sans argument.
     const auto is_argument_start = [](TokenType type) {
-        return type == TokenType::String || type == TokenType::Integer ||
+        return type == TokenType::String || type == TokenType::Integer || type == TokenType::Float ||
                type == TokenType::True || type == TokenType::False ||
-               type == TokenType::Nil || type == TokenType::Identifier ||
+               type == TokenType::Nil || type == TokenType::Answer || type == TokenType::Identifier ||
                type == TokenType::Variable || type == TokenType::LeftBracket;
     };
     const NodeKind expression_kind = m_nodes.At(expression).kind;
@@ -204,7 +208,7 @@ NodeId Parser::ParseStatement() {
                 Peek(1).type != TokenType::LeftBracket;
             if (bare_word) {
                 const Token word = Current();
-                core::BasicText<256> decoded;
+                aura::kernel::lib::BasicText<256> decoded;
                 decoded.Assign(m_lexer.Source().Sub(word.offset, word.length));
                 Value text;
                 if (!m_values.MakeText(decoded.View(), text)) {
@@ -257,13 +261,14 @@ NodeId Parser::ParseLet() {
 }
 
 NodeId Parser::ParseBinding(bool constant) {
+    const bool is_var = Check(TokenType::Var);
     Advance(); // let / var / const
     if (!Check(TokenType::Identifier) && !Check(TokenType::Variable)) {
         (void)Fail("nom de variable attendu");
         return INVALID_NODE;
     }
     const Token name_token = Current();
-    const core::StringView name_text =
+    const aura::kernel::lib::StringView name_text =
         m_lexer.Source().Sub(name_token.offset, name_token.length);
     const NameId name = m_names.Intern(name_text);
     if (name == INVALID_NAME) {
@@ -271,6 +276,13 @@ NodeId Parser::ParseBinding(bool constant) {
         return INVALID_NODE;
     }
     Advance();
+    NodeId type = INVALID_NODE;
+    if (Match(TokenType::Colon)) {
+        type = ParseType();
+        if (type == INVALID_NODE) {
+            return INVALID_NODE;
+        }
+    }
     NodeId value = INVALID_NODE;
     if (Match(TokenType::Assign)) {
         value = ParseExpression();
@@ -278,10 +290,18 @@ NodeId Parser::ParseBinding(bool constant) {
             return INVALID_NODE;
         }
     } else {
+        if (constant) {
+            (void)Fail("une constante doit etre initialisee");
+            return INVALID_NODE;
+        }
+        // `let x: int` sans valeur : x n'est pas initialisee. L'analyse
+        // refuse toute lecture avant la premiere affectation ; a
+        // l'execution, la variable vaut nil.
         value = Make(NodeKind::NilLiteral);
         if (value == INVALID_NODE) {
             return INVALID_NODE;
         }
+        m_nodes.At(value).number = UNINITIALIZED;
     }
     const NodeId node = Make(NodeKind::Let);
     if (node == INVALID_NODE) {
@@ -289,44 +309,18 @@ NodeId Parser::ParseBinding(bool constant) {
     }
     m_nodes.At(node).name = name;
     m_nodes.At(node).a = value;
+    m_nodes.At(node).b = type;
     m_nodes.At(node).c = constant ? 1 : 0;
+    m_nodes.At(node).d = is_var ? 1 : 0;
     return node;
 }
 
 NodeId Parser::ParseLambda() {
     Advance(); // fn
-    if (!Expect(TokenType::LeftParen, "'(' attendue apres fn")) {
-        return INVALID_NODE;
-    }
     NodeId params_first = INVALID_NODE;
-    NodeId params_last = INVALID_NODE;
     std::uint16_t count = 0;
-    while (!Check(TokenType::RightParen)) {
-        if (!Check(TokenType::Identifier) && !Check(TokenType::Variable)) {
-            (void)Fail("nom de parametre attendu");
-            return INVALID_NODE;
-        }
-        const Token param = Current();
-        const NameId param_name = m_names.Intern(
-            m_lexer.Source().Sub(param.offset, param.length));
-        Advance();
-        const NodeId parameter = Make(NodeKind::Parameter);
-        if (parameter == INVALID_NODE) {
-            return INVALID_NODE;
-        }
-        m_nodes.At(parameter).name = param_name;
-        if (params_first == INVALID_NODE) {
-            params_first = parameter;
-        } else {
-            m_nodes.At(params_last).next = parameter;
-        }
-        params_last = parameter;
-        ++count;
-        if (!Match(TokenType::Comma)) {
-            break;
-        }
-    }
-    if (!Expect(TokenType::RightParen, "')' attendue apres les parametres")) {
+    NodeId return_type = INVALID_NODE;
+    if (!ParseParameters(params_first, count, return_type)) {
         return INVALID_NODE;
     }
     if (!Check(TokenType::LeftBrace)) {
@@ -346,13 +340,146 @@ NodeId Parser::ParseLambda() {
     }
     m_nodes.At(node).a = params_first;
     m_nodes.At(node).b = body;
+    m_nodes.At(node).c = return_type;
     m_nodes.At(node).count = count;
     return node;
 }
 
+NodeId Parser::ParseType() {
+    NodeId type = INVALID_NODE;
+    std::uint16_t pointer = 0;
+    if (Check(TokenType::Own) || Check(TokenType::Share) || Check(TokenType::Weak) || Check(TokenType::Ref)) {
+        const TokenType flavour = Current().type;
+        Advance();
+        const NodeId inner = ParseType();
+        if (inner == INVALID_NODE) return INVALID_NODE;
+        if (m_nodes.At(inner).c != 0) {
+            (void)Fail("pointeur de pointeur : type non supporte");
+            return INVALID_NODE;
+        }
+        PointerKind kind = PointerKind::Own;
+        if (flavour == TokenType::Share) kind = PointerKind::Share;
+        else if (flavour == TokenType::Weak) kind = PointerKind::Weak;
+        else if (flavour == TokenType::Ref) kind = PointerKind::Ref;
+        pointer = static_cast<std::uint16_t>(static_cast<std::uint16_t>(kind) + 1);
+        m_nodes.At(inner).c = pointer;
+        return inner;
+    }
+    // Les mots-cles `fn` et `nil` designent aussi des types.
+    if (!Check(TokenType::Identifier) && !Check(TokenType::Fn) && !Check(TokenType::Nil)) {
+        (void)Fail("nom de type attendu");
+        return INVALID_NODE;
+    }
+    const Token token = Current();
+    const NameId name = m_names.Intern(m_lexer.Source().Sub(token.offset, token.length));
+    if (name == INVALID_NAME) {
+        (void)Fail("trop de noms dans le programme");
+        return INVALID_NODE;
+    }
+    Advance();
+    type = Make(NodeKind::TypeRef);
+    if (type == INVALID_NODE) return INVALID_NODE;
+    m_nodes.At(type).name = name;
+    m_nodes.At(type).c = pointer;
+    if (Match(TokenType::Less)) {
+        NodeId first = INVALID_NODE;
+        NodeId last = INVALID_NODE;
+        std::uint16_t count = 0;
+        for (;;) {
+            const NodeId argument = ParseType();
+            if (argument == INVALID_NODE) return INVALID_NODE;
+            if (first == INVALID_NODE) first = argument;
+            else m_nodes.At(last).next = argument;
+            last = argument;
+            ++count;
+            if (!Match(TokenType::Comma)) break;
+        }
+        if (!Expect(TokenType::Greater, "'>' attendu apres les arguments de type")) return INVALID_NODE;
+        m_nodes.At(type).a = first;
+        m_nodes.At(type).count = count;
+    }
+    return type;
+}
+
+bool Parser::ParseTypeParameters(NodeId& first) {
+    first = INVALID_NODE;
+    if (!Match(TokenType::Less)) return true;
+    NodeId last = INVALID_NODE;
+    for (;;) {
+        if (!Check(TokenType::Identifier)) return Fail("nom de parametre de template attendu");
+        const Token token = Current();
+        const NameId name = m_names.Intern(m_lexer.Source().Sub(token.offset, token.length));
+        Advance();
+        NameId constraint = INVALID_NAME;
+        if (Match(TokenType::Colon)) {
+            if (!Check(TokenType::Identifier)) return Fail("concept ou classe attendu apres ':'");
+            const Token bound = Current();
+            constraint = m_names.Intern(m_lexer.Source().Sub(bound.offset, bound.length));
+            Advance();
+        }
+        const NodeId parameter = Make(NodeKind::TypeParam);
+        if (parameter == INVALID_NODE) return false;
+        m_nodes.At(parameter).name = name;
+        m_nodes.At(parameter).d = constraint;
+        if (first == INVALID_NODE) first = parameter;
+        else m_nodes.At(last).next = parameter;
+        last = parameter;
+        if (!Match(TokenType::Comma)) break;
+    }
+    return Expect(TokenType::Greater, "'>' attendu apres les parametres de template");
+}
+
+bool Parser::ParseParameters(NodeId& first, std::uint16_t& count, NodeId& return_type) {
+    first = INVALID_NODE;
+    count = 0;
+    return_type = INVALID_NODE;
+    if (!Expect(TokenType::LeftParen, "'(' attendue avant les parametres")) {
+        return false;
+    }
+    NodeId last = INVALID_NODE;
+    while (!Check(TokenType::RightParen)) {
+        if (!Check(TokenType::Identifier) && !Check(TokenType::Variable)) {
+            return Fail("nom de parametre attendu");
+        }
+        const Token param = Current();
+        const NameId param_name = m_names.Intern(m_lexer.Source().Sub(param.offset, param.length));
+        Advance();
+        NodeId type = INVALID_NODE;
+        if (Match(TokenType::Colon)) {
+            type = ParseType();
+            if (type == INVALID_NODE) return false;
+        }
+        const NodeId parameter = Make(NodeKind::Parameter);
+        if (parameter == INVALID_NODE) {
+            return false;
+        }
+        m_nodes.At(parameter).name = param_name;
+        m_nodes.At(parameter).b = type;
+        if (first == INVALID_NODE) {
+            first = parameter;
+        } else {
+            m_nodes.At(last).next = parameter;
+        }
+        last = parameter;
+        ++count;
+        if (!Match(TokenType::Comma)) {
+            break;
+        }
+    }
+    if (!Expect(TokenType::RightParen, "')' attendue apres les parametres")) {
+        return false;
+    }
+    if (Match(TokenType::Arrow)) {
+        return_type = ParseType();
+        if (return_type == INVALID_NODE) return false;
+    }
+    return true;
+}
+
 NodeId Parser::ParseFunction() {
     Advance(); // fn
-    if (!Check(TokenType::Identifier)) {
+    // `fn drop()` : le destructeur d'une classe porte le nom du mot-cle.
+    if (!Check(TokenType::Identifier) && !Check(TokenType::Drop)) {
         (void)Fail("nom de fonction attendu");
         return INVALID_NODE;
     }
@@ -361,39 +488,14 @@ NodeId Parser::ParseFunction() {
         m_lexer.Source().Sub(name_token.offset, name_token.length));
     Advance();
 
-    if (!Expect(TokenType::LeftParen, "'(' attendu apres le nom de fonction")) {
+    NodeId type_params = INVALID_NODE;
+    if (!ParseTypeParameters(type_params)) {
         return INVALID_NODE;
     }
-
     NodeId params_first = INVALID_NODE;
-    NodeId params_last = INVALID_NODE;
     std::uint16_t count = 0;
-    while (!Check(TokenType::RightParen)) {
-        if (!Check(TokenType::Identifier) && !Check(TokenType::Variable)) {
-            (void)Fail("nom de parametre attendu");
-            return INVALID_NODE;
-        }
-        const Token param = Current();
-        const NameId param_name = m_names.Intern(
-            m_lexer.Source().Sub(param.offset, param.length));
-        Advance();
-        const NodeId parameter = Make(NodeKind::Parameter);
-        if (parameter == INVALID_NODE) {
-            return INVALID_NODE;
-        }
-        m_nodes.At(parameter).name = param_name;
-        if (params_first == INVALID_NODE) {
-            params_first = parameter;
-        } else {
-            m_nodes.At(params_last).next = parameter;
-        }
-        params_last = parameter;
-        ++count;
-        if (!Match(TokenType::Comma)) {
-            break;
-        }
-    }
-    if (!Expect(TokenType::RightParen, "')' attendue apres les parametres")) {
+    NodeId return_type = INVALID_NODE;
+    if (!ParseParameters(params_first, count, return_type)) {
         return INVALID_NODE;
     }
 
@@ -416,6 +518,8 @@ NodeId Parser::ParseFunction() {
     m_nodes.At(node).name = name;
     m_nodes.At(node).a = params_first;
     m_nodes.At(node).b = body;
+    m_nodes.At(node).c = return_type;
+    m_nodes.At(node).d = type_params;
     m_nodes.At(node).count = count;
     return node;
 }
@@ -430,6 +534,10 @@ NodeId Parser::ParseClass(bool abstract) {
     const NameId name = m_names.Intern(
         m_lexer.Source().Sub(name_token.offset, name_token.length));
     Advance();
+    NodeId type_params = INVALID_NODE;
+    if (!ParseTypeParameters(type_params)) {
+        return INVALID_NODE;
+    }
 
     NameId parent = INVALID_NAME;
     if (Match(TokenType::Extends)) {
@@ -517,6 +625,7 @@ NodeId Parser::ParseClass(bool abstract) {
     m_nodes.At(node).a = members_first;
     m_nodes.At(node).count = count;
     m_nodes.At(node).b = abstract ? 1 : 0;
+    m_nodes.At(node).c = type_params;
     return node;
 }
 
@@ -779,6 +888,59 @@ NodeId Parser::ParseEnum() {
     return node;
 }
 
+/**
+ * Attributs : `@nom` ou `@nom(arguments)`, un ou plusieurs, devant une
+ * declaration. Ils ne changent pas la grammaire de la declaration : un
+ * attribut inconnu ou mal place est une erreur, jamais ignore.
+ *
+ * | attribut | s'applique a | effet                                      |
+ * |----------|--------------|--------------------------------------------|
+ * | @text    | enum         | valeur <-> nom : str(), ==, Enum.from(nom) |
+ */
+NodeId Parser::ParseAttributes() {
+    std::int64_t enum_flags = 0;
+    while (Match(TokenType::At)) {
+        if (!Check(TokenType::Identifier)) {
+            (void)Fail("nom d'attribut attendu apres @");
+            return INVALID_NODE;
+        }
+        const Token name_token = Current();
+        const aura::kernel::lib::StringView name = m_lexer.Source().Sub(name_token.offset, name_token.length);
+        Advance();
+        if (Check(TokenType::LeftParen)) {
+            // Reserve aux attributs a arguments ; aucun n'en prend encore.
+            aura::kernel::lib::BasicText<96> message;
+            message.Append("@");
+            message.Append(name);
+            message.Append(" n'accepte pas d'argument");
+            (void)Fail(message.CStr());
+            return INVALID_NODE;
+        }
+        if (name == aura::kernel::lib::StringView{"text"}) {
+            if ((enum_flags & ENUM_TEXT) != 0) {
+                (void)Fail("attribut @text repete");
+                return INVALID_NODE;
+            }
+            enum_flags |= ENUM_TEXT;
+        } else {
+            aura::kernel::lib::BasicText<96> message;
+            message.Append("attribut inconnu : @");
+            message.Append(name);
+            message.Append(" (connus : @text)");
+            (void)Fail(message.CStr());
+            return INVALID_NODE;
+        }
+        SkipSeparators();
+    }
+    if (!Check(TokenType::Enum)) {
+        (void)Fail("@text s'applique a une declaration enum");
+        return INVALID_NODE;
+    }
+    const NodeId node = ParseEnum();
+    if (node != INVALID_NODE) m_nodes.At(node).number = enum_flags;
+    return node;
+}
+
 NodeId Parser::ParseBreak(bool is_continue) {
     Advance(); // break / continue
     if (m_loop_depth == 0) {
@@ -1011,7 +1173,56 @@ NodeId Parser::ParseMultiplicative() {
     return left;
 }
 
+NodeId Parser::ParseDrop() {
+    Advance(); // drop
+    const NodeId target = ParsePostfix();
+    if (target == INVALID_NODE) return INVALID_NODE;
+    const NodeKind kind = m_nodes.At(target).kind;
+    if (kind != NodeKind::Variable && kind != NodeKind::Member) {
+        (void)Fail("drop attend une variable ou un champ");
+        return INVALID_NODE;
+    }
+    const NodeId node = Make(NodeKind::Drop);
+    if (node == INVALID_NODE) return INVALID_NODE;
+    m_nodes.At(node).a = target;
+    return node;
+}
+
+NodeId Parser::ParsePointer() {
+    const TokenType type = Current().type;
+    Advance();
+    const NodeId operand = ParseUnary();
+    if (operand == INVALID_NODE) return INVALID_NODE;
+    NodeKind kind = NodeKind::PointerNew;
+    std::uint16_t flavour = 0;
+    switch (type) {
+    case TokenType::Own: flavour = static_cast<std::uint16_t>(PointerKind::Own); break;
+    case TokenType::Share: flavour = static_cast<std::uint16_t>(PointerKind::Share); break;
+    case TokenType::Weak: kind = NodeKind::PointerWeak; break;
+    case TokenType::Ref: kind = NodeKind::PointerRef; break;
+    case TokenType::Move: {
+        kind = NodeKind::Move;
+        const NodeKind target = m_nodes.At(operand).kind;
+        if (target != NodeKind::Variable && target != NodeKind::Member) {
+            (void)Fail("move attend une variable ou un champ");
+            return INVALID_NODE;
+        }
+        break;
+    }
+    default: kind = NodeKind::Deref; break;
+    }
+    const NodeId node = Make(kind);
+    if (node == INVALID_NODE) return INVALID_NODE;
+    m_nodes.At(node).a = operand;
+    m_nodes.At(node).c = flavour;
+    return node;
+}
+
 NodeId Parser::ParseUnary() {
+    if (Check(TokenType::Own) || Check(TokenType::Share) || Check(TokenType::Weak) ||
+        Check(TokenType::Ref) || Check(TokenType::Move) || Check(TokenType::Star)) {
+        return ParsePointer();
+    }
     if (Check(TokenType::Not) || Check(TokenType::Minus) || Check(TokenType::Plus)) {
         const TokenType op = Current().type;
         Advance();
@@ -1064,11 +1275,15 @@ NodeId Parser::ParsePostfix() {
             continue;
         }
         if (Match(TokenType::Dot)) {
-            if (!Check(TokenType::Identifier)) {
+            // Apres un point, un mot-cle redevient un nom : `history.export`,
+            // `objet.new`. Seuls les mots (lettre ou `_` en tete) sont admis.
+            const Token member = Current();
+            const char first = member.length != 0 ? m_lexer.Source()[member.offset] : '\0';
+            const bool word = (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z') || first == '_';
+            if (!Check(TokenType::Identifier) && !word) {
                 (void)Fail("nom de membre attendu apres '.'");
                 return INVALID_NODE;
             }
-            const Token member = Current();
             const NameId name = m_names.Intern(
                 m_lexer.Source().Sub(member.offset, member.length));
             Advance();
@@ -1175,12 +1390,46 @@ NodeId Parser::ParsePrimary() {
         Advance();
         const NodeId node = Make(NodeKind::IntLiteral);
         if (node == INVALID_NODE) return INVALID_NODE;
-        m_nodes.At(node).number = token.number;
+        num::Uint128 value = 0;
+        const aura::kernel::lib::StringView text = m_lexer.Source().Sub(token.offset, token.length);
+        (void)num::ParseUnsigned(text.Data(), text.Size(), value);
+        m_nodes.At(node).number = static_cast<std::int64_t>(static_cast<std::uint64_t>(value));
+        if (value > static_cast<num::Uint128>(INT64_MAX)) {
+            // Entier large : les 64 bits hauts dans un noeud porteur.
+            const NodeId high = Make(NodeKind::IntLiteral);
+            if (high == INVALID_NODE) return INVALID_NODE;
+            m_nodes.At(high).number = static_cast<std::int64_t>(static_cast<std::uint64_t>(value >> 64));
+            m_nodes.At(node).count = 1;
+            m_nodes.At(node).a = high;
+        }
+        return node;
+    }
+    case TokenType::Float: {
+        Advance();
+        const aura::kernel::lib::StringView text = m_lexer.Source().Sub(token.offset, token.length);
+        num::Uint128 f64 = 0;
+        num::Uint128 f128 = 0;
+        if (!num::Parse(num::Float::F64, text.Data(), text.Size(), f64) ||
+            !num::Parse(num::Float::F128, text.Data(), text.Size(), f128)) {
+            (void)Fail("nombre decimal invalide");
+            return INVALID_NODE;
+        }
+        // Le motif float128 est garde a part : `let x: float128 = 0.1` est
+        // exact, sans passer par l'arrondi float64.
+        const NodeId low = Make(NodeKind::IntLiteral);
+        const NodeId high = Make(NodeKind::IntLiteral);
+        const NodeId node = Make(NodeKind::FloatLiteral);
+        if (low == INVALID_NODE || high == INVALID_NODE || node == INVALID_NODE) return INVALID_NODE;
+        m_nodes.At(low).number = static_cast<std::int64_t>(static_cast<std::uint64_t>(f128));
+        m_nodes.At(high).number = static_cast<std::int64_t>(static_cast<std::uint64_t>(f128 >> 64));
+        m_nodes.At(node).number = static_cast<std::int64_t>(static_cast<std::uint64_t>(f64));
+        m_nodes.At(node).a = low;
+        m_nodes.At(node).b = high;
         return node;
     }
     case TokenType::String: {
         Advance();
-        core::BasicText<256> decoded;
+        aura::kernel::lib::BasicText<256> decoded;
         (void)DecodeString(
             m_lexer.Source().Sub(token.offset, token.length), decoded);
         Value text;
@@ -1205,6 +1454,10 @@ NodeId Parser::ParsePrimary() {
     case TokenType::Nil: {
         Advance();
         return Make(NodeKind::NilLiteral);
+    }
+    case TokenType::Answer: {
+        Advance();
+        return Make(NodeKind::Answer);
     }
     case TokenType::This: {
         Advance();
@@ -1253,7 +1506,7 @@ NodeId Parser::ParsePrimary() {
         NodeId last = INVALID_NODE;
         std::uint16_t count = 0;
         while (!Check(TokenType::RightBrace)) {
-            core::BasicText<256> key_text;
+            aura::kernel::lib::BasicText<256> key_text;
             if (Check(TokenType::Identifier) || Check(TokenType::String)) {
                 if (Check(TokenType::String)) {
                     const Token key = Current();
@@ -1321,6 +1574,21 @@ NodeId Parser::ParsePrimary() {
         const NameId name = m_names.Intern(
             m_lexer.Source().Sub(class_token.offset, class_token.length));
         Advance();
+        NodeId type_arguments = INVALID_NODE;
+        if (Match(TokenType::Less)) {
+            NodeId last = INVALID_NODE;
+            for (;;) {
+                const NodeId argument = ParseType();
+                if (argument == INVALID_NODE) return INVALID_NODE;
+                if (type_arguments == INVALID_NODE) type_arguments = argument;
+                else m_nodes.At(last).next = argument;
+                last = argument;
+                if (!Match(TokenType::Comma)) break;
+            }
+            if (!Expect(TokenType::Greater, "'>' attendu apres les arguments de template")) {
+                return INVALID_NODE;
+            }
+        }
         NodeId arguments = INVALID_NODE;
         if (Check(TokenType::LeftParen)) {
             arguments = ParseArguments();
@@ -1332,6 +1600,7 @@ NodeId Parser::ParsePrimary() {
         if (node == INVALID_NODE) return INVALID_NODE;
         m_nodes.At(node).name = name;
         m_nodes.At(node).b = arguments;
+        m_nodes.At(node).c = type_arguments;
         return node;
     }
     case TokenType::Fn:

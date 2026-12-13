@@ -31,5 +31,5 @@ namespace arch { using Crc32 = ::riscv64::Crc32; }
 #error "Aucun backend de CRC-32 pour cette architecture."
 #endif
 
-static_assert(kernel::lib::Crc32Accelerator<arch::Crc32>,
+static_assert(aura::kernel::lib::Crc32Accelerator<arch::Crc32>,
               "Le backend de CRC-32 doit satisfaire le contrat Crc32Accelerator.");

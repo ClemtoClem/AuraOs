@@ -40,7 +40,7 @@
 #include "lib/contract.hpp"
 #include "lib/option.hpp"
 
-namespace kernel::lib {
+namespace aura::kernel::lib {
 
     // ------------------------------------------------------------------------
     // Ok et Err
@@ -100,14 +100,14 @@ namespace kernel::lib {
 
         // --- Construction ---
 
-        constexpr Result(::kernel::lib::Ok<T> ok)
+        constexpr Result(::aura::kernel::lib::Ok<T> ok)
             : m_value(std::move(ok.value)), m_is_ok(true) {}
         constexpr Result(Err<E> err) : m_error(std::move(err.error)), m_is_ok(false) {}
 
         /// Construit la valeur de succès sur place.
         template <typename... Arguments>
         [[nodiscard]] static Result Success(Arguments&&... arguments) {
-            return Result(::kernel::lib::Ok<T>(
+            return Result(::aura::kernel::lib::Ok<T>(
                 std::in_place, std::forward<Arguments>(arguments)...));
         }
 
@@ -257,7 +257,7 @@ namespace kernel::lib {
             -> Result<std::invoke_result_t<Function, const T&>, E> {
             using Mapped = Result<std::invoke_result_t<Function, const T&>, E>;
             if (m_is_ok) {
-                return Mapped(::kernel::lib::Ok(
+                return Mapped(::aura::kernel::lib::Ok(
                     std::invoke(std::forward<Function>(function), m_value)));
             }
             return Mapped(Err<E>(m_error));
@@ -272,7 +272,7 @@ namespace kernel::lib {
                 return Mapped(
                     Err(std::invoke(std::forward<Function>(function), m_error)));
             }
-            return Mapped(::kernel::lib::Ok<T>(m_value));
+            return Mapped(::aura::kernel::lib::Ok<T>(m_value));
         }
 
         /// Comme Map, mais pour une fonction qui renvoie deja un Result.
@@ -294,7 +294,7 @@ namespace kernel::lib {
             if (!m_is_ok) {
                 return std::invoke(std::forward<Function>(function), m_error);
             }
-            return Chained(::kernel::lib::Ok<T>(m_value));
+            return Chained(::aura::kernel::lib::Ok<T>(m_value));
         }
 
         // --- Conversion vers Option ---
@@ -357,7 +357,7 @@ namespace kernel::lib {
 
         /// Succès. Permet d'écrire simplement `return {};`.
         constexpr Result() noexcept : m_empty{}, m_is_ok(true) {}
-        constexpr Result(::kernel::lib::Ok<void>) noexcept : m_empty{}, m_is_ok(true) {}
+        constexpr Result(::aura::kernel::lib::Ok<void>) noexcept : m_empty{}, m_is_ok(true) {}
         constexpr Result(Err<E> err) : m_error(std::move(err.error)), m_is_ok(false) {}
 
         [[nodiscard]] static Result Success() { return Result{}; }
@@ -487,4 +487,4 @@ namespace kernel::lib {
         return Result<T, E>(Err<E>(std::invoke(std::forward<Function>(function))));
     }
 
-} /* namespace kernel::lib */
+} /* namespace aura::kernel::lib */

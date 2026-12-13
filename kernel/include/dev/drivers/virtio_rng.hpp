@@ -18,7 +18,7 @@
 #include "dev/virtio/virtio.hpp"
 #include "fs/devfs.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     /// Octets demandés par requête ; une lecture plus longue en enchaîne plusieurs.
     inline constexpr std::uint32_t VIRTIO_RNG_CHUNK = 256;
@@ -54,4 +54,4 @@ namespace kernel::dev {
 
     using VirtioRngDriver = InstanceDriver<VirtioRng>;
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

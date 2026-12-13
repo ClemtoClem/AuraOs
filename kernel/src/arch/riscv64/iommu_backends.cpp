@@ -9,7 +9,7 @@
 
 namespace arch {
 
-const kernel::memory::IommuOps* const* IommuBackends(std::size_t& count) {
+const aura::kernel::memory::IommuOps* const* IommuBackends(std::size_t& count) {
     count = 0;
     return nullptr;
 }

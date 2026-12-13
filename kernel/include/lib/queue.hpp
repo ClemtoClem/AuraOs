@@ -1,7 +1,7 @@
 #pragma once
 #include <cstddef>
 
-namespace kernel::lib {
+namespace aura::kernel::lib {
 
 /**
  * @brief Fixed-size Circular Queue (Ring Buffer).
@@ -77,4 +77,4 @@ public:
     }
 };
 
-} /* namespace kernel::lib */
+} /* namespace aura::kernel::lib */

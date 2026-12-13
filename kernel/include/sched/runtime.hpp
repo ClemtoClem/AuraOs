@@ -16,7 +16,7 @@
 #include "sched/scheduler.hpp"
 #include "sched/thread.hpp"
 
-namespace kernel::sched {
+namespace aura::kernel::sched {
 
     /**
      * @brief Prépare l'ordonnanceur du cœur courant et son fil de repos.
@@ -112,6 +112,16 @@ namespace kernel::sched {
     // Rend la main volontairement. @returns `true` si un autre fil a pris le relais.
     bool Yield();
 
+    /**
+     * @brief Endort le fil courant pendant au moins `milliseconds`.
+     *
+     * Le fil quitte la file de son cœur jusqu'à l'échéance, que le battement
+     * suivant constate (granularité : une période du minuteur). Avant le
+     * démarrage de l'ordonnanceur, ou depuis le fil de repos, on retombe sur
+     * l'attente du minuteur.
+     */
+    void SleepMs(std::uint64_t milliseconds);
+
     // Termine le fil courant. Ne revient jamais.
     [[noreturn]] void Exit();
 
@@ -125,6 +135,16 @@ namespace kernel::sched {
      */
     std::size_t Reap();
 
+    /**
+     * @brief `true` quand le fil identifié par `id` a définitivement fini.
+     *
+     * Un identifiant déjà repris n'est plus présent dans la réserve : il
+     * appartient donc lui aussi au passé. Cette interrogation survit à la
+     * réutilisation d'un emplacement de fil, contrairement à un pointeur
+     * `Thread*` conservé par un autre sous-système.
+     */
+    [[nodiscard]] bool IsThreadFinished(ThreadId id);
+
     // Nombre de fils vivants, tous états confondus.
     [[nodiscard]] std::size_t ThreadCount();
 
@@ -135,4 +155,4 @@ namespace kernel::sched {
     inline constexpr std::size_t MAX_THREADS = 32;
 
 }
- // namespace kernel::sched
+ // namespace aura::kernel::sched

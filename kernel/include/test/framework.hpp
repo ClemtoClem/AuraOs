@@ -32,7 +32,7 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace kernel::test {
+namespace aura::kernel::test {
 
     /**
      * @brief Point de la séquence de démarrage auquel un test peut s'exécuter.
@@ -177,7 +177,7 @@ namespace kernel::test {
 
     } /* namespace detail */
 
-} /* namespace kernel::test */
+} /* namespace aura::kernel::test */
 
 // ============================================================================
 // ENREGISTREMENT
@@ -197,16 +197,16 @@ namespace kernel::test {
  *
  * @param suite_ Identifiant de la suite (sans guillemets).
  * @param name_  Identifiant du test (sans guillemets).
- * @param phase_ Valeur de kernel::test::Phase.
+ * @param phase_ Valeur de aura::kernel::test::Phase.
  * @param order_ Rang au sein de la phase ; les plus petits passent en premier.
  */
 #define REGISTER_TEST(suite_, name_, phase_, order_)  \
-    static void ktest_fn_##suite_##_##name_(::kernel::test::Context& ctx);  \
+    static void ktest_fn_##suite_##_##name_(::aura::kernel::test::Context& ctx);  \
     [[gnu::used, gnu::section("ktests"), gnu::aligned(8)]]  \
-    static const ::kernel::test::Case ktest_case_##suite_##_##name_ = {  \
+    static const ::aura::kernel::test::Case ktest_case_##suite_##_##name_ = {  \
         #suite_, #name_, (phase_), (order_), &ktest_fn_##suite_##_##name_};  \
     static void ktest_fn_##suite_##_##name_([[maybe_unused]]  \
-                                            ::kernel::test::Context& ctx)
+                                            ::aura::kernel::test::Context& ctx)
 
 #else
 
@@ -214,7 +214,7 @@ namespace kernel::test {
 // mais n'est ni enregistré ni exécuté.
 #define REGISTER_TEST(suite_, name_, phase_, order_)  \
     [[maybe_unused]] static void ktest_fn_##suite_##_##name_(  \
-        [[maybe_unused]] ::kernel::test::Context& ctx)
+        [[maybe_unused]] ::aura::kernel::test::Context& ctx)
 
 #endif /* KERNEL_TESTS */
 
@@ -242,7 +242,7 @@ namespace kernel::test {
         const auto ktest_left_  = (left_);  \
         const auto ktest_right_ = (right_);  \
         if (!(ktest_left_ comparison_ ktest_right_)) {  \
-            ::kernel::test::detail::ReportComparison(  \
+            ::aura::kernel::test::detail::ReportComparison(  \
                 ctx, __FILE__, __LINE__, #left_, #comparison_, #right_,  \
                 ktest_left_, ktest_right_);  \
             abort_;  \

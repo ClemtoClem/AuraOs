@@ -1,6 +1,6 @@
 #include "memory/vmm/page_fault.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 const char* Describe(AccessType access) {
     switch (access) {
@@ -21,4 +21,4 @@ const char* Describe(FaultReason reason) {
     return "?";
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

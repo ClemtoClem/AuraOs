@@ -8,7 +8,7 @@
  * un clair, un sombre ou un theme a contraste eleve sans muter l'interface.
  */
 
-#include "core/text.hpp"
+#include "lib/text.hpp"
 #include "gfx/color.hpp"
 
 namespace aura::ui {
@@ -21,14 +21,14 @@ namespace aura::ui {
         std::int32_t gap = 8;
         std::int32_t title_height = 32;
         std::int32_t topbar_height = 34;
-        std::int32_t taskbar_height = 44;
+        std::int32_t taskbar_height = 48;
         std::int32_t control_height = 30;
         std::int32_t font_scale = 1;
 
         [[nodiscard]] static Theme Dark() { return Theme{}; }
 
-        [[nodiscard]] static Theme Named(core::StringView name) {
-            return name == core::StringView{"light"} ? Light() : Dark();
+        [[nodiscard]] static Theme Named(aura::kernel::lib::StringView name) {
+            return name == aura::kernel::lib::StringView{"light"} ? Light() : Dark();
         }
 
         [[nodiscard]] static Theme Light() {

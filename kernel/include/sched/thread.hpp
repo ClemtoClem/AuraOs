@@ -27,7 +27,7 @@
 #include "sched/task.hpp"
 #include "sched/types.hpp"
 
-namespace kernel::sched {
+namespace aura::kernel::sched {
 
     // Identifiant d'un fil, unique et jamais réattribué.
     class ThreadId {
@@ -110,8 +110,7 @@ namespace kernel::sched {
         [[nodiscard]] TaskClass      Class() const { return m_class; }
         [[nodiscard]] Priority
         GetPriority() const { return m_priority; }
-        void
-                          SetPriority(Priority priority) { m_priority = priority; }
+        void SetPriority(Priority priority) { m_priority = priority; }
 
         // --- État ---
         [[nodiscard]] ThreadState State() const { return m_state; }
@@ -143,8 +142,7 @@ namespace kernel::sched {
          * qui ne lisent que ce champ.
          */
         [[nodiscard]] CpuId Affinity() const { return m_affinity; }
-        void
-                SetAffinity(CpuId cpu) { m_affinity = cpu; }
+        void SetAffinity(CpuId cpu) { m_affinity = cpu; }
 
         // --- Ordonnancement ---
         [[nodiscard]] TimeSlice& Quantum() { return m_quantum; }
@@ -152,14 +150,16 @@ namespace kernel::sched {
 
         // Nombre de fois que ce fil a pris la main. Sert de preuve de progrès.
         [[nodiscard]] std::uint64_t RunCount() const { return m_runs; }
-        void
-                        NoteRun() { ++m_runs; }
+        void NoteRun() { ++m_runs; }
 
         // --- Contexte matériel ---
         [[nodiscard]] HAL::Thread::Context& Context() { return m_context; }
 
         // Chaînage intrusif : le fil vit dans la file, la file n'alloue rien.
         Thread* next = nullptr;
+
+        /// Échéance d'un fil `Sleeping`, en millisecondes de `HAL::Timer::UptimeMs`.
+        std::uint64_t wake_ms = 0;
 
     private:
         ThreadId
@@ -189,4 +189,4 @@ namespace kernel::sched {
     };
 
 }
- // namespace kernel::sched
+ // namespace aura::kernel::sched

@@ -5,7 +5,7 @@
 #include "kernel/memory.hpp"
 #include "memory/sync/lock_guard.hpp"
 
-namespace kernel::fs {
+namespace aura::kernel::fs {
 
 namespace {
 
@@ -140,6 +140,21 @@ FsResult<std::uint64_t> DevFsNode::Read(std::uint64_t offset, void* destination,
 
     Leave();
     return result;
+}
+
+FsStatus DevFsNode::Sync() {
+    if (!IsBlock()) {
+        return {};
+    }
+    if (!Enter()) {
+        return lib::Err(FsError::NoDevice);
+    }
+    const auto flushed = m_block->Flush();
+    Leave();
+    if (flushed.IsError()) {
+        return lib::Err(FsError::IoError);
+    }
+    return {};
 }
 
 FsResult<std::uint64_t> DevFsNode::Write(std::uint64_t offset, const void* source,
@@ -555,4 +570,4 @@ DevFs& DeviceFileSystem() {
     return *g_devfs;
 }
 
-} // namespace kernel::fs
+} // namespace aura::kernel::fs

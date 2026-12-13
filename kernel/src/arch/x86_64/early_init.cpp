@@ -134,11 +134,11 @@ namespace {
 bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     // La console vient en premier : sans elle, aucune erreur détectée ensuite ne
     // serait rapportable.
-    // `kernel::Console::Init` et non `HAL::Console::Init` : la première ouvre les
+    // `aura::kernel::Console::Init` et non `HAL::Console::Init` : la première ouvre les
     // périphériques *et* met en service le moteur de terminal, sans lequel
     // l'écran texte ne recevrait rien. Les appeler séparément laisserait une
     // fenêtre où la console existe sans savoir décoder ce qu'on lui donne.
-    (void)kernel::Console::Init();
+    (void)aura::kernel::Console::Init();
     detail::ResetBootInfo();
     detail::MutableBootInfo().bootloader_name = "GRUB2 (Multiboot2)";
 

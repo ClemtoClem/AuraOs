@@ -6,7 +6,7 @@
 #include "memory/sync/lock_guard.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::Console {
+namespace aura::kernel::Console {
 
 namespace {
     memory::IrqSpinlock g_console_lock;
@@ -596,4 +596,4 @@ ConsoleResult<void> DrawFrame(std::uint16_t row, std::uint16_t column,
     return lib::Ok<void>{};
 }
 
-} /* namespace kernel::Console */
+} /* namespace aura::kernel::Console */

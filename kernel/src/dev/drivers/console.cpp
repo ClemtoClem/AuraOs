@@ -2,7 +2,7 @@
 
 #include "kernel/console.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 namespace {
 
@@ -56,4 +56,4 @@ DeviceResult<std::size_t> ConsoleStream::Write(lib::Span<const std::uint8_t> sou
     return lib::Ok(written);
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

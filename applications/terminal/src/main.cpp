@@ -1,266 +1,228 @@
 /**
  * @file main.cpp
- * @brief Application Terminal : shell Aura, copie et parametres d'affichage.
+ * @brief Application Terminal : shell Aura interactif.
+ *
+ * Bureau : barre d'outils avec libelles. Mobile : icones seules, le terminal
+ * occupe tout le reste. Le widget `TerminalView` fait l'edition, la
+ * coloration, la completion et l'aide ; l'application relie le tout au
+ * service de shell (IPC) : commandes envoyees par morceaux, reponses
+ * colorees (erreurs en rouge), ouverture de l'aide demandee par `help()`.
+ *
+ * Ctrl+Maj+C copie la selection (ou tout), Ctrl+Maj+V colle.
  */
 
-#include "app/application.hpp"
+#include "app/widget_application.hpp"
 
-#include <new>
-
-#include "config/settings.hpp"
 #include "runtime/clipboard.hpp"
+#include "runtime/shell_state.hpp"
 #include "service/protocol.hpp"
-#include "ui/factory.hpp"
+#include "sys/abi.hpp"
 #include "ui/terminal_view.hpp"
 
 namespace {
 
     namespace app = aura::app;
-    namespace config = aura::config;
-    namespace core = aura::core;
     namespace ui = aura::ui;
 
-    class TerminalApplication final : public app::Application {
+    class TerminalApplication final : public app::WidgetApp<16 * 1024> {
     public:
-        explicit TerminalApplication(app::Context& context)
-            : m_context(context), m_ui(m_arena, sizeof(m_arena), ui::Theme::Dark()) {
+        explicit TerminalApplication(app::Context& context) : WidgetApp(context) {
             m_terminal.SetPrompt("aura> ");
             m_terminal.SetSubmitCallback(&TerminalApplication::OnSubmit, this);
+            m_terminal.SetSecretCallback(&TerminalApplication::OnSecret, this);
             m_terminal.SetWrap(true);
-            m_terminal.WriteLine("AuraOS 0.2 - terminal applicatif");
-            m_terminal.WriteLine("Tapez help() pour la liste des commandes.");
-            m_terminal.WriteLine("Ctrl+Maj+C copie tout, Ctrl+Maj+V colle.");
+            aura::shell::CompletionSources sources;
+            sources.symbols = &TerminalApplication::ListSymbols;
+            sources.list_directory = &TerminalApplication::ListDirectory;
+            sources.context = this;
+            m_terminal.SetCompletionSources(sources);
+            m_terminal.WriteLine("AuraOS - terminal Aura Shell", ui::TextStyle::Heading);
+            m_terminal.WriteLine("help() ou F1 : aide   Tab : completion   run(\"f.aura\") : script",
+                                 ui::TextStyle::Dim);
+            m_terminal.WriteLine("Haut/Bas : historique   Maj+Entree : nouvelle ligne   Ctrl+C : annuler",
+                                 ui::TextStyle::Dim);
             m_terminal.WriteLine("");
             m_terminal.SetFocus(true);
-            config::SystemSettings settings;
-            (void)config::LoadSettings(settings);
-            m_theme = ui::Theme::Named(core::StringView{settings.theme});
-            m_ui.SetTheme(m_theme);
-            Build();
         }
 
-        void Draw(aura::gfx::Canvas& canvas) override;
-        bool OnEvent(const ui::Event& event) override;
-        void OnMessage(const kernel::proc::Message& message) override;
-        void OnTick(std::uint64_t uptime_ms) override;
+        void OnMessage(const aura::kernel::proc::Message& message) override;
+
+    protected:
+        void Build(ui::NodeBuilder& root) override;
+        bool OnShortcut(const ui::Event& event) override;
 
     private:
-        static void OnSubmit(void* context, core::StringView line) {
+        static void OnSubmit(void* context, aura::kernel::lib::StringView line) {
             static_cast<TerminalApplication*>(context)->Submit(line);
         }
+        static void OnSecret(void* context, aura::kernel::lib::StringView secret, bool cancelled) {
+            static_cast<TerminalApplication*>(context)->SendSecret(secret, cancelled);
+        }
+        static void OnCopy(void* context, ui::Widget&) {
+            static_cast<TerminalApplication*>(context)->CopyAll();
+        }
+        static void OnPaste(void* context, ui::Widget&) {
+            static_cast<TerminalApplication*>(context)->Paste();
+        }
+        static void OnWrap(void* context, ui::Widget&) {
+            auto* self = static_cast<TerminalApplication*>(context);
+            self->m_terminal.SetWrap(!self->m_terminal.Wrap());
+            self->RequestRebuild();
+        }
+        static void OnClear(void* context, ui::Widget&) {
+            auto* self = static_cast<TerminalApplication*>(context);
+            self->m_terminal.Clear();
+            self->Damage();
+        }
 
-        void Build();
-        void ApplyTheme();
-        void Submit(core::StringView line);
+        /// Completion : noms publies par la session du shell.
+        static void ListSymbols(void* context,
+                                void (*add)(void* add_context, aura::kernel::lib::StringView name, int kind),
+                                void* add_context) {
+            (void)context;
+            struct Forward {
+                void (*add)(void*, aura::kernel::lib::StringView, int);
+                void* context;
+            } forward{add, add_context};
+            aura::runtime::ShellSymbols::Shared().ForEach(
+                [](void* target, aura::kernel::lib::StringView name, aura::runtime::SymbolKind kind) {
+                    auto* state = static_cast<Forward*>(target);
+                    state->add(state->context, name, static_cast<int>(kind));
+                },
+                &forward);
+        }
+        /// Completion : entrees d'un repertoire (appel systeme, pas de VFS direct).
+        static bool ListDirectory(void* context, aura::kernel::lib::StringView directory, std::size_t index,
+                                  aura::kernel::lib::String& name, bool& is_directory) {
+            (void)context;
+            aura::kernel::sys::DirectoryRecord record;
+            const auto status = aura::kernel::sys::Invoke(
+                aura::kernel::sys::Number::DirectoryList,
+                aura::kernel::sys::Args::Of(reinterpret_cast<std::uintptr_t>(directory.Data()), directory.Size(),
+                                            index, reinterpret_cast<std::uintptr_t>(&record)));
+            if (!status.IsOk() || status.value == 0) return false;
+            name = aura::kernel::lib::String{aura::kernel::lib::StringView{record.name}};
+            is_directory = record.kind == 1;
+            return true;
+        }
+
+        void Submit(aura::kernel::lib::StringView line);
+        void EndOutputLine();
+        void SendSecret(aura::kernel::lib::StringView secret, bool cancelled);
         void CopyAll();
         void Paste();
-        void ToggleWrap();
-        static void OnCopy(void* context, ui::Widget&);
-        static void OnSettings(void* context, ui::Widget&);
 
-        app::Context& m_context;
         ui::TerminalView m_terminal;
-        ui::Theme m_theme = ui::Theme::Dark();
-        std::uint64_t m_last_theme = 0;
-        bool m_settings_open = false;
-        alignas(16) unsigned char m_arena[32 * 1024]{};
-        ui::Ui m_ui;
-        ui::Widget* m_root_widget = nullptr;
-        ui::Widget* m_header_widget = nullptr;
-        ui::Widget* m_wrap_widget = nullptr;
     };
 
-} /* namespace */
-
-namespace {
-
-    constexpr std::int32_t TOOLBAR_HEIGHT = 34;
-    constexpr std::int32_t BUTTON_WIDTH = 104;
-
-} /* namespace */
-
-void TerminalApplication::Build() {
-    ui::NodeBuilder root = ui::Box()
-                               .Background(m_theme.palette.background)
-                               .Ref(m_root_widget);
-    root.Add(ui::Row()
-        .Padding(8)
-        .Gap(8)
-        .Background(m_theme.palette.surface)
-        .Ref(m_header_widget)
-        .Children({
-            ui::factory::Text("Terminal").Grow(1),
-            ui::factory::Text("retour ligne : oui")
-                .Ref(m_wrap_widget)
-                .Margin(4),
-            ui::factory::Button("Copier tout")
-                .OnClick(&TerminalApplication::OnCopy, this),
-            ui::factory::Button("Parametres")
-                .OnClick(&TerminalApplication::OnSettings, this),
+    void TerminalApplication::Build(ui::NodeBuilder& root) {
+        ui::NodeBuilder wrap = Tool(ui::Glyph::Wrap, "Retour ligne", &TerminalApplication::OnWrap, this);
+        if (m_terminal.Wrap()) wrap.Primary();
+        root.Add(Toolbar().Children({
+            Title(Compact() ? "Terminal" : "Terminal Aura").Grow(1),
+            Tool(ui::Glyph::Copy, "Copier tout", &TerminalApplication::OnCopy, this),
+            Tool(ui::Glyph::Paste, "Coller", &TerminalApplication::OnPaste, this),
+            wrap,
+            Tool(ui::Glyph::Trash, "Effacer", &TerminalApplication::OnClear, this),
         }));
-    root.Add(ui::NodeBuilder(m_terminal, m_ui).Grow(1));
-    m_ui.Root(root);
-}
-
-void TerminalApplication::ApplyTheme() {
-    m_ui.SetTheme(m_theme);
-    if (m_root_widget != nullptr) m_root_widget->SetBackground(m_theme.palette.background);
-    if (m_header_widget != nullptr) m_header_widget->SetBackground(m_theme.palette.surface);
-    if (m_root_widget != nullptr) m_root_widget->InvalidateLayout();
-}
-
-void TerminalApplication::ToggleWrap() {
-    m_terminal.SetWrap(!m_terminal.Wrap());
-    if (m_wrap_widget != nullptr) {
-        static_cast<ui::Label*>(m_wrap_widget)->SetText(
-            m_terminal.Wrap() ? "retour ligne : oui" : "retour ligne : non");
-        m_wrap_widget->InvalidateLayout();
+        root.Add(ui::NodeBuilder(m_terminal, m_ui).Grow(1));
+        m_terminal.SetFocus(true);
     }
-    m_context.Damage();
-}
 
-void TerminalApplication::OnCopy(void* context, ui::Widget&) {
-    static_cast<TerminalApplication*>(context)->CopyAll();
-}
-
-void TerminalApplication::OnSettings(void* context, ui::Widget&) {
-    auto* application = static_cast<TerminalApplication*>(context);
-    application->m_settings_open = !application->m_settings_open;
-    application->m_context.Damage();
-}
-
-void TerminalApplication::Submit(core::StringView line) {
-    core::BasicText<256> command;
-    command.Assign(line);
-    kernel::proc::Message message;
-    message.kind = kernel::proc::MessageKind::Command;
-    message.SetText(command.CStr());
-    if (!m_context.SendShell(message)) {
-        m_terminal.WriteLine("");
-        m_terminal.WriteLine("terminal : shell indisponible");
-        return;
+    void TerminalApplication::Submit(aura::kernel::lib::StringView line) {
+        // Commande interactive : le shell pourra demander un mot de passe.
+        // Plus longue qu'un message, elle part en morceaux SHELL_PARTIAL.
+        std::size_t offset = 0;
+        bool sent = true;
+        do {
+            const std::size_t length = aura::service::NextCommandChunk(line, offset);
+            const bool last = offset + length >= line.Size();
+            sent = m_context.SendShell(aura::service::MakeCommandPart(line.Sub(offset, length), true, last));
+            offset += length;
+            if (last || length == 0) break;
+        } while (sent);
+        if (!sent) {
+            m_terminal.WriteLine("terminal : shell indisponible", ui::TextStyle::Error);
+            return;
+        }
+        m_terminal.SetBusy(true);
+        Damage();
     }
-    m_terminal.SetBusy(true);
-    m_context.Damage();
-}
 
-void TerminalApplication::CopyAll() {
-    core::Text text;
-    m_terminal.CopyText(text);
-    aura::runtime::Clipboard::Shared().Set(text.View());
-}
-
-void TerminalApplication::Paste() {
-    const core::StringView text = aura::runtime::Clipboard::Shared().Get();
-    if (!text.Empty()) m_terminal.AppendInput(text);
-}
-
-void TerminalApplication::OnTick(std::uint64_t uptime_ms) {
-    if (uptime_ms - m_last_theme < 1000) return;
-    m_last_theme = uptime_ms;
-    config::SystemSettings settings;
-    if (!config::LoadSettings(settings)) return;
-    const ui::Theme theme =
-        ui::Theme::Named(core::StringView{settings.theme});
-    if (theme.palette.background != m_theme.palette.background) {
-        m_theme = theme;
-        ApplyTheme();
-        m_context.Damage();
+    void TerminalApplication::EndOutputLine() {
+        const std::size_t lines = m_terminal.LineCount();
+        if (lines != 0 && !m_terminal.Line(lines - 1).Empty()) m_terminal.Write("\n");
     }
-}
 
-void TerminalApplication::Draw(aura::gfx::Canvas& canvas) {
-    const ui::Theme& theme = m_theme;
-    const std::int32_t width = m_context.Width();
-    const std::int32_t height = m_context.Height();
-    canvas.Clear(theme.palette.background);
-    m_ui.Render(canvas);
-    if (!m_settings_open) return;
-    const std::int32_t header_bottom =
-        m_header_widget != nullptr ? m_header_widget->Bounds().Bottom() : 46;
-    const aura::gfx::Rect<std::int32_t> panel{width - 260, header_bottom + 8, 244, 64};
-    canvas.FillRectBlend(
-        aura::gfx::Rect<std::int32_t>{panel.x + 4, panel.y + 4, panel.width,
-                                      panel.height},
-        theme.palette.shadow);
-    canvas.FillRoundedRect(panel, 8, theme.palette.surface);
-    canvas.DrawRoundedRect(panel, 8, theme.palette.border);
-    canvas.FillRect(
-        aura::gfx::Rect<std::int32_t>{panel.x + 12, panel.y + 12, 12, 12},
-        m_terminal.Wrap() ? theme.palette.accent : theme.palette.surface_alt);
-    canvas.DrawText(panel.x + 32, panel.y + 10, "Retour a la ligne",
-                    theme.palette.text);
-    canvas.DrawText(panel.x + 12, panel.y + 38, "Cliquer pour basculer",
-                    theme.palette.text_dim);
-    (void)height;
-}
+    void TerminalApplication::SendSecret(aura::kernel::lib::StringView secret, bool cancelled) {
+        aura::kernel::proc::Message message = aura::service::MakeSecretMessage(secret, cancelled);
+        const bool sent = m_context.SendShell(message);
+        // La copie locale du message ne survit pas a l'envoi.
+        volatile char* text = message.text;
+        for (std::size_t index = 0; index < aura::kernel::proc::MESSAGE_TEXT; ++index) text[index] = 0;
+        if (!sent) m_terminal.WriteLine("terminal : shell indisponible");
+        m_terminal.SetBusy(sent);
+        Damage();
+    }
 
-bool TerminalApplication::OnEvent(const ui::Event& event) {
-    if (event.type == ui::EventType::KeyDown && event.control && event.shift) {
-        if (event.codepoint == 'C' || event.codepoint == 'c') {
+    void TerminalApplication::CopyAll() {
+        // La selection si elle existe (journal ou saisie), sinon tout.
+        aura::kernel::lib::String text;
+        if (!m_terminal.CopySelection(text)) m_terminal.CopyText(text);
+        aura::runtime::Clipboard::Shared().Set(text.View());
+    }
+
+    void TerminalApplication::Paste() {
+        const aura::kernel::lib::StringView text = aura::runtime::Clipboard::Shared().Get();
+        if (!text.Empty()) m_terminal.AppendInput(text);
+        Damage();
+    }
+
+    bool TerminalApplication::OnShortcut(const ui::Event& event) {
+        if (!event.control || !event.shift) return false;
+        if (event.key == static_cast<std::uint32_t>('c')) {
             CopyAll();
             return true;
         }
-        if (event.codepoint == 'V' || event.codepoint == 'v') {
+        if (event.key == static_cast<std::uint32_t>('v')) {
             Paste();
             return true;
         }
+        return false;
     }
 
-    const std::int32_t width = m_context.Width();
-    const std::int32_t header_bottom =
-        m_header_widget != nullptr ? m_header_widget->Bounds().Bottom() : 46;
-    const aura::gfx::Rect<std::int32_t> panel{width - 260, header_bottom + 8, 244, 64};
-    if (m_settings_open && event.type == ui::EventType::MouseDown) {
-        if (panel.Contains(event.position)) {
-            if (event.position.y < panel.y + 30) ToggleWrap();
-            return true;
+    void TerminalApplication::OnMessage(const aura::kernel::proc::Message& message) {
+        if (message.kind != aura::kernel::proc::MessageKind::Response) return;
+        if ((message.b & aura::service::SHELL_SECRET) != 0) {
+            // Invite de mot de passe : le texte est l'explication, la ligne
+            // de saisie devient masquee.
+            m_terminal.Write(aura::kernel::lib::StringView{message.text});
+            m_terminal.SetBusy(false);
+            m_terminal.BeginSecret("mot de passe> ");
+            Damage();
+            return;
         }
-        m_settings_open = false;
-        m_context.Damage();
-        return true;
-    }
-
-    const bool handled = m_ui.Handle(event);
-    if (handled) m_context.Damage();
-    return handled;
-}
-
-void TerminalApplication::OnMessage(const kernel::proc::Message& message) {
-    if (message.kind == kernel::proc::MessageKind::AppEvent) {
-        m_context.Resize(static_cast<std::int32_t>(message.a),
-                         static_cast<std::int32_t>(message.b));
-        m_context.Damage();
-    } else if (message.kind == kernel::proc::MessageKind::Response) {
-        if ((message.b & aura::service::SHELL_CLEAR) != 0) {
-            m_terminal.Clear();
+        if ((message.b & aura::service::SHELL_HELP) != 0) {
+            // help() : le navigateur d'aide s'ouvre ; la reponse finale suit.
+            m_terminal.OpenHelp(aura::kernel::lib::StringView{message.text});
+            Damage();
+            return;
         }
-        m_terminal.Write(core::StringView{message.text});
+        // Reponse ordinaire pendant une invite : le shell a abandonne
+        // l'attente (delai depasse) ; la saisie masquee se ferme.
+        if (m_terminal.SecretMode()) m_terminal.AbortSecret();
+        if ((message.b & aura::service::SHELL_CLEAR) != 0) m_terminal.Clear();
+        const bool error = (message.b & aura::service::SHELL_ERROR) != 0;
+        m_terminal.Write(aura::kernel::lib::StringView{message.text},
+                         error ? ui::TextStyle::Error : ui::TextStyle::Normal);
         if ((message.b & aura::service::SHELL_FINAL) != 0) {
             m_terminal.SetBusy(false);
-            m_terminal.WriteLine("");
+            EndOutputLine();
         }
-        m_context.Damage();
-    } else if (message.kind == kernel::proc::MessageKind::AppClose) {
-        m_context.RequestClose();
-    }
-}
-
-namespace {
-
-    void TerminalMain(app::Context& context) {
-        alignas(TerminalApplication) static unsigned char storage[
-            sizeof(TerminalApplication)]{};
-        auto* application = new (static_cast<void*>(storage)) TerminalApplication(context);
-        app::Run(context, *application);
+        Damage();
     }
 
 } /* namespace */
 
-APP_REGISTER(terminal) = {
-    "terminal",
-    "Terminal",
-    "Terminal Aura : shell, copie, retour a la ligne",
-    "",
-    &TerminalMain,
-};
+AURA_APPLICATION(terminal, "Terminal", "Shell Aura : commandes, scripts, copie", "",
+                 TerminalApplication);

@@ -35,7 +35,7 @@
 
 #include <cstddef>
 
-namespace kernel::lib::storage {
+namespace aura::kernel::lib::storage {
 
     /**
      * @brief Alloue un bloc, ou arrete le noyau.
@@ -72,4 +72,4 @@ namespace kernel::lib::storage {
     [[nodiscard]] std::size_t ByteSize(std::size_t count, std::size_t element_size,
                                        const char* what);
 
-} /* namespace kernel::lib::storage */
+} /* namespace aura::kernel::lib::storage */

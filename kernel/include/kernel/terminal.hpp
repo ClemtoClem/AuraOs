@@ -48,7 +48,7 @@
 #include "hal/console.hpp"
 #include "kernel/console_error.hpp"
 
-namespace kernel::Terminal {
+namespace aura::kernel::Terminal {
 
     using Color = HAL::Console::Color;
 
@@ -94,4 +94,4 @@ namespace kernel::Terminal {
     void SetColor(Color foreground, Color background);
     /// Retenir la dernière erreur d'un chemin qui ne la rend pas.
     void NoteError(ConsoleError error);
-} /* namespace kernel::Terminal */
+} /* namespace aura::kernel::Terminal */

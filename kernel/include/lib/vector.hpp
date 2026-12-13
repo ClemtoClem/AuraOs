@@ -37,7 +37,7 @@
 #include "lib/contract.hpp"
 #include "lib/storage.hpp"
 
-namespace kernel::lib {
+namespace aura::kernel::lib {
 
 template <typename T>
 class Vector {
@@ -249,4 +249,4 @@ private:
     std::size_t m_capacity = 0;
 };
 
-} /* namespace kernel::lib */
+} /* namespace aura::kernel::lib */

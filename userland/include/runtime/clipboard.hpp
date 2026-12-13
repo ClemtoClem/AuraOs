@@ -11,7 +11,7 @@
 
 #include <cstddef>
 
-#include "core/text.hpp"
+#include "lib/text.hpp"
 
 namespace aura::runtime {
 
@@ -22,13 +22,13 @@ namespace aura::runtime {
 
         static Clipboard& Shared();
 
-        void Set(core::StringView text);
-        [[nodiscard]] core::StringView Get() const { return m_text.View(); }
+        void Set(aura::kernel::lib::StringView text);
+        [[nodiscard]] aura::kernel::lib::StringView Get() const { return m_text.View(); }
         [[nodiscard]] bool Empty() const { return m_text.Empty(); }
         void Clear() { m_text.Clear(); }
 
     private:
-        core::BasicText<CAPACITY> m_text{};
+        aura::kernel::lib::BasicText<CAPACITY> m_text{};
     };
 
 } /* namespace aura::runtime */

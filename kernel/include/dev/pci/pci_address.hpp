@@ -26,7 +26,7 @@
 
 #include <cstdint>
 
-namespace kernel::pci {
+namespace aura::kernel::pci {
 
     // Réponse du bus quand personne ne répond. Ce n'est pas un identifiant.
     inline constexpr std::uint16_t INVALID_VENDOR = 0xFFFF;
@@ -166,4 +166,4 @@ namespace kernel::pci {
     [[nodiscard]] const char* VendorName(std::uint16_t vendor);
 
 }
- // namespace kernel::pci
+ // namespace aura::kernel::pci

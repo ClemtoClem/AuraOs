@@ -3,7 +3,7 @@
 #include <cstdint>
 #include "kernel/memory.hpp"
 
-namespace kernel::lib {
+namespace aura::kernel::lib {
 
 /**
  * @brief Objet tampon (buffer) transmis au code de l'application.
@@ -171,4 +171,4 @@ public:
     }    
 };
 
-} /* namespace kernel::lib */
+} /* namespace aura::kernel::lib */

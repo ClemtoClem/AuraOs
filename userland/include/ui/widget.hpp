@@ -16,7 +16,7 @@
 
 #include <cstdint>
 
-#include "core/text.hpp"
+#include "lib/text.hpp"
 #include "gfx/canvas.hpp"
 #include "gfx/geometry.hpp"
 #include "ui/css.hpp"
@@ -277,8 +277,8 @@ namespace aura::ui {
         }
 
         // --- Nom et style communs ---
-        void SetName(core::StringView name) { m_name.Assign(name); }
-        [[nodiscard]] core::StringView Name() const { return m_name.View(); }
+        void SetName(aura::kernel::lib::StringView name) { m_name.Assign(name); }
+        [[nodiscard]] aura::kernel::lib::StringView Name() const { return m_name.View(); }
         [[nodiscard]] const WidgetStyle& Style() const { return m_style; }
         [[nodiscard]] WidgetStyle& MutableStyle() { return m_style; }
         void SetStyle(const WidgetStyle& style) { m_style = style; }
@@ -342,6 +342,16 @@ namespace aura::ui {
             return m_bounds.Inset(m_style.padding);
         }
 
+        /// Couleur de premier plan demandee explicitement, sinon `fallback`
+        /// (en general une couleur du theme courant). La valeur par defaut du
+        /// style est celle du theme sombre : l'utiliser telle quelle rendait
+        /// le texte illisible en theme clair.
+        [[nodiscard]] gfx::Color ForegroundOr(gfx::Color fallback) const {
+            return (m_style.flags & static_cast<std::uint64_t>(StyleFlag::Foreground)) != 0
+                       ? m_style.foreground
+                       : fallback;
+        }
+
         void PaintBackground(gfx::Canvas& canvas, const Theme& theme) const {
             if (m_style.shadow.enabled && !m_bounds.Empty()) {
                 gfx::Color shadow = m_style.shadow.color;
@@ -399,7 +409,7 @@ namespace aura::ui {
         bool m_focused = false;
         bool m_layout_dirty = true;
         std::uint32_t m_identifier = 0;
-        core::BasicText<48> m_name{};
+        aura::kernel::lib::BasicText<48> m_name{};
         Action m_on_click = nullptr;
         void* m_click_context = nullptr;
         Action m_on_change = nullptr;

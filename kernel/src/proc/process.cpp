@@ -5,7 +5,7 @@
 #include "memory/sync/lock_guard.hpp"
 #include "sched/runtime.hpp"
 
-namespace kernel::proc {
+namespace aura::kernel::proc {
 
 constinit ProcessManager g_manager;
 
@@ -186,38 +186,85 @@ void Process::TakeSnapshot(Snapshot& snapshot) const {
     snapshot.mailbox = m_mailbox.Count();
 }
 
+bool Process::IsReapable() const {
+    if (m_state == ProcessState::Free) {
+        return false;
+    }
+    // Un processus sans fil enregistré n'a pas encore été lancé : le
+    // démarrage peut encore échouer et libérer l'emplacement lui-même.
+    if (!m_thread_id.IsValid()) {
+        return false;
+    }
+    return sched::IsThreadFinished(m_thread_id);
+}
+
+void Process::Reclaim() {
+    m_id = Pid{};
+    m_name[0] = '\0';
+    m_state = ProcessState::Free;
+    m_stop = false;
+    m_exit_code = 0;
+    m_entry = nullptr;
+    m_argument = nullptr;
+    m_thread_id = sched::ThreadId{};
+    m_task_class = sched::TaskClass::Other;
+    m_mailbox.Clear();
+    // Un processus correct détache ses mémoires partagées avant de sortir.
+    // On ne garde jamais une référence au-delà de son emplacement : la table
+    // ne doit pas prolonger la vie d'un objet que son propriétaire a libéré.
+    {
+        const memory::LockGuard guard(m_shared_lock);
+        m_shared_count = 0;
+    }
+}
+
 Process* ProcessManager::Start(const char* name, Entry entry, void* argument,
                                sched::Priority priority) {
     Pid::ValueType pid = 0;
     Process* slot = nullptr;
+    bool retried = false;
 
-    {
-        const memory::LockGuard guard(m_lock);
+    for (;;) {
+        {
+            const memory::LockGuard guard(m_lock);
 
-        for (Process& candidate : m_processes) {
-            if (candidate.m_state == ProcessState::Free) {
-                slot = &candidate;
+            for (Process& candidate : m_processes) {
+                if (candidate.m_state == ProcessState::Free) {
+                    slot = &candidate;
+                    break;
+                }
+            }
+            if (slot != nullptr) {
+                pid = m_next_pid++;
+                if (pid == 0) {
+                    pid = m_next_pid++;
+                }
+
+                slot->m_id = Pid{pid};
+                slot->m_state = ProcessState::Starting;
+                slot->m_stop = false;
+                slot->m_exit_code = 0;
+                slot->m_entry = entry;
+                slot->m_argument = argument;
+                slot->m_thread_id = sched::ThreadId{};
+                slot->m_task_class = sched::TaskClass::Service;
+                slot->m_mailbox.Clear();
+                {
+                    const memory::LockGuard shared_guard(slot->m_shared_lock);
+                    slot->m_shared_count = 0;
+                }
+                CopyName(slot->m_name, name);
                 break;
             }
         }
-        if (slot == nullptr) {
+
+        // Table pleine : les emplacements dont le fil est terminé peuvent
+        // être rendus. On ne force jamais la reprise d'un processus vivant.
+        if (retried) {
             return nullptr;
         }
-
-        pid = m_next_pid++;
-        if (pid == 0) {
-            pid = m_next_pid++;
-        }
-
-        slot->m_id = Pid{pid};
-        slot->m_state = ProcessState::Starting;
-        slot->m_stop = false;
-        slot->m_exit_code = 0;
-        slot->m_entry = entry;
-        slot->m_argument = argument;
-        slot->m_thread = nullptr;
-        CopyName(slot->m_name, name);
-        slot->m_mailbox.Clear();
+        retried = true;
+        (void)Reap();
     }
 
     const auto thread = sched::Spawn(&RunProcessTrampoline, slot, slot->m_name,
@@ -226,12 +273,14 @@ Process* ProcessManager::Start(const char* name, Entry entry, void* argument,
         const memory::LockGuard guard(m_lock);
         slot->m_state = ProcessState::Free;
         slot->m_id = Pid{};
+        slot->m_thread_id = sched::ThreadId{};
+        slot->m_task_class = sched::TaskClass::Other;
         return nullptr;
     }
 
     {
         const memory::LockGuard guard(m_lock);
-        slot->m_thread = thread.Unwrap().Get();
+        slot->m_thread_id = thread.Unwrap()->Id();
     }
     return slot;
 }
@@ -272,11 +321,12 @@ Process* ProcessManager::Current() {
     if (thread == nullptr) {
         return nullptr;
     }
+    const sched::ThreadId id = thread->Id();
 
     const memory::LockGuard guard(m_lock);
     for (Process& candidate : m_processes) {
         if (candidate.m_state != ProcessState::Free &&
-            candidate.m_thread == thread) {
+            candidate.m_thread_id == id) {
             return &candidate;
         }
     }
@@ -358,37 +408,61 @@ std::size_t ProcessManager::Count() const {
 }
 
 Process* ProcessManager::At(std::size_t index) {
-    if (index >= MAX_PROCESSES) {
-        return nullptr;
-    }
     const memory::LockGuard guard(m_lock);
-    if (m_processes[index].m_state == ProcessState::Free) {
-        return nullptr;
+    for (Process& candidate : m_processes) {
+        if (candidate.m_state == ProcessState::Free ||
+            candidate.m_state == ProcessState::Exited ||
+            candidate.m_state == ProcessState::Failed) {
+            continue;
+        }
+        if (index == 0) {
+            return &candidate;
+        }
+        --index;
     }
-    return &m_processes[index];
+    return nullptr;
 }
 
 const Process* ProcessManager::At(std::size_t index) const {
-    if (index >= MAX_PROCESSES) {
-        return nullptr;
-    }
     const memory::LockGuard guard(m_lock);
-    if (m_processes[index].m_state == ProcessState::Free) {
-        return nullptr;
+    for (const Process& candidate : m_processes) {
+        if (candidate.m_state == ProcessState::Free ||
+            candidate.m_state == ProcessState::Exited ||
+            candidate.m_state == ProcessState::Failed) {
+            continue;
+        }
+        if (index == 0) {
+            return &candidate;
+        }
+        --index;
     }
-    return &m_processes[index];
+    return nullptr;
 }
 
-void ProcessManager::Reap() {
-    const memory::LockGuard guard(m_lock);
-    for (Process& process : m_processes) {
-        if (process.m_state == ProcessState::Exited ||
-            process.m_state == ProcessState::Failed) {
-            // L'emplacement reste lisible par le shell : c'est un journal de
-            // ce qui a tourne. Une politique de recyclage viendra quand les
-            // applications pourront en creer a la demande.
+std::size_t ProcessManager::Reap() {
+    std::size_t reaped = 0;
+    {
+        const memory::LockGuard guard(m_lock);
+        for (Process& process : m_processes) {
+            if (!process.IsReapable()) {
+                continue;
+            }
+            // L'emplacement est réutilisable : le fil s'est arrêté et ne
+            // touchera plus ni sa pile, ni sa boîte aux lettres. Le statut
+            // de sortie a déjà été observé par `init` au tour précédent.
+            process.Reclaim();
+            ++reaped;
         }
     }
+
+    // Une fois la table des processus nettoyée, les piles des fils terminés
+    // peuvent être rendues au gestionnaire physique. `sched::Reap` refuse de
+    // toucher un fil qui n'est pas `Terminated`, donc le fil courant et les
+    // services vivants ne risquent rien.
+    if (reaped != 0) {
+        (void)sched::Reap();
+    }
+    return reaped;
 }
 
 ProcessManager& Processes() {
@@ -405,4 +479,4 @@ Process* CurrentProcess() {
     return Processes().Current();
 }
 
-} /* namespace kernel::proc */
+} /* namespace aura::kernel::proc */

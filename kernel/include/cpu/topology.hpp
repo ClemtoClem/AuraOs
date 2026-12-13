@@ -36,7 +36,7 @@
 #include "hal/boot_info.hpp"
 #include "lib/option.hpp"
 
-namespace kernel {
+namespace aura::kernel {
 
     /// Nombre maximal de processeurs pris en charge par cette compilation.
     inline constexpr std::size_t MAX_CPUS = HAL::MAX_PROCESSORS;
@@ -97,4 +97,4 @@ namespace kernel {
     /// Instance unique du registre, en mémoire statique.
     CpuTopology& Topology();
 
-} /* namespace kernel */
+} /* namespace aura::kernel */

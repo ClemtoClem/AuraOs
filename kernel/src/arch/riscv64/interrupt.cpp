@@ -162,7 +162,7 @@ void EndOfInterrupt(std::uint32_t irq) {
 
 extern "C" void riscv64_TrapDispatch(riscv64::Registers* registers) {
     using namespace HAL::Interrupt;
-    ::kernel::cpu::NoteInterrupt();
+    ::aura::kernel::cpu::NoteInterrupt();
 
     const std::uint64_t scause = registers->scause;
     const std::uint64_t cause  = riscv64::CauseCode(scause);
@@ -191,7 +191,7 @@ extern "C" void riscv64_TrapDispatch(riscv64::Registers* registers) {
             }
 
             // File du PLIC vidée : point de bascule sûr si un tick l'a demandé.
-            kernel::sched::OnInterruptReturn();
+            aura::kernel::sched::OnInterruptReturn();
             return;
         }
 
@@ -204,7 +204,7 @@ extern "C" void riscv64_TrapDispatch(riscv64::Registers* registers) {
                 handler(BuildFrame(registers, vector));
 
                 // Retour de cause locale (dont la minuterie) : point de bascule.
-                kernel::sched::OnInterruptReturn();
+                aura::kernel::sched::OnInterruptReturn();
                 return;
             }
         }
@@ -226,5 +226,5 @@ extern "C" void riscv64_TrapDispatch(riscv64::Registers* registers) {
         }
     }
 
-    kernel::PanicFrame(ExceptionName(cause), BuildFrame(registers, vector));
+    aura::kernel::PanicFrame(ExceptionName(cause), BuildFrame(registers, vector));
 }

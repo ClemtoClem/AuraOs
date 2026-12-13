@@ -15,7 +15,7 @@
 
 #include <cstdint>
 
-#include "core/text.hpp"
+#include "lib/text.hpp"
 #include "gfx/geometry.hpp"
 #include "ui/theme.hpp"
 #include "ui/widget.hpp"
@@ -30,7 +30,7 @@ namespace aura::ui {
         Builder(Widget& widget, const Theme& theme) : m_widget(widget), m_theme(theme) {}
         virtual ~Builder() = default;
 
-        Builder& Name(core::StringView name) {
+        Builder& Name(aura::kernel::lib::StringView name) {
             m_widget.SetName(name);
             return *this;
         }

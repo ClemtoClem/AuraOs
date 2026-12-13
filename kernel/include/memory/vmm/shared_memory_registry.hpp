@@ -26,7 +26,7 @@
 #include "memory/core/memory_error.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     class SharedMemory;
 
@@ -77,4 +77,4 @@ namespace kernel::memory {
     /// Registre du noyau. Utilisable avant le tas.
     [[nodiscard]] SharedMemoryRegistry& SharedMemoryNames();
 
-} // namespace kernel::memory
+} // namespace aura::kernel::memory

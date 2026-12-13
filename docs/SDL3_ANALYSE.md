@@ -43,7 +43,7 @@ device GPU et une swapchain.
 - `userland/include/gfx/math3d.hpp` + `src/gfx/math3d.cpp` : maths fixes.
 - `userland/include/gfx/rasterizer3d.hpp` + `src/gfx/rasterizer3d.cpp` : 3D.
 - `userland/include/ui/layout.hpp` : hôte de layout dynamique.
-- `userland/src/ui/widgets.cpp` : flex, marges, min/max.
+- `userland/src/ui/widgets/container.cpp` : flex, marges, min/max.
 
 ## 4. Étapes restantes
 

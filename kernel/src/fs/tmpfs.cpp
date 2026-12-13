@@ -3,7 +3,7 @@
 #include "kernel/memory.hpp"
 #include "memory/vmm/page_table.hpp"
 
-namespace kernel::fs {
+namespace aura::kernel::fs {
 
 namespace {
 
@@ -346,6 +346,79 @@ FsStatus TmpfsNode::Unlink(lib::StringView name) {
     return {};
 }
 
+FsStatus TmpfsNode::Rename(lib::StringView name, Inode& target, lib::StringView new_name) {
+    if (!IsDirectory() || !target.IsDirectory()) {
+        return lib::Err(FsError::NotADirectory);
+    }
+    if (&target.Owner() != static_cast<FileSystem*>(m_owner)) {
+        return lib::Err(FsError::NotSupported);
+    }
+    if (new_name.IsEmpty() || new_name.GetLength() > MAX_NAME) {
+        return lib::Err(FsError::InvalidPath);
+    }
+    auto& destination = static_cast<TmpfsNode&>(target);
+    Entry* source = FindEntry(name);
+    if (source == nullptr) {
+        return lib::Err(FsError::NotFound);
+    }
+    TmpfsNode* moved = source->node;
+    if (&destination == this && name == new_name) {
+        return {};
+    }
+    // Un répertoire ne peut pas être déplacé sous lui-même : il deviendrait
+    // inaccessible depuis la racine. Ici on se contente de refuser tout
+    // déplacement de répertoire vers un autre parent, le seul cas utile étant
+    // le renommage de fichiers (écriture atomique).
+    if (moved->IsDirectory() && &destination != this) {
+        return lib::Err(FsError::NotSupported);
+    }
+
+    Entry* existing = destination.FindEntry(new_name);
+    if (existing != nullptr) {
+        TmpfsNode* replaced = existing->node;
+        if (replaced->IsDirectory() != moved->IsDirectory()) {
+            return lib::Err(moved->IsDirectory() ? FsError::NotADirectory : FsError::IsADirectory);
+        }
+        if (replaced->IsDirectory()) {
+            for (const Entry& child : replaced->m_entries) {
+                if (child.IsUsed()) {
+                    return lib::Err(FsError::NotEmpty);
+                }
+            }
+        }
+        // Le nom remplacé désigne désormais le nœud déplacé : aucune fenêtre
+        // pendant laquelle il n'existerait pas.
+        existing->node = moved;
+        *source = Entry{};
+        replaced->RemoveLink();
+        if (replaced->Links() == 0 && replaced->References() == 0) {
+            m_owner->DestroyNode(*replaced);
+        }
+        return {};
+    }
+
+    Entry* free_slot = nullptr;
+    for (Entry& entry : destination.m_entries) {
+        if (!entry.IsUsed()) {
+            free_slot = &entry;
+            break;
+        }
+    }
+    if (free_slot == nullptr) {
+        return lib::Err(FsError::NoSpace);
+    }
+    for (std::size_t index = 0; index < new_name.GetLength(); ++index) {
+        free_slot->name[index] = new_name[index];
+    }
+    free_slot->name[new_name.GetLength()] = '\0';
+    free_slot->length                     = new_name.GetLength();
+    free_slot->node                       = moved;
+    if (free_slot != source) {
+        *source = Entry{};
+    }
+    return {};
+}
+
 lib::Option<DirectoryEntry> TmpfsNode::ReadDir(std::size_t index) {
     if (!IsDirectory()) {
         return lib::NONE;
@@ -442,4 +515,4 @@ void Tmpfs::Destroy(Inode& node) {
     DestroyNode(static_cast<TmpfsNode&>(node));
 }
 
-} /* namespace kernel::fs */
+} /* namespace aura::kernel::fs */

@@ -22,7 +22,7 @@
 #include "sched/thread.hpp"
 #include "sched/types.hpp"
 
-namespace kernel::sched {
+namespace aura::kernel::sched {
 
     /**
      * @brief Ce qu'une politique d'ordonnancement doit savoir faire.
@@ -111,4 +111,4 @@ namespace kernel::sched {
                   "PriorityRoundRobin doit satisfaire le contrat qu'elle incarne.");
 
 }
- // namespace kernel::sched
+ // namespace aura::kernel::sched

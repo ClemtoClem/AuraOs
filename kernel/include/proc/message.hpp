@@ -19,10 +19,10 @@
 
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::proc {
+namespace aura::kernel::proc {
 
     inline constexpr std::size_t MESSAGE_TEXT = 256;
-    inline constexpr std::size_t MAILBOX_CAPACITY = 16;
+    inline constexpr std::size_t MAILBOX_CAPACITY = 32;
 
     /// Types communs. Le userland peut en definir d'autres : le noyau ne les
     /// interprete jamais, il les transporte.
@@ -89,4 +89,4 @@ namespace kernel::proc {
         std::size_t m_count = 0;
     };
 
-} /* namespace kernel::proc */
+} /* namespace aura::kernel::proc */

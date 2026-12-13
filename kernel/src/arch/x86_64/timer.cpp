@@ -30,7 +30,7 @@ namespace {
      * d'autres écritures, et il se compile vers la même instruction qu'une
      * lecture ordinaire.
      */
-    kernel::memory::Atomic<std::uint64_t> g_ticks{0};
+    aura::kernel::memory::Atomic<std::uint64_t> g_ticks{0};
     std::uint32_t                         g_frequency = 0;
     TickHandler                           g_handler   = nullptr;
 
@@ -86,11 +86,11 @@ namespace {
      * timer est celle du bus, commune à toute la puce. Zéro tant que la mesure
      * n'a pas eu lieu.
      */
-    kernel::memory::Atomic<std::uint32_t> g_apic_count{0};
+    aura::kernel::memory::Atomic<std::uint32_t> g_apic_count{0};
 
     /// @returns `true` si le cœur courant est celui qui a exécuté `Init`.
     [[nodiscard]] bool IsBootCpu() {
-        return kernel::Topology().Current().IsBootCpu();
+        return aura::kernel::Topology().Current().IsBootCpu();
     }
 
     /**
@@ -203,10 +203,10 @@ namespace {
      * PIC est acquitté par le répartiteur, ce vecteur étant une ligne matérielle.
      */
     void OnTickPit(const Interrupt::Frame&) {
-        g_ticks.FetchAdd(1, kernel::memory::MemoryOrder::Relaxed);
+        g_ticks.FetchAdd(1, aura::kernel::memory::MemoryOrder::Relaxed);
 
         if (TickHandler handler = g_handler; handler != nullptr) {
-            handler(g_ticks.Load(kernel::memory::MemoryOrder::Relaxed));
+            handler(g_ticks.Load(aura::kernel::memory::MemoryOrder::Relaxed));
         }
         if (LocalTickHandler local = g_local_handler; local != nullptr) {
             local();
@@ -222,7 +222,7 @@ bool Init(std::uint32_t frequency_hz) {
     }
 
     g_frequency = effective;
-    g_ticks.Store(0, kernel::memory::MemoryOrder::Relaxed);
+    g_ticks.Store(0, aura::kernel::memory::MemoryOrder::Relaxed);
 
     // Le cœur d'amorçage sur le PIT (IRQ 0)...
     if (!Interrupt::Register(Interrupt::ToVector(Interrupt::IRQ_TIMER), OnTickPit)) {
@@ -259,13 +259,13 @@ bool InitLocal(void) {
     }
     // Première mesure, réutilisée ensuite. Les cœurs démarrant un à un, le
     // premier calibre seul, sans concurrence sur le canal 2 du PIT.
-    std::uint32_t count = g_apic_count.Load(kernel::memory::MemoryOrder::Acquire);
+    std::uint32_t count = g_apic_count.Load(aura::kernel::memory::MemoryOrder::Acquire);
     if (count == 0) {
         count = CalibrateApicTimer(g_frequency);
         if (count == 0) {
             return false;
         }
-        g_apic_count.Store(count, kernel::memory::MemoryOrder::Release);
+        g_apic_count.Store(count, aura::kernel::memory::MemoryOrder::Release);
     }
 
     ArmApicPeriodic(count);
@@ -283,7 +283,7 @@ void SetLocalHandler(LocalTickHandler handler) {
 }
 
 std::uint64_t Ticks(void) {
-    return g_ticks.Load(kernel::memory::MemoryOrder::Relaxed);
+    return g_ticks.Load(aura::kernel::memory::MemoryOrder::Relaxed);
 }
 
 std::uint32_t Frequency(void) {
@@ -293,7 +293,7 @@ std::uint32_t Frequency(void) {
 std::uint64_t Counter(void) {
     // Le HPET quand il existe ; sinon le compteur de battements, qui a le mérite
     // d'être monotone lui aussi — seulement mille fois plus grossier.
-    return x86_64::Hpet::IsAvailable() ? x86_64::Hpet::Counter() : g_ticks.Load(kernel::memory::MemoryOrder::Relaxed);
+    return x86_64::Hpet::IsAvailable() ? x86_64::Hpet::Counter() : g_ticks.Load(aura::kernel::memory::MemoryOrder::Relaxed);
 }
 
 std::uint64_t CounterFrequency(void) {
@@ -304,7 +304,7 @@ std::uint64_t UptimeMs(void) {
     if (g_frequency == 0) {
         return 0;
     }
-    return (g_ticks.Load(kernel::memory::MemoryOrder::Relaxed) * 1000ull) / g_frequency;
+    return (g_ticks.Load(aura::kernel::memory::MemoryOrder::Relaxed) * 1000ull) / g_frequency;
 }
 
 void SleepMs(std::uint64_t milliseconds) {
@@ -313,8 +313,8 @@ void SleepMs(std::uint64_t milliseconds) {
         return;
     }
 
-    const std::uint64_t target = g_ticks.Load(kernel::memory::MemoryOrder::Relaxed) + (milliseconds * g_frequency + 999) / 1000;
-    while (g_ticks.Load(kernel::memory::MemoryOrder::Relaxed) < target) {
+    const std::uint64_t target = g_ticks.Load(aura::kernel::memory::MemoryOrder::Relaxed) + (milliseconds * g_frequency + 999) / 1000;
+    while (g_ticks.Load(aura::kernel::memory::MemoryOrder::Relaxed) < target) {
         CPU::Halt();
     }
 }

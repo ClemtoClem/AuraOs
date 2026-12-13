@@ -728,7 +728,7 @@ namespace {
             dsdt = ReadLe32(table + 0x28);
         }
         ParseSleepStates(dsdt);
-        kernel::Console::Printf(
+        aura::kernel::Console::Printf(
             "[ACPI] FADT len=%u PM1a=0x%x PM1b=0x%x S5=%u/%u SMI=0x%x/%u\n",
             static_cast<unsigned>(header->length),
             static_cast<unsigned>(g_power.pm1a_cnt),
@@ -1049,7 +1049,7 @@ std::uint64_t HpetAddress(void) {
 }
 
 bool PowerOff(void) {
-    kernel::Console::Printf("[ACPI] extinction S5=%u/%u PM1a=0x%x\n",
+    aura::kernel::Console::Printf("[ACPI] extinction S5=%u/%u PM1a=0x%x\n",
                             static_cast<unsigned>(g_power.s5a),
                             static_cast<unsigned>(g_power.s5b),
                             static_cast<unsigned>(g_power.pm1a_cnt));

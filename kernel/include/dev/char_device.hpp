@@ -14,7 +14,7 @@
 #include "dev/error.hpp"
 #include "lib/span.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     class CharDevice {
     public:
@@ -34,4 +34,4 @@ namespace kernel::dev {
         [[nodiscard]] virtual DeviceResult<std::size_t> Write(lib::Span<const std::uint8_t> source) = 0;
     };
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

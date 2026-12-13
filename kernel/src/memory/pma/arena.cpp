@@ -1,6 +1,6 @@
 #include "memory/pma/arena.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 PhysicalMemoryArena::PhysicalMemoryArena(PhysicalMemoryManager& frames,
                                          const char* name, PhysicalZone zone)
@@ -43,4 +43,4 @@ std::uint64_t PhysicalMemoryArena::TotalPageCount() const {
     return m_frames->TotalPageCount();
 }
 
-} // namespace kernel::memory
+} // namespace aura::kernel::memory

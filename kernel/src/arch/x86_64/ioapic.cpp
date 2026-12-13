@@ -13,7 +13,7 @@ namespace x86_64::IoApic {
 
 namespace {
 
-    namespace Page = kernel::memory::Page;
+    namespace Page = aura::kernel::memory::Page;
 
     // --- Les deux seuls registres projetés ---
     constexpr std::uint64_t REG_SELECT = 0x00;
@@ -53,8 +53,8 @@ namespace {
      * Comme celle du Local APIC : un objet global à destructeur exigerait
      * `__cxa_atexit`, que le noyau ne fournit pas, et il n'y a rien à détruire.
      */
-    alignas(kernel::memory::MmioRegion)
-        std::uint8_t g_storage[Acpi::MAX_IO_APICS][sizeof(kernel::memory::MmioRegion)];
+    alignas(aura::kernel::memory::MmioRegion)
+        std::uint8_t g_storage[Acpi::MAX_IO_APICS][sizeof(aura::kernel::memory::MmioRegion)];
 
     /**
      * @brief Verrou de l'accès indirect.
@@ -65,7 +65,7 @@ namespace {
      * masquage d'une ligne peut être demandé depuis un gestionnaire
      * d'interruption — un verrou ordinaire s'y bloquerait lui-même.
      */
-    kernel::memory::IrqSpinlock g_lock;
+    aura::kernel::memory::IrqSpinlock g_lock;
     [[nodiscard]] std::uint32_t ReadLocked(const Controller& controller,
                                            std::uint32_t index) {
         HAL::IO::MmioWrite32(controller.base + REG_SELECT, index);
@@ -92,7 +92,7 @@ namespace {
 
     /// Change le bit de masque d'une ligne sans toucher au reste de son entrée.
     void SetMask(std::uint32_t gsi, bool masked) {
-        const kernel::memory::LockGuard guard(g_lock);
+        const aura::kernel::memory::LockGuard guard(g_lock);
 
         Controller* controller = Find(gsi);
         if (controller == nullptr) {
@@ -127,16 +127,16 @@ bool Init(void) {
 
         // MemoryType::Device obligatoire : l'accès indirect exige que les deux
         // écritures parviennent au contrôleur dans l'ordre, et non fusionnées.
-        auto region = kernel::memory::MapDevice(
-            kernel::memory::PhysicalAddress{description.address}, Page::SIZE,
+        auto region = aura::kernel::memory::MapDevice(
+            aura::kernel::memory::PhysicalAddress{description.address}, Page::SIZE,
             "io apic");
         if (region.IsError()) {
             continue;
         }
 
         auto* mapped = new (static_cast<void*>(g_storage[g_count]))
-            kernel::memory::MmioRegion(
-                static_cast<kernel::memory::MmioRegion&&>(region.Value()));
+            aura::kernel::memory::MmioRegion(
+                static_cast<aura::kernel::memory::MmioRegion&&>(region.Value()));
 
         // Le verrou est pris ici aussi. Aucun autre cœur ne tourne encore — la
         // bascule du PIC vers l'IO-APIC précède leur réveil — mais les fonctions
@@ -144,7 +144,7 @@ bool Init(void) {
         // respecter coûte une prise de verrou non contendue, une fois par
         // contrôleur, et évite qu'un lecteur ait à redécouvrir que l'exception
         // était sans conséquence.
-        const kernel::memory::LockGuard guard(g_lock);
+        const aura::kernel::memory::LockGuard guard(g_lock);
         Controller controller{};
         controller.base     = mapped->Base().Value();
         controller.gsi_base = description.gsi_base;
@@ -183,7 +183,7 @@ bool IsAvailable(void) {
 
 bool Route(std::uint32_t gsi, std::uint8_t vector, std::uint32_t destination,
            bool level, bool active_low) {
-    const kernel::memory::LockGuard guard(g_lock);
+    const aura::kernel::memory::LockGuard guard(g_lock);
 
     Controller* controller = Find(gsi);
     if (controller == nullptr) {

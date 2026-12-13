@@ -1,6 +1,6 @@
 #include "memory/heap/kernel_heap.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 namespace {
 
@@ -34,4 +34,4 @@ bool IsHeapReady() {
     return g_ready;
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

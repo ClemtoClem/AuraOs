@@ -2,7 +2,7 @@
 
 #include "kernel/memory.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 DeviceResult<lib::Box<MemStream>> MemStream::Create(Device& device) {
     Kind kind = Kind::Null;
@@ -45,4 +45,4 @@ DeviceResult<std::size_t> MemStream::Write(lib::Span<const std::uint8_t> source)
     return lib::Ok(source.Size());
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

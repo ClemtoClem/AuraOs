@@ -1,6 +1,6 @@
 #include "memory/mmio/mmio_mapping.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 void MmioRegion::Release() {
     if (m_range.IsEmpty()) {
@@ -61,4 +61,4 @@ MemoryResult<MmioRegion> MapDevice(PhysicalAddress physical, std::uint64_t bytes
     return lib::Ok(static_cast<MmioRegion&&>(region));
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

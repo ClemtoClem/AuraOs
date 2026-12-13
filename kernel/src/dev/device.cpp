@@ -4,7 +4,7 @@
 #include "dev/driver.hpp"
 #include "kernel/memory.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 // ============================================================================
 // CLASSES DE PÉRIPHÉRIQUES
@@ -281,4 +281,4 @@ bool MatchPci(const Device& device, lib::Span<const PciMatch> table) {
     return false;
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

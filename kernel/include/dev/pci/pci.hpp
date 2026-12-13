@@ -34,7 +34,7 @@
 #include "lib/option.hpp"
 #include "memory/core/memory_error.hpp"
 
-namespace kernel::pci {
+namespace aura::kernel::pci {
 
     // Fonctions retenues. Une machine émulée en expose une dizaine ; un serveur
     // bien rempli quelques centaines.
@@ -160,4 +160,4 @@ namespace kernel::pci {
     [[nodiscard]] lib::Option<PciBus*> Pci();
 
 }
- // namespace kernel::pci
+ // namespace aura::kernel::pci

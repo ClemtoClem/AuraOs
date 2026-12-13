@@ -1,6 +1,6 @@
 #include "sched/policy.hpp"
 
-namespace kernel::sched {
+namespace aura::kernel::sched {
 
 void PriorityRoundRobin::Push(Queue& queue, Thread& thread) {
     thread.next = nullptr;
@@ -79,4 +79,4 @@ std::size_t PriorityRoundRobin::ReadyCount(Priority priority) const {
     return m_levels[priority.Index()].count;
 }
 
-} /* namespace kernel::sched */
+} /* namespace aura::kernel::sched */

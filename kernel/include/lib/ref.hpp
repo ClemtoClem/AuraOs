@@ -28,7 +28,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace kernel::lib {
+namespace aura::kernel::lib {
 
     /**
      * @brief Emprunt en lecture seule.
@@ -143,4 +143,4 @@ namespace kernel::lib {
         return RefMut<T>(value);
     }
 
-} /* namespace kernel::lib */
+} /* namespace aura::kernel::lib */

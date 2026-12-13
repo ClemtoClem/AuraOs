@@ -36,7 +36,7 @@
 #include "memory/pma/zone.hpp"
 #include "memory/vmm/page_table.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     namespace detail {
 
@@ -502,4 +502,4 @@ namespace kernel::memory {
         }
     };
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

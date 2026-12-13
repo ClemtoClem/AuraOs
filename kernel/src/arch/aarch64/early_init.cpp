@@ -14,13 +14,13 @@ namespace {
 
     using aarch64::Smp;
 
-    using kernel::DeviceTree::Node;
-    using kernel::DeviceTree::Property;
+    using aura::kernel::DeviceTree::Node;
+    using aura::kernel::DeviceTree::Property;
 
     struct Collected {
         bool memory = false;
-        kernel::DeviceTree::CpuCollector  cpus{};
-        kernel::DeviceTree::EcamCollector pci{};
+        aura::kernel::DeviceTree::CpuCollector  cpus{};
+        aura::kernel::DeviceTree::EcamCollector pci{};
     };
 
     /**
@@ -106,8 +106,8 @@ namespace {
      * @param user Données utilisateur.
      */
     void CollectNumaTopology(const Node& node, const Property& property, void* user) {
-        auto& collector = *static_cast<kernel::DeviceTree::NumaCollector*>(user);
-        kernel::DeviceTree::CollectNuma(node, property, collector, &AddMemoryNode,
+        auto& collector = *static_cast<aura::kernel::DeviceTree::NumaCollector*>(user);
+        aura::kernel::DeviceTree::CollectNuma(node, property, collector, &AddMemoryNode,
                                         &AddCpuNode, &AddDistance);
     }
 
@@ -122,16 +122,16 @@ namespace {
         auto& collected = *static_cast<Collected*>(user);
 
         // Les processeurs sont déclarés un niveau plus bas, sous `/cpus`.
-        kernel::DeviceTree::CollectCpu(node, property, collected.cpus, &AddProcessor);
+        aura::kernel::DeviceTree::CollectCpu(node, property, collected.cpus, &AddProcessor);
         // Les ponts hôtes PCI sont des enfants directs de la racine.
-        kernel::DeviceTree::CollectEcam(node, property, collected.pci, &AddPciHostBridge);
+        aura::kernel::DeviceTree::CollectEcam(node, property, collected.pci, &AddPciHostBridge);
 
-        if (node.depth != kernel::DeviceTree::CHILD_DEPTH) {
+        if (node.depth != aura::kernel::DeviceTree::CHILD_DEPTH) {
             return;
         }
 
-        if (kernel::DeviceTree::NodeNameMatches(node.name, "memory") &&
-            kernel::DeviceTree::PropertyNameIs(property, "reg")) {
+        if (aura::kernel::DeviceTree::NodeNameMatches(node.name, "memory") &&
+            aura::kernel::DeviceTree::PropertyNameIs(property, "reg")) {
             // `reg` est une suite de couples (adresse, taille), chacun codé sur
             // le nombre de cellules déclaré par la racine.
             const std::uint32_t pair_size = (node.address_cells + node.size_cells) * 4;
@@ -141,9 +141,9 @@ namespace {
 
             for (std::uint32_t offset = 0; offset + pair_size <= property.length;
                  offset += pair_size) {
-                const std::uint64_t base = kernel::DeviceTree::ReadCells(
+                const std::uint64_t base = aura::kernel::DeviceTree::ReadCells(
                     property.value + offset, node.address_cells);
-                const std::uint64_t size = kernel::DeviceTree::ReadCells(
+                const std::uint64_t size = aura::kernel::DeviceTree::ReadCells(
                     property.value + offset + node.address_cells * 4, node.size_cells);
 
                 if (detail::AddMemoryRegion(base, size, MemoryType::Usable)) {
@@ -155,18 +155,18 @@ namespace {
 
         // Le conduit d'appel PSCI : « hvc » si le firmware réside en EL2, « smc »
         // s'il est en EL3. Se tromper arrête la machine sans un mot.
-        if (kernel::DeviceTree::NodeNameMatches(node.name, "psci") &&
-            kernel::DeviceTree::PropertyNameIs(property, "method")) {
-            if (kernel::DeviceTree::PropertyValueIs(property, "smc")) {
+        if (aura::kernel::DeviceTree::NodeNameMatches(node.name, "psci") &&
+            aura::kernel::DeviceTree::PropertyNameIs(property, "method")) {
+            if (aura::kernel::DeviceTree::PropertyValueIs(property, "smc")) {
                 Smp::SetConduit(Smp::Conduit::Smc);
-            } else if (kernel::DeviceTree::PropertyValueIs(property, "hvc")) {
+            } else if (aura::kernel::DeviceTree::PropertyValueIs(property, "hvc")) {
                 Smp::SetConduit(Smp::Conduit::Hvc);
             }
             return;
         }
 
-        if (kernel::DeviceTree::NodeNameMatches(node.name, "chosen") &&
-            kernel::DeviceTree::PropertyNameIs(property, "bootargs") &&
+        if (aura::kernel::DeviceTree::NodeNameMatches(node.name, "chosen") &&
+            aura::kernel::DeviceTree::PropertyNameIs(property, "bootargs") &&
             property.length > 0) {
             detail::MutableBootInfo().command_line =
                 reinterpret_cast<const char*>(property.value);
@@ -182,23 +182,23 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     
     // La console vient en premier : sans elle, aucune erreur détectée ensuite ne
     // serait rapportable.
-    // `kernel::Console::Init` et non `HAL::Console::Init` : la première ouvre les
+    // `aura::kernel::Console::Init` et non `HAL::Console::Init` : la première ouvre les
     // périphériques et met en service le moteur de terminal, sans lequel
     // l'écran texte ne recevrait rien. Les appeler séparément laisserait une
     // fenêtre où la console existe sans savoir décoder ce qu'on lui donne.
-    (void)kernel::Console::Init();
+    (void)aura::kernel::Console::Init();
     detail::ResetBootInfo();
     detail::MutableBootInfo().bootloader_name = "firmware (Device Tree)";
     detail::MutableBootInfo().platform_blob   = arg1;
 
     Collected collected;
-    const bool parsed = kernel::DeviceTree::Parse(static_cast<std::uintptr_t>(arg1),
+    const bool parsed = aura::kernel::DeviceTree::Parse(static_cast<std::uintptr_t>(arg1),
                                                   CollectBootInfo, &collected);
 
     // Le dernier nœud `cpu@N` de l'arbre n'est suivi d'aucun autre qui le
     // chasserait : c'est ici qu'il est publié.
-    kernel::DeviceTree::FlushCpu(collected.cpus, &AddProcessor);
-    kernel::DeviceTree::FlushEcam(collected.pci, &AddPciHostBridge);
+    aura::kernel::DeviceTree::FlushCpu(collected.cpus, &AddProcessor);
+    aura::kernel::DeviceTree::FlushEcam(collected.pci, &AddPciHostBridge);
 
     // Un arbre muet sur les processeurs ne nous laisse qu'une certitude : le
     // cœur qui exécute ce code existe.
@@ -218,10 +218,10 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     // --- Seconde passe : topologie de proximité ---
     // Elle ne peut avoir lieu qu'une fois les processeurs déclarés.
     {
-        kernel::DeviceTree::NumaCollector numa;
-        kernel::DeviceTree::Parse(static_cast<std::uintptr_t>(arg1), CollectNumaTopology,
+        aura::kernel::DeviceTree::NumaCollector numa;
+        aura::kernel::DeviceTree::Parse(static_cast<std::uintptr_t>(arg1), CollectNumaTopology,
                                   &numa);
-        kernel::DeviceTree::FlushNuma(numa, &AddMemoryNode, &AddCpuNode);
+        aura::kernel::DeviceTree::FlushNuma(numa, &AddMemoryNode, &AddCpuNode);
 
         if (g_distance_nodes != 0) {
             detail::SetNumaDistances(&g_distances[0][0], g_distance_nodes);
@@ -238,7 +238,7 @@ bool EarlyInit(std::uint64_t arg0, std::uint64_t arg1) {
     // l'annonçait jusqu'ici. Il ne servait qu'à l'amorçage ; le bus de
     // plateforme le relit après la mise en service du gestionnaire physique,
     // qui l'aurait distribué entre-temps.
-    detail::AddMemoryRegion(arg1, kernel::DeviceTree::BlobSize(static_cast<std::uintptr_t>(arg1)),
+    detail::AddMemoryRegion(arg1, aura::kernel::DeviceTree::BlobSize(static_cast<std::uintptr_t>(arg1)),
                             MemoryType::Reserved);
 
     return true;

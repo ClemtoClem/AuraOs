@@ -34,7 +34,7 @@
 #include "lib/box.hpp"
 #include "lib/span.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     /**
      * @brief Force d'une correspondance.
@@ -328,4 +328,4 @@ namespace kernel::dev {
         }
     };
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

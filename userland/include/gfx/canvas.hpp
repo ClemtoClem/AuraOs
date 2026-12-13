@@ -13,8 +13,9 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "core/text.hpp"
+#include "lib/text.hpp"
 #include "gfx/color.hpp"
+#include "gfx/font_system.hpp"
 #include "gfx/geometry.hpp"
 #include "gfx/surface.hpp"
 
@@ -70,24 +71,57 @@ namespace aura::gfx {
         void FillRect(Rect<std::int32_t> rect, Color color);
         void FillRectBlend(Rect<std::int32_t> rect, Color color);
         void DrawRect(Rect<std::int32_t> rect, Color color, std::int32_t thickness = 1);
+        /// Rectangle arrondi aux bords lisses : la couverture du pixel de bord
+        /// est calculee exactement, sans flottant.
         void FillRoundedRect(Rect<std::int32_t> rect, std::int32_t radius, Color color);
+        /// Variante en degrade vertical (icones, boutons d'accent).
+        void FillRoundedRect(Rect<std::int32_t> rect, std::int32_t radius, Color top,
+                             Color bottom);
+        void FillCircle(Point<std::int32_t> center, std::int32_t radius, Color color);
+        void DrawCircle(Point<std::int32_t> center, std::int32_t radius, Color color,
+                        std::int32_t thickness = 1);
+        /// Arc de cercle. Les angles vont de 0 a 1024 pour un tour complet,
+        /// 0 a droite, sens horaire (l'axe y de l'ecran descend).
+        void DrawArc(Point<std::int32_t> center, std::int32_t radius, std::int32_t start,
+                     std::int32_t end, Color color, std::int32_t thickness = 1);
+        /// Ombre portee douce autour d'un rectangle arrondi. Seule la couronne
+        /// exterieure est peinte : l'interieur sera recouvert par la forme.
+        void DrawShadow(Rect<std::int32_t> rect, std::int32_t radius,
+                        std::int32_t blur, std::int32_t offset_y, Color color);
+        /// Degrade vertical entre deux couleurs, une couleur par ligne.
+        void FillGradient(Rect<std::int32_t> rect, Color top, Color bottom);
         void DrawRoundedRect(Rect<std::int32_t> rect, std::int32_t radius, Color color,
                              std::int32_t thickness = 1);
         void DrawLine(Point<std::int32_t> from, Point<std::int32_t> to, Color color, std::int32_t thickness = 1);
 
-        /// Dessine du texte UTF-8. La police est 8x16, mise a l'echelle entiere.
-        void DrawText(std::int32_t x, std::int32_t y, core::StringView text,
+        // --- Texte ---
+        // La police est celle du role courant (voir gfx/font_system.hpp) :
+        // Terminus integree par defaut, ou une police TrueType, OpenType ou
+        // PSF choisie dans les parametres. `scale` multiplie la taille systeme.
+
+        /// Role de police des textes suivants (etat de rendu, comme le blend).
+        void SetFontRole(FontRole role) { m_font_role = role; }
+        [[nodiscard]] FontRole GetFontRole() const { return m_font_role; }
+
+        /// Dessine du texte UTF-8.
+        void DrawText(std::int32_t x, std::int32_t y, aura::kernel::lib::StringView text,
                       Color color, std::int32_t scale = 1);
         /// Dessine dans un rectangle, en tronquant ce qui deborde.
         void DrawTextClipped(Rect<std::int32_t> clip, std::int32_t x, std::int32_t y,
-                             core::StringView text, Color color,
+                             aura::kernel::lib::StringView text, Color color,
                              std::int32_t scale = 1);
 
-        [[nodiscard]] static std::int32_t TextWidth(core::StringView text,
+        /// Largeur du texte avec la police d'interface.
+        [[nodiscard]] static std::int32_t TextWidth(aura::kernel::lib::StringView text,
                                                     std::int32_t scale = 1);
-        [[nodiscard]] static std::int32_t LineHeight(std::int32_t scale = 1) {
-            return 16 * scale;
-        }
+        [[nodiscard]] static std::int32_t TextWidth(aura::kernel::lib::StringView text,
+                                                    std::int32_t scale, FontRole role);
+        /// Hauteur d'une ligne de texte.
+        [[nodiscard]] static std::int32_t LineHeight(std::int32_t scale = 1,
+                                                     FontRole role = FontRole::Interface);
+        /// Largeur d'une cellule de grille (avance de « M »).
+        [[nodiscard]] static std::int32_t CharWidth(std::int32_t scale = 1,
+                                                    FontRole role = FontRole::Monospace);
 
         /// Somme FNV-1a du tampon, pour les tests de rendu deterministes.
         [[nodiscard]] std::uint64_t Checksum() const;
@@ -103,12 +137,23 @@ namespace aura::gfx {
                         ScaleMode scale = ScaleMode::Nearest);
 
     private:
+        /// Remplit [x0, x1) sur la ligne y (coordonnees canevas, deja bornees).
+        void FillSpan(std::int32_t y, std::int32_t x0, std::int32_t x1, Color color);
+        /// Rectangle visible en coordonnees canevas apres viewport et clip.
+        [[nodiscard]] Rect<std::int32_t> CanvasRect(Rect<std::int32_t> rect) const;
+        [[nodiscard]] bool OpaqueWrite(Color color) const;
         void BlendPixel(std::int32_t x, std::int32_t y, Color color);
         void WritePixel(std::int32_t x, std::int32_t y, Color color, BlendMode mode);
         [[nodiscard]] Rect<std::int32_t> TargetRect() const;
         [[nodiscard]] Rect<std::int32_t> EffectiveRect(Rect<std::int32_t> rect) const;
-        void DrawGlyph(std::int32_t x, std::int32_t y, std::uint32_t codepoint,
-                       Color color, std::int32_t scale);
+        void DrawBitmapGlyph(const BitmapGlyph& glyph, std::int32_t x, std::int32_t y,
+                             Color color);
+        void DrawCoverageGlyph(const GlyphImage& image, std::int32_t x, std::int32_t y,
+                               Color color);
+        /// Dessine un caractere, police de secours comprise. @returns son avance.
+        std::int32_t DrawCodepoint(Font& font, std::int32_t size, std::int32_t x,
+                                   std::int32_t y, std::uint32_t codepoint, Color color,
+                                   bool grid);
 
         static constexpr std::size_t MAX_CLIP_STACK = 8;
 
@@ -123,12 +168,10 @@ namespace aura::gfx {
         std::size_t m_clip_depth = 0;
         Rect<std::int32_t> m_viewport{};
         bool m_viewport_set = false;
+        FontRole m_font_role = FontRole::Interface;
     };
 
     /// Decode un point de code UTF-8. @returns Le caractere de remplacement si invalide.
-    [[nodiscard]] std::uint32_t DecodeUtf8(core::StringView text, std::size_t& index);
-
-    /// Convertit un point de code Unicode en indice CP437, ou '?' si absent.
-    [[nodiscard]] std::uint8_t ToCp437(std::uint32_t codepoint);
+    [[nodiscard]] std::uint32_t DecodeUtf8(aura::kernel::lib::StringView text, std::size_t& index);
 
 } /* namespace aura::gfx */

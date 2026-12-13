@@ -23,7 +23,7 @@
 #include "fs/path.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::fs {
+namespace aura::kernel::fs {
 
     /// Nombre maximal de systèmes de fichiers montés simultanément.
     inline constexpr std::size_t MAX_MOUNTS = 8;
@@ -49,13 +49,10 @@ namespace kernel::fs {
         constexpr File() = default;
         File(InodeRef node, OpenMode mode) : m_node(std::move(node)), m_mode(mode) {}
 
-        [[nodiscard]] bool
-          IsOpen() const { return m_node.IsValid(); }
-        [[nodiscard]] OpenMode
-      Mode() const { return m_mode; }
+        [[nodiscard]] bool IsOpen() const { return m_node.IsValid(); }
+        [[nodiscard]] OpenMode Mode() const { return m_mode; }
         [[nodiscard]] std::uint64_t Offset() const { return m_offset; }
-        [[nodiscard]] Inode*
-        Node() const { return m_node.Get(); }
+        [[nodiscard]] Inode* Node() const { return m_node.Get(); }
 
         void Seek(std::uint64_t offset) { m_offset = offset; }
         void Close() { m_node.Reset(); }
@@ -65,12 +62,12 @@ namespace kernel::fs {
 
         /// Écrit à la position courante, qu'elle avance d'autant.
         [[nodiscard]] FsResult<std::uint64_t> Write(const void* source, std::uint64_t length);
+        /// Pousse les écritures vers le support (`fsync`).
+        [[nodiscard]] FsStatus Sync();
 
     private:
-        InodeRef
-      m_node{};
-        OpenMode
-      m_mode   = OpenMode::Read;
+        InodeRef m_node{};
+        OpenMode m_mode   = OpenMode::Read;
         std::uint64_t m_offset = 0;
     };
 
@@ -80,8 +77,7 @@ namespace kernel::fs {
         NormalisedPath path{};
         /// Chemin d'origine, possédé par l'appelant de `Mount`.
         lib::StringView text{};
-        FileSystem*
-     file_system = nullptr;
+        FileSystem* file_system = nullptr;
 
         [[nodiscard]] bool IsActive() const { return file_system != nullptr; }
     };
@@ -141,6 +137,13 @@ namespace kernel::fs {
 
         [[nodiscard]] FsStatus MakeDirectory(lib::StringView path);
         [[nodiscard]] FsStatus Remove(lib::StringView path);
+        /**
+         * @brief Renomme `from` en `to`, en remplaçant une cible existante.
+         *
+         * Les deux chemins doivent relever du même montage : un renommage qui
+         * franchirait une frontière serait une copie, et perdrait l'atomicité.
+         */
+        [[nodiscard]] FsStatus Rename(lib::StringView from, lib::StringView to);
         [[nodiscard]] FsResult<NodeAttributes> Stat(lib::StringView path,
                                                     bool follow = true);
 
@@ -186,17 +189,13 @@ namespace kernel::fs {
          * depuis le nouveau chemin, et le nombre de reprises est plafonné.
          */
         [[nodiscard]] FsResult<InodeRef> Walk(const NormalisedPath& path,
-                                              std::size_t
-    skip,
-                                              bool
-           follow_final = true) const;
+                                              std::size_t skip, bool follow_final = true) const;
 
         /// Résout le répertoire parent et rend le nom du dernier composant.
         [[nodiscard]] FsResult<InodeRef> ResolveParent(lib::StringView  path,
                                                        lib::StringView& name);
 
-        MountPoint
-                  m_mounts[MAX_MOUNTS]{};
+        MountPoint m_mounts[MAX_MOUNTS]{};
         mutable memory::IrqSpinlock m_lock;
     };
 
@@ -204,4 +203,4 @@ namespace kernel::fs {
     [[nodiscard]] Vfs& VirtualFileSystem();
 
 }
- // namespace kernel::fs
+ // namespace aura::kernel::fs

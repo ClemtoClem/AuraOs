@@ -12,7 +12,7 @@
 #include "fs/error.hpp"
 #include "memory/pma/zone.hpp"
 
-namespace kernel::fs {
+namespace aura::kernel::fs {
 
     /**
      * @brief Crée le tmpfs racine et le monte sur « / ».
@@ -29,4 +29,4 @@ namespace kernel::fs {
     [[nodiscard]] class Tmpfs& RootFileSystem();
 
 }
- // namespace kernel::fs
+ // namespace aura::kernel::fs

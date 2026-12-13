@@ -20,7 +20,7 @@
 #include "memory/core/page.hpp"
 #include "memory/core/range.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     // ========================================================================
     // Droits
@@ -293,4 +293,4 @@ namespace kernel::memory {
     };
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

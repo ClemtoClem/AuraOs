@@ -21,9 +21,9 @@ namespace x86_64 {
 
 namespace {
 
-    namespace Page = kernel::memory::Page;
-    using kernel::memory::PhysicalAddress;
-    using kernel::memory::VirtualAddress;
+    namespace Page = aura::kernel::memory::Page;
+    using aura::kernel::memory::PhysicalAddress;
+    using aura::kernel::memory::VirtualAddress;
 
     /**
      * @brief Vecteur réservé aux IPI du noyau.
@@ -93,7 +93,7 @@ namespace {
     }
 
     void OnIpi(const HAL::Interrupt::Frame&) {
-        kernel::ServiceIpi();
+        aura::kernel::ServiceIpi();
 
         // L'acquittement vient **après** le traitement : écrire EOI d'abord
         // autoriserait un second IPI à s'imbriquer dans le premier.
@@ -159,20 +159,20 @@ bool Smp::Prepare() {
     // donc sans droit d'exécution : c'est correct pour des registres, et
     // radicalement faux pour du code. Le trampoline y serait recopie puis
     // refuserait de s'exécuter, sans autre symptôme qu'un cœur muet.
-    kernel::memory::MemoryAttributes executable{};
-    executable.permissions = kernel::memory::MemoryPermissions::ReadWriteExecute;
-    executable.type        = kernel::memory::MemoryType::Normal;
-    executable.privilege   = kernel::memory::Privilege::Kernel;
+    aura::kernel::memory::MemoryAttributes executable{};
+    executable.permissions = aura::kernel::memory::MemoryPermissions::ReadWriteExecute;
+    executable.type        = aura::kernel::memory::MemoryType::Normal;
+    executable.privilege   = aura::kernel::memory::Privilege::Kernel;
     executable.global      = true;
 
     const auto page = VirtualAddress{TRAMPOLINE_ADDRESS};
-    const auto remapped = arch::Paging::Protect(kernel::memory::KernelSpace().Root(),
+    const auto remapped = arch::Paging::Protect(aura::kernel::memory::KernelSpace().Root(),
                                                 page, Page::SIZE, executable);
     if (remapped.IsError()) {
         return false;
     }
-    kernel::memory::KernelAddressSpace::Tlb::Shootdown(
-        kernel::memory::VirtualRange::FromLength(page, Page::SIZE));
+    aura::kernel::memory::KernelAddressSpace::Tlb::Shootdown(
+        aura::kernel::memory::VirtualRange::FromLength(page, Page::SIZE));
 
     // --- Recopie du trampoline ---
     const auto length = static_cast<std::size_t>(x86_64_trampoline_end -
@@ -185,15 +185,15 @@ bool Smp::Prepare() {
 
     // --- Paramètres du réveil ---
     auto* data = reinterpret_cast<volatile std::uint64_t*>(TRAMPOLINE_ADDRESS);
-    data[DATA_PML4 / 8]  = kernel::memory::KernelSpace().Root().physical.Value();
+    data[DATA_PML4 / 8]  = aura::kernel::memory::KernelSpace().Root().physical.Value();
     data[DATA_ENTRY / 8] = reinterpret_cast<std::uint64_t>(&SecondaryEntry);
 
     g_ready = true;
     return true;
 }
 
-bool Smp::Start(kernel::HardwareCpuId hardware, kernel::memory::PhysicalAddress entry,
-                kernel::memory::VirtualAddress stack_top) {
+bool Smp::Start(aura::kernel::HardwareCpuId hardware, aura::kernel::memory::PhysicalAddress entry,
+                aura::kernel::memory::VirtualAddress stack_top) {
     if (!g_ready) {
         return false;
     }
@@ -257,17 +257,17 @@ bool Smp::InitialiseIpi() {
     return HAL::Interrupt::Register(IPI_VECTOR, &OnIpi);
 }
 
-void Smp::SendIpi(kernel::HardwareCpuId target) {
+void Smp::SendIpi(aura::kernel::HardwareCpuId target) {
     // Mode de livraison « fixe » : le vecteur est celui que le destinataire a
     // enregistré, et l'APIC le présente comme une interruption ordinaire.
     (void)SendCommand(static_cast<std::uint32_t>(target.Value()), IPI_VECTOR);
 }
 
-kernel::HardwareCpuId Smp::CurrentHardwareId() {
-    return kernel::HardwareCpuId{HAL::CPU::CoreId()};
+aura::kernel::HardwareCpuId Smp::CurrentHardwareId() {
+    return aura::kernel::HardwareCpuId{HAL::CPU::CoreId()};
 }
 
-kernel::memory::PhysicalAddress Smp::Trampoline() {
+aura::kernel::memory::PhysicalAddress Smp::Trampoline() {
     return PhysicalAddress{TRAMPOLINE_ADDRESS};
 }
 

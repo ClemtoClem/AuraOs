@@ -45,7 +45,7 @@
 #include "memory/sync/lock_guard.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     struct IommuOps;
 
@@ -270,4 +270,4 @@ namespace kernel::memory {
     };
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

@@ -37,7 +37,7 @@
 namespace x86_64::AmdVi {
 
     /// Table d'opérations du backend, en mémoire morte.
-    extern const kernel::memory::IommuOps OPS;
+    extern const aura::kernel::memory::IommuOps OPS;
     /// Nombre d'unités réellement mises en service.
     [[nodiscard]] std::size_t UnitCount(void);
     /// Adresse physique des registres de la n-ième unité, ou 0.

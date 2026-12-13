@@ -9,7 +9,7 @@
 #include "arch/current.hpp"
 #include "memory/core/address.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Racine d'un espace de traduction.
@@ -49,4 +49,4 @@ namespace kernel::memory {
         return reinterpret_cast<T*>(static_cast<std::uintptr_t>(DirectMap(address).Value()));
     }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

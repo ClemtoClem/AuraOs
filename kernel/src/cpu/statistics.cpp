@@ -2,7 +2,7 @@
 
 #include "cpu/topology.hpp"
 
-namespace kernel::cpu {
+namespace aura::kernel::cpu {
 
 void NoteInterrupt() {
     if (!Topology().IsInitialised()) {
@@ -25,4 +25,4 @@ void NoteIdleTick() {
     ++Topology().Current().Statistics().idle_ticks;
 }
 
-} /* namespace kernel::cpu */
+} /* namespace aura::kernel::cpu */

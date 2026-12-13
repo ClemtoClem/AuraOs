@@ -39,7 +39,7 @@
 #include "memory/pma/physical_allocator.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     class BuddyAllocator {
     public:
@@ -120,4 +120,4 @@ namespace kernel::memory {
                   "BuddyAllocator doit satisfaire le contrat commun");
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

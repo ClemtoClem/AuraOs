@@ -3,7 +3,7 @@
 #include "dev/manager.hpp"
 #include "hal/pci.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 DeviceStatus PciBus::Scan(DriverManager& manager, Device& root) {
     const std::size_t bridges = HAL::Pci::HostBridgeCount();
@@ -34,4 +34,4 @@ DeviceStatus PciBus::Scan(DriverManager& manager, Device& root) {
     return {};
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

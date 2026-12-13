@@ -15,21 +15,21 @@
 
 namespace x86_64::AmdVi {
 
-using kernel::memory::DeviceAddress;
-using kernel::memory::DeviceRange;
-using kernel::memory::DmaPermissions;
-using kernel::memory::IommuCapabilities;
-using kernel::memory::IommuDevice;
-using kernel::memory::IommuDomain;
-using kernel::memory::MemoryError;
-using kernel::memory::MemoryResult;
-using kernel::memory::MemoryStatus;
-using kernel::memory::MmioRegion;
-using kernel::memory::Order;
-using kernel::memory::PageTableRoot;
-using kernel::memory::PhysicalAddress;
-namespace Page = kernel::memory::Page;
-namespace lib  = kernel::lib;
+using aura::kernel::memory::DeviceAddress;
+using aura::kernel::memory::DeviceRange;
+using aura::kernel::memory::DmaPermissions;
+using aura::kernel::memory::IommuCapabilities;
+using aura::kernel::memory::IommuDevice;
+using aura::kernel::memory::IommuDomain;
+using aura::kernel::memory::MemoryError;
+using aura::kernel::memory::MemoryResult;
+using aura::kernel::memory::MemoryStatus;
+using aura::kernel::memory::MmioRegion;
+using aura::kernel::memory::Order;
+using aura::kernel::memory::PageTableRoot;
+using aura::kernel::memory::PhysicalAddress;
+namespace Page = aura::kernel::memory::Page;
+namespace lib  = aura::kernel::lib;
 
 namespace {
 
@@ -145,10 +145,10 @@ namespace {
                                         Attributes permissions, unsigned) {
             Entry entry = (physical.Value() & ADDRESS_MASK) | PRESENT;
 
-            if (kernel::memory::IsReadable(permissions)) {
+            if (aura::kernel::memory::IsReadable(permissions)) {
                 entry |= READ;
             }
-            if (kernel::memory::IsWritable(permissions)) {
+            if (aura::kernel::memory::IsWritable(permissions)) {
                 entry |= WRITE;
             }
             return entry; // Niveau désigné nul : c'est une page.
@@ -180,7 +180,7 @@ namespace {
         static void Barrier() { arch::Cache::Barrier(); }
     };
 
-    using Walker4 = kernel::memory::PageTableWalker<HostFormat<4>>;
+    using Walker4 = aura::kernel::memory::PageTableWalker<HostFormat<4>>;
 
     // ========================================================================
     // État d'une unité
@@ -215,7 +215,7 @@ namespace {
     unsigned g_levels = 0;
     unsigned g_width  = 0;
 
-    kernel::memory::IrqSpinlock g_lock;
+    aura::kernel::memory::IrqSpinlock g_lock;
 
     // ========================================================================
     // Accès
@@ -229,14 +229,14 @@ namespace {
     }
 
     [[nodiscard]] MemoryResult<PhysicalAddress> AllocateZeroed(Order order) {
-        auto& frames = kernel::memory::PhysicalMemory();
+        auto& frames = aura::kernel::memory::PhysicalMemory();
 
         const auto block = frames.AllocateOrder(order);
         if (block.IsError()) {
             return lib::Err(block.Error());
         }
 
-        memset(kernel::memory::DirectPointer<void>(block.Value().Address()), 0,
+        memset(aura::kernel::memory::DirectPointer<void>(block.Value().Address()), 0,
                static_cast<std::size_t>(Page::SIZE << order));
 
         return lib::Ok(block.Value().Address());
@@ -264,7 +264,7 @@ namespace {
             }
         }
 
-        auto* ring = kernel::memory::DirectPointer<std::uint8_t>(unit.commands);
+        auto* ring = aura::kernel::memory::DirectPointer<std::uint8_t>(unit.commands);
         auto* slot = reinterpret_cast<Command*>(ring + unit.tail);
         *slot = command;
         // La commande doit avoir atteint la mémoire avant que la queue ne
@@ -288,7 +288,7 @@ namespace {
         ++unit.sequence;
         const std::uint64_t expected = unit.sequence;
 
-        auto* cell = kernel::memory::DirectPointer<volatile std::uint64_t>(
+        auto* cell = aura::kernel::memory::DirectPointer<volatile std::uint64_t>(
             unit.semaphore);
         *cell = 0;
         arch::Cache::Barrier();
@@ -360,7 +360,7 @@ namespace {
     }
 
     [[nodiscard]] MemoryStatus InvalidateDomain(std::uint16_t domain) {
-        kernel::memory::LockGuard<kernel::memory::IrqSpinlock> guard(g_lock);
+        aura::kernel::memory::LockGuard<aura::kernel::memory::IrqSpinlock> guard(g_lock);
 
         for (std::size_t index = 0; index < g_unit_count; ++index) {
             Unit& unit = g_units[index];
@@ -372,7 +372,7 @@ namespace {
     }
 
     [[nodiscard]] std::uint64_t* DeviceEntry(Unit& unit, std::uint16_t bdf) {
-        auto* table = kernel::memory::DirectPointer<std::uint64_t>(unit.device_table);
+        auto* table = aura::kernel::memory::DirectPointer<std::uint64_t>(unit.device_table);
         return table + static_cast<std::size_t>(bdf) * 4;
     }
 
@@ -405,7 +405,7 @@ struct Backend {
     static bool Probe(IommuCapabilities& capabilities);
 
     static MemoryStatus CreateDomain(IommuDomain& domain) {
-        auto& frames = kernel::memory::PhysicalMemory();
+        auto& frames = aura::kernel::memory::PhysicalMemory();
 
         const auto root = Walker4::CreateRoot(frames);
         if (root.IsError()) {
@@ -419,7 +419,7 @@ struct Backend {
         if (domain.TableRoot().IsNull()) {
             return;
         }
-        Walker4::DestroyRoot(RootOf(domain), kernel::memory::PhysicalMemory());
+        Walker4::DestroyRoot(RootOf(domain), aura::kernel::memory::PhysicalMemory());
         domain.SetTableRoot(PhysicalAddress{});
     }
 
@@ -427,7 +427,7 @@ struct Backend {
                             PhysicalAddress physical, std::uint64_t bytes,
                             DmaPermissions permissions) {
         return Walker4::Map(RootOf(domain), device, physical, bytes, permissions,
-                            kernel::memory::PhysicalMemory());
+                            aura::kernel::memory::PhysicalMemory());
     }
 
     static MemoryStatus Unmap(IommuDomain& domain, DeviceAddress device,
@@ -458,7 +458,7 @@ struct Backend {
 };
 
 [[nodiscard]] bool StartUnit(Unit& unit, const x86_64::Acpi::AmdRemappingUnit& declared) {
-    auto window = kernel::memory::MapDevice(PhysicalAddress{declared.address},
+    auto window = aura::kernel::memory::MapDevice(PhysicalAddress{declared.address},
                                             REGISTER_WINDOW, "amd-vi");
     if (window.IsError()) {
         return false;
@@ -589,7 +589,7 @@ bool Backend::Probe(IommuCapabilities& capabilities) {
 }
 
 MemoryStatus Backend::Attach(IommuDomain& domain, const IommuDevice& device) {
-    kernel::memory::LockGuard<kernel::memory::IrqSpinlock> guard(g_lock);
+    aura::kernel::memory::LockGuard<aura::kernel::memory::IrqSpinlock> guard(g_lock);
 
     Unit* unit = UnitFor(device);
     if (unit == nullptr || !unit->live) {
@@ -623,7 +623,7 @@ MemoryStatus Backend::Attach(IommuDomain& domain, const IommuDevice& device) {
 }
 
 MemoryStatus Backend::Detach(IommuDomain& domain, const IommuDevice& device) {
-    kernel::memory::LockGuard<kernel::memory::IrqSpinlock> guard(g_lock);
+    aura::kernel::memory::LockGuard<aura::kernel::memory::IrqSpinlock> guard(g_lock);
 
     Unit* unit = UnitFor(device);
     if (unit == nullptr || !unit->live) {
@@ -654,9 +654,9 @@ MemoryStatus Backend::Detach(IommuDomain& domain, const IommuDevice& device) {
 
 } /* namespace */
 
-const kernel::memory::IommuOps OPS = kernel::memory::MakeOps<Backend>();
+const aura::kernel::memory::IommuOps OPS = aura::kernel::memory::MakeOps<Backend>();
 
-static_assert(kernel::memory::IommuBackend<Backend>,
+static_assert(aura::kernel::memory::IommuBackend<Backend>,
               "Le backend AMD-Vi doit satisfaire le contrat IommuBackend");
 
 // ============================================================================
@@ -682,7 +682,7 @@ unsigned AddressWidth(void) {
 }
 
 std::size_t PollEvents(void) {
-    kernel::memory::LockGuard<kernel::memory::IrqSpinlock> guard(g_lock);
+    aura::kernel::memory::LockGuard<aura::kernel::memory::IrqSpinlock> guard(g_lock);
 
     std::size_t relevees = 0;
 
@@ -695,21 +695,21 @@ std::size_t PollEvents(void) {
         const std::uint64_t tail = Read64(unit, REG_EVENT_TAIL) % RING_BYTES;
         std::uint64_t       head = Read64(unit, REG_EVENT_HEAD) % RING_BYTES;
 
-        const auto* ring = kernel::memory::DirectPointer<const std::uint8_t>(
+        const auto* ring = aura::kernel::memory::DirectPointer<const std::uint8_t>(
             unit.events);
 
         while (head != tail && relevees < RING_ENTRIES) {
             const auto* words = reinterpret_cast<const std::uint32_t*>(ring + head);
 
-            kernel::memory::DmaFault fault{};
-            fault.device = kernel::memory::DeviceStream{
+            aura::kernel::memory::DmaFault fault{};
+            fault.device = aura::kernel::memory::DeviceStream{
                 unit.segment, static_cast<std::uint32_t>(words[0] & 0xFFFFu)};
             fault.address = DeviceAddress{
                 (static_cast<std::uint64_t>(words[3]) << 32) | words[2]};
-            fault.access  = kernel::memory::DmaAccess::Unknown;
-            fault.reason  = kernel::memory::DmaFaultReason::NotMapped;
+            fault.access  = aura::kernel::memory::DmaAccess::Unknown;
+            fault.reason  = aura::kernel::memory::DmaFaultReason::NotMapped;
 
-            kernel::memory::Iommu().ReportFault(fault);
+            aura::kernel::memory::Iommu().ReportFault(fault);
             ++relevees;
 
             head = (head + 16) % RING_BYTES;

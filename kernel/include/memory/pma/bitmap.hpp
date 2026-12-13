@@ -27,7 +27,7 @@
 #include "memory/pma/physical_allocator.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Allocateur à bitmap sur une plage physique contiguë.
@@ -111,4 +111,4 @@ namespace kernel::memory {
                   "BitmapAllocator doit satisfaire le contrat commun");
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

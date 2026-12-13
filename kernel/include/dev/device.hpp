@@ -32,7 +32,7 @@
 #include "lib/span.hpp"
 #include "lib/string.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     class Driver;
     class DriverManager;
@@ -254,4 +254,4 @@ namespace kernel::dev {
         bool        m_present     = false;
     };
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

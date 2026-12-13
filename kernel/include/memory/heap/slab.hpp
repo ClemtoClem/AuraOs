@@ -39,7 +39,7 @@
 #include "memory/sync/lock_guard.hpp"
 #include "memory/sync/spinlock.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     // Marque un objet libre en fin de chaîne.
     inline constexpr std::uint16_t SLAB_NO_OBJECT = 0xFFFF;
@@ -368,4 +368,4 @@ namespace kernel::memory {
     };
 
 }
- // namespace kernel::memory
+ // namespace aura::kernel::memory

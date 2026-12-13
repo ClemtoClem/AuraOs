@@ -48,7 +48,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace kernel::lib {
+namespace aura::kernel::lib {
 
     /**
      * @brief Ce qu'un backend d'accélération doit savoir faire.
@@ -146,4 +146,4 @@ namespace kernel::lib {
     [[nodiscard]] std::uint32_t Crc32SoftwareUpdate(std::uint32_t crc, const void* data,
                                                     std::size_t length);
 
-} /* namespace kernel::lib */
+} /* namespace aura::kernel::lib */

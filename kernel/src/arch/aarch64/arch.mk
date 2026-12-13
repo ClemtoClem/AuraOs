@@ -65,6 +65,8 @@ GIC ?= 2
 ARCH_QEMU_MACHINE := -machine virt,gic-version=$(GIC) -cpu cortex-a72 -m 128
 # La machine `virt` n'a pas de sortie graphique : la console est le port serie.
 ARCH_QEMU_DISPLAY := -display sdl
+ARCH_QEMU_AUDIO   :=
+ARCH_QEMU_AUDIO_TEST :=
 ARCH_QEMU_I2C     :=
 ARCH_QEMU_TEST    := -no-reboot
 
@@ -74,3 +76,13 @@ ARCH_QEMU_TEST    := -no-reboot
 ARCH_VIRTIO_BLK     := virtio-blk-device
 ARCH_VIRTIO_RNG     := virtio-rng-device
 ARCH_VIRTIO_GLOBALS := -global virtio-mmio.force-legacy=false
+
+# --- Affichage et entrees virtio ---
+# GPU=virtio : sorties Virtual-N qui suivent la fenetre de l'hote (taille,
+# redimensionnement, EDID). GPU=vga : carte VGA standard, sortie VGA-1.
+# OUTPUTS=n ouvre n sorties (une fenetre chacune) pour le multi-ecran.
+# La tablette virtio donne un pointeur absolu : le curseur suit exactement la
+# souris de l'hote, sans capture ni acceleration.
+ARCH_GPU_virtio = -device virtio-gpu-device,max_outputs=$(OUTPUTS)
+ARCH_GPU_vga    = -device virtio-gpu-device,max_outputs=$(OUTPUTS)
+ARCH_INPUT      := -device virtio-tablet-device -device virtio-keyboard-device

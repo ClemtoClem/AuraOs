@@ -30,7 +30,7 @@
 
 #include "memory/core/range.hpp"
 
-namespace kernel {
+namespace aura::kernel {
 
     /**
      * @brief Invalide une plage sur tous les cœurs en ligne, et attend.
@@ -49,4 +49,4 @@ namespace kernel {
     /// Nombre d'invalidations distantes traitées, pour les diagnostics.
     [[nodiscard]] std::uint64_t ShootdownCount();
 
-} /* namespace kernel */
+} /* namespace aura::kernel */

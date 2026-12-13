@@ -27,7 +27,7 @@
 #include "lib/contract.hpp"
 #include "memory/sync/atomic.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
     /**
      * @brief Travail à exécuter pendant qu'un cœur attend un verrou.
@@ -209,4 +209,4 @@ namespace kernel::memory {
         [[nodiscard]] bool IsHeld() const { return false; }
     };
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

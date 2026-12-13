@@ -25,13 +25,13 @@
 #include "sched/task.hpp"
 #include "sched/work_queue.hpp"
 
-namespace kernel::sched {
+namespace aura::kernel::sched {
 
     class Worker final : public Task {
     public:
         explicit Worker(WorkQueue& queue) : m_queue(&queue) {}
 
-        [[nodiscard]] const char* Name() const override { return "travailleur"; }
+        [[nodiscard]] const char* Name() const override { return "worker"; }
         [[nodiscard]] TaskClass   Class() const override { return TaskClass::Worker; }
 
         void Run() override {
@@ -50,4 +50,4 @@ namespace kernel::sched {
         memory::Atomic<bool> m_finished{false};
     };
 
-} // namespace kernel::sched
+} // namespace aura::kernel::sched

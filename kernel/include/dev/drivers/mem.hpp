@@ -17,7 +17,7 @@
 #include "dev/driver.hpp"
 #include "fs/devfs.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     class MemStream final : public DriverInstance, public CharDevice {
     public:
@@ -59,4 +59,4 @@ namespace kernel::dev {
 
     using MemDriver = InstanceDriver<MemStream>;
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

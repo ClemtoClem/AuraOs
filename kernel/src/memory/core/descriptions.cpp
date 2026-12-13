@@ -8,7 +8,7 @@
 #include "memory/core/memory_attributes.hpp"
 #include "memory/core/memory_error.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 const char* Describe(MemoryError error) {
     switch (error) {
@@ -90,4 +90,4 @@ const char* Describe(Privilege privilege) {
     return "inconnu";
 }
 
-} /* namespace kernel::memory */
+} /* namespace aura::kernel::memory */

@@ -31,7 +31,7 @@
 #include "kernel/console_error.hpp"
 #include "kernel/terminal.hpp"
 
-namespace kernel::Console {
+namespace aura::kernel::Console {
 
     using Color = HAL::Console::Color;
 
@@ -138,4 +138,4 @@ namespace kernel::Console {
                              std::uint16_t height, std::uint16_t width,
                              char32_t codepoint = U' ');
 
-} /* namespace kernel::Console */
+} /* namespace aura::kernel::Console */

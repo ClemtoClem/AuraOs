@@ -24,7 +24,7 @@
 
 #include <cstdint>
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
     /// Fonction d'un périphérique, du point de vue du système.
     enum class DeviceClass : std::uint8_t {
@@ -64,4 +64,4 @@ namespace kernel::dev {
      */
     [[nodiscard]] DeviceClass ClassifyPci(std::uint8_t class_code);
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev

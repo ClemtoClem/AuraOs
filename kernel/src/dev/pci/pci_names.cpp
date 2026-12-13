@@ -10,7 +10,7 @@
  */
 #include "dev/pci/pci_address.hpp"
 
-namespace kernel::pci {
+namespace aura::kernel::pci {
 
 const char* ClassName(std::uint8_t class_code, std::uint8_t subclass) {
     switch (class_code) {
@@ -90,4 +90,4 @@ const char* VendorName(std::uint16_t vendor) {
     }
 }
 
-} /* namespace kernel::pci */
+} /* namespace aura::kernel::pci */

@@ -12,7 +12,7 @@
  * traine derriere lui toute la HAL des interruptions.
  */
 
-namespace kernel::lib {
+namespace aura::kernel::lib {
 
     /**
      * @brief Arrete definitivement le noyau apres avoir affiche le contrat viole.
@@ -20,12 +20,12 @@ namespace kernel::lib {
      */
     [[noreturn]] void ContractViolation(const char* what, const char* file, int line);
 
-} /* namespace kernel::lib */
+} /* namespace aura::kernel::lib */
 
 /// Verifie un contrat ; interrompt le noyau s'il est rompu.
 #define KERNEL_REQUIRE(condition_, what_)                                      \
     do {                                                                       \
         if (!(condition_)) {                                                   \
-            ::kernel::lib::ContractViolation((what_), __FILE__, __LINE__);     \
+            aura::kernel::lib::ContractViolation((what_), __FILE__, __LINE__);     \
         }                                                                      \
     } while (false)

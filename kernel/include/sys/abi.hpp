@@ -21,9 +21,10 @@
 #include <cstdint>
 
 #include "gfx/framebuffer.hpp"
-#include "input/event.hpp"
+#include "gfx/output.hpp"
+#include "input/raw.hpp"
 
-namespace kernel::sys {
+namespace aura::kernel::sys {
 
     /// Rectangle d'une presentation partielle, en coordonnees de l'image
     /// logique. Les quatre champs sont transmis par pointeur pour ne pas
@@ -43,6 +44,10 @@ namespace kernel::sys {
         DisplayInfo,
         DisplayPresent,
         DisplayPresentRegion,
+        DisplaySetMode,
+        AudioInfo,
+        AudioPlay,
+        AudioStop,
         InputPoll,
         ProcessList,
         ProcessStop,
@@ -60,6 +65,11 @@ namespace kernel::sys {
         CpuStats,
         Shutdown,
         Restart,
+        OutputList,
+        OutputConfigure,
+        FileRename,
+        FileSync,
+        StoreInfo,
         Count,
     };
 
@@ -149,6 +159,14 @@ namespace kernel::sys {
         char name[NAME_CAPACITY]{};
     };
 
+    struct AudioInfo {
+        std::uint32_t sample_rate = 0;
+        std::uint32_t channels = 0;
+        std::uint32_t bits = 0;
+        std::uint32_t ready = 0;
+        char name[32]{};
+    };
+
     /// Instantane des compteurs par coeur (maximum MAX_CPUS).
     inline constexpr std::size_t MAX_CPU_RECORDS = 64;
 
@@ -167,6 +185,17 @@ namespace kernel::sys {
         std::int32_t exit_code = 0;
         std::uint32_t mailbox = 0;
         char name[NAME_CAPACITY]{};
+    };
+
+    /// Etat du stockage persistant de `/etc` (voir fs/store.hpp).
+    struct StoreInfo {
+        std::uint32_t state = 0;     ///< fs::StoreState : 0 absent, 1 volatil, 2 vierge, 3 charge
+        std::uint32_t commits = 0;
+        std::uint32_t failures = 0;
+        std::uint32_t reserved = 0;
+        std::uint64_t sequence = 0;
+        std::uint64_t used = 0;
+        std::uint64_t capacity = 0;
     };
 
     /// Longueur maximale d'un transfert de fichier en un appel.
@@ -195,6 +224,47 @@ namespace kernel::sys {
                       Args::Of(reinterpret_cast<std::uintptr_t>(&info)));
     }
 
+    /// Demande un nouveau mode graphique. Le compositeur détecte le
+    /// changement en relisant `DisplayInfo`.
+    /// Sortie d'affichage `index` (voir gfx/output.hpp). @returns la
+    /// generation des sorties (non nulle) si elle existe, 0 sinon.
+    inline Result OutputAt(std::uint32_t index, gfx::OutputInfo& info) {
+        return Invoke(Number::OutputList,
+                      Args::Of(index, reinterpret_cast<std::uintptr_t>(&info)));
+    }
+
+    /// Applique une configuration de sorties (serveur d'affichage).
+    inline Result ConfigureOutputs(const gfx::DisplayConfiguration& configuration) {
+        return Invoke(Number::OutputConfigure,
+                      Args::Of(reinterpret_cast<std::uintptr_t>(&configuration)));
+    }
+
+    /// Renomme `from` en `to` (meme montage), en remplacant une cible existante.
+    inline Result Rename(const char* from, std::size_t from_length, const char* to,
+                         std::size_t to_length) {
+        return Invoke(Number::FileRename,
+                      Args::Of(reinterpret_cast<std::uintptr_t>(from), from_length,
+                               reinterpret_cast<std::uintptr_t>(to), to_length));
+    }
+
+    /// `fsync` : pousse `path` vers son support. Sous `/etc`, valide le magasin
+    /// persistant de facon atomique. @returns 1 si les donnees sont sur disque,
+    /// 0 si le chemin n'a pas de support persistant.
+    inline Result Sync(const char* path, std::size_t length) {
+        return Invoke(Number::FileSync,
+                      Args::Of(reinterpret_cast<std::uintptr_t>(path), length));
+    }
+
+    inline Result Store(StoreInfo& info) {
+        return Invoke(Number::StoreInfo, Args::Of(reinterpret_cast<std::uintptr_t>(&info)));
+    }
+
+    inline Result DisplaySetMode(std::uint32_t width, std::uint32_t height,
+                                 std::uint32_t bpp = 32) {
+        return Invoke(Number::DisplaySetMode,
+                      Args::Of(width, height, bpp));
+    }
+
     /// Presente une image logique : le noyau la met a l'echelle de l'ecran
     /// physique en conservant le rapport d'aspect (lettrage si necessaire).
     inline Result Present(const void* pixels, std::uint32_t width,
@@ -214,12 +284,26 @@ namespace kernel::sys {
                                reinterpret_cast<std::uintptr_t>(&damage)));
     }
 
+    inline Result Audio(AudioInfo& info) {
+        return Invoke(Number::AudioInfo,
+                      Args::Of(reinterpret_cast<std::uintptr_t>(&info)));
+    }
+
+    inline Result AudioPlay(const std::int16_t* pcm, std::uint32_t frames) {
+        return Invoke(Number::AudioPlay,
+                      Args::Of(reinterpret_cast<std::uintptr_t>(pcm), frames));
+    }
+
+    inline Result AudioStop() {
+        return Invoke(Number::AudioStop, Args{});
+    }
+
     inline Result CpuInformation(CpuStats& stats) {
         return Invoke(Number::CpuStats,
                       Args::Of(reinterpret_cast<std::uintptr_t>(&stats)));
     }
 
-    inline Result PollInput(input::Event& event) {
+    inline Result PollInput(input::RawEvent& event) {
         return Invoke(Number::InputPoll,
                       Args::Of(reinterpret_cast<std::uintptr_t>(&event)));
     }
@@ -232,4 +316,4 @@ namespace kernel::sys {
         return Invoke(Number::Yield, Args{});
     }
 
-} /* namespace kernel::sys */
+} /* namespace aura::kernel::sys */

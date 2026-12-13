@@ -3,7 +3,7 @@
 #include "result.hpp"
 #include "string.hpp"
 
-namespace kernel::lib {
+namespace aura::kernel::lib {
 
 using Error = StringView;
 
@@ -39,4 +39,4 @@ template <typename T, typename E> Option<E> Result<T, E>::ErrorOption() const & 
 	return Option<E>(NONE);
 }
 
-} /* namesapce kernel::lib */
+} /* namesapce aura::kernel::lib */

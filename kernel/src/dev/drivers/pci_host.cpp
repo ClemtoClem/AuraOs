@@ -1,9 +1,9 @@
 #include "dev/drivers/pci_host.hpp"
 
 #include "dev/manager.hpp"
-#include "lib/fixed_string.hpp"
+#include "lib/text.hpp"
 
-namespace kernel::dev {
+namespace aura::kernel::dev {
 
 namespace {
 
@@ -18,8 +18,8 @@ namespace {
     };
 
     /// `pci:SSSS:BB:DD.F`, la forme que lui donne Linux, préfixe de bus en plus.
-    lib::FixedString<MAX_DEVICE_NAME> NameOf(const pci::PciAddress& address) {
-        lib::FixedString<MAX_DEVICE_NAME> name;
+    lib::BasicString<MAX_DEVICE_NAME> NameOf(const pci::PciAddress& address) {
+        lib::BasicString<MAX_DEVICE_NAME> name;
         name.Append("pci:")
             .AppendHex(address.Segment(), 4)
             .Append(':')
@@ -169,9 +169,9 @@ const pci::PciDevice* PciFunction(const Device& device) {
     return static_cast<const pci::PciDevice*>(device.BusData());
 }
 
-} // namespace kernel::dev
+} // namespace aura::kernel::dev
 
-namespace kernel::pci {
+namespace aura::kernel::pci {
 
 lib::Option<PciBus*> Pci() {
     if (dev::g_host == nullptr) {
@@ -180,4 +180,4 @@ lib::Option<PciBus*> Pci() {
     return lib::Some{&dev::g_host->Enumerator()};
 }
 
-} // namespace kernel::pci
+} // namespace aura::kernel::pci

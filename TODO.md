@@ -95,7 +95,7 @@
 - [ ] **2.4 Capacités et isolation**
   - [ ] Chaque processus reçoit une liste de handles (framebuffer, entrée,
         VFS) au lieu d'un accès global.
-  - [ ] `ProcessStop` ne peut pas tuer le PID 0/1.
+  - [x] `ProcessStop` refuse le PID nul et le PID 1 (`init`).
   - [ ] Test : un service sans capacité framebuffer ne peut pas présenter.
 
 ## 3. P1 — Système de fichiers et persistance
@@ -142,12 +142,12 @@
   - [ ] Validation sur un vrai framebuffer HDMI 4K (QEMU/VBE plafonne le mode ;
         le calcul et la présentation sont testés synthétiquement).
 
-- [x] **4.0 ter Init de type systemd**
-  - [x] Unités JSON et syntaxe script dans `/etc/aura/systemd`.
+- [x] **4.0 ter Init de type supervisor**
+  - [x] Unités JSON et syntaxe script dans `/etc/aura/supervisor`.
   - [x] Cibles, `requires`/`wants`/`after`, politique de redémarrage.
   - [x] `init` démarre `default.target` et surveille les processus.
   - [x] Commandes `service.*` dans Aura Shell.
-  - [x] Tests `systemd.*` : ordre, échec requis, `wants` non bloquant,
+  - [x] Tests `supervisor.*` : ordre, échec requis, `wants` non bloquant,
         redémarrage, formats JSON et script.
   - [ ] Relations `Before`/`After` complètes entre unités déjà demandées.
   - [ ] Arrêt en cascade des dépendants lors d'un `stop`.
@@ -183,8 +183,13 @@
   - [x] GPU/affichage détecté par périphérique PCI, disques bloc filtrés,
         liste des périphériques.
   - [x] Processus : PID, état, boîte aux lettres, nom.
+  - [x] Sélection d'un processus (clic, flèches) et arrêt coopératif par
+        bouton ou `Suppr` ; l'arrêt de `init` et du moniteur lui-même est refusé.
+  - [x] Une application fermée/arrêtée disparaît de la liste des tâches dès que
+        son fil s'est terminé ; `ProcessManager::Reap` recycle l'emplacement.
   - [x] Lancement depuis le menu du bureau.
-  - [x] Tests `app.registre_monitor`, `syscall.statistiques_cpu`.
+  - [x] Tests `app.registre_monitor`, `app.fermeture_retire_le_processus`,
+        `process.recyclage_des_processus_termines`, `syscall.statistiques_cpu`.
   - [ ] Historique glissant et lissage des graphes.
   - [ ] GPU par pilote dédié quand le noyau exposera ses compteurs.
 
@@ -328,8 +333,8 @@
 - [ ] `Makefile` : `Makefile` commun aux deux branches ; conserver le contrôle
       conditionnel du marqueur userland.
 - [ ] `Console` : formatage non réentrant, à verrouiller (P0 1.1).
-- [ ] `ProcessManager::Reap` ne recycle pas encore les emplacements terminés ;
-      politique de quota et de réutilisation à définir avec Ring 3.
+- [x] `ProcessManager::Reap` recycle les emplacements dont le fil est terminé ;
+      `ProcessList` n'énumère que les processus vivants.
 - [ ] `File` : `Read`/`Write` ne portent pas encore de droits par capacité ;
       aujourd'hui le mode est une indication.
 - [ ] `userland/src/test/test_ui.cpp` : `TerminalView` statique alloué par

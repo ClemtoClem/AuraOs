@@ -29,7 +29,7 @@
 
 #include "cpu/cpu_id.hpp"
 
-namespace kernel {
+namespace aura::kernel {
 
     /// Ce qu'un cœur peut demander à un autre.
     enum class IpiReason : std::uint8_t {
@@ -88,4 +88,4 @@ namespace kernel {
     /// Met en service la réception des IPI. À appeler une fois par cœur.
     bool InitialiseIpi();
 
-} /* namespace kernel */
+} /* namespace aura::kernel */

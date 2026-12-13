@@ -3,7 +3,7 @@
 #include "memory/sync/lock_guard.hpp"
 #include "memory/vmm/shared_memory.hpp"
 
-namespace kernel::memory {
+namespace aura::kernel::memory {
 
 namespace {
 
@@ -98,4 +98,4 @@ SharedMemoryRegistry& SharedMemoryNames() {
     return g_shared_names;
 }
 
-} // namespace kernel::memory
+} // namespace aura::kernel::memory

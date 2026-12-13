@@ -39,10 +39,10 @@
 #include "dev/char_device.hpp"
 #include "fs/file_system.hpp"
 #include "fs/path.hpp"
-#include "lib/fixed_string.hpp"
+#include "lib/text.hpp"
 #include "memory/sync/atomic.hpp"
 
-namespace kernel::fs {
+namespace aura::kernel::fs {
 
     /// Nœuds maximaux dans `/dev`, liens compris.
     inline constexpr std::size_t DEVFS_MAX_NODES = 64;
@@ -73,6 +73,8 @@ namespace kernel::fs {
                                                      lib::StringView target) override;
         [[nodiscard]] FsStatus Unlink(lib::StringView name) override;
         [[nodiscard]] lib::Option<DirectoryEntry> ReadDir(std::size_t index) override;
+        /// Vide le cache d'écriture d'un support bloc.
+        [[nodiscard]] FsStatus Sync() override;
 
         // --- Lien symbolique ---
 
@@ -154,7 +156,7 @@ namespace kernel::fs {
         Publication(DevFs& owner, lib::StringView name);
 
         DevFs*                   m_owner = nullptr;
-        lib::FixedString<MAX_NAME> m_name{};
+        lib::BasicString<MAX_NAME> m_name{};
     };
 
     class DevFs final : public FileSystem {
@@ -218,4 +220,4 @@ namespace kernel::fs {
     /// Échec d'une publication, rendu dans le domaine du pilote qui l'a demandée.
     [[nodiscard]] dev::DeviceError ToDeviceError(FsError error);
 
-} // namespace kernel::fs
+} // namespace aura::kernel::fs
